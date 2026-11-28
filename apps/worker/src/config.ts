@@ -105,6 +105,8 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): W
     // A stand-in must never answer a customer. This refusal stands on its
     // own: it does not depend on the one below.
     standInModel: config.modelAdapter === STAND_IN_ECHO,
+    // The only writer of notices to staff writes the log (M4 sends email).
+    loggingNoticeWriter: true,
     sharedChannelCredential: true,
   };
   const refused = productionProblems(environment, facts);

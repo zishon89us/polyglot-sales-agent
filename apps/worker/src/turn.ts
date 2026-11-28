@@ -48,6 +48,7 @@ import {
   type HistoryMessage,
   joinHandover,
   loadBusinessProfile,
+  markNotAnswering,
   packOf,
   type ReplyChecksRecord,
   raiseEmergency,
@@ -260,8 +261,12 @@ export type TurnOutcome =
       readonly code: string;
       readonly end: Awaited<ReturnType<typeof finishTurn>>;
     }
-  /** The tenant is not answering: the batch is left as it is. */
-  | { readonly kind: "not-answering" }
+  /**
+   * The tenant is not answering: the batch is marked as dealt with and as
+   * received while not answering. `person` when a tap on the person
+   * button was dropped with it.
+   */
+  | { readonly kind: "not-answering"; readonly person: boolean }
   /** The conversation is no longer this worker's: nothing was stored. */
   | { readonly kind: "lost-lease" };
 
@@ -498,14 +503,43 @@ async function turnItself(
       (message) =>
         message.kind === "text" && typeof message.body === "string" && message.body !== "",
     );
+    const unreadable = at.messages.some((message) => UNREADABLE_KINDS.includes(message.kind));
+    if (
+      (hasText || tapped || unreadable) &&
+      (await answering(app, tenantId)).settingsMissing.length > 0
+    ) {
+      // Step 8: the customer said something to a tenant that is not
+      // answering. The batch is marked, and the assistant does not come
+      // back to it (US-C1, 7). The settings are read again where it is marked.
+      const said = at.messages
+        .filter(
+          (message) =>
+            (message.kind === "text" && typeof message.body === "string" && message.body !== "") ||
+            UNREADABLE_KINDS.includes(message.kind) ||
+            (message.kind === "button" && message.buttonPayload === coreButton("person")),
+        )
+        .map((message) => message.id);
+      const marked = await markNotAnswering(
+        app,
+        tenantId,
+        conversationId,
+        { token },
+        handled,
+        said,
+        now,
+      );
+      if (marked === "lost-lease") {
+        return { kind: "lost-lease" };
+      }
+      if (marked === "marked") {
+        // A tap on the person button is dropped with the rest: no handover is made.
+        return { kind: "not-answering", person: tapped };
+      }
+      // The settings were completed meanwhile: the batch is answered.
+    }
     if (!hasText && !tapped) {
       const texts = model.texts;
-      if (
-        tell !== undefined &&
-        texts !== undefined &&
-        at.messages.some((message) => UNREADABLE_KINDS.includes(message.kind)) &&
-        (await answering(app, tenantId)).settingsMissing.length === 0
-      ) {
+      if (tell !== undefined && texts !== undefined && unreadable) {
         // Step 13: the customer said something that is not read. The fixed
         // reply, with the person button; the third in a row hands over.
         const answered = await answerUnreadable(
@@ -539,12 +573,8 @@ async function turnItself(
             return { kind: "ended", end: "stored" };
         }
       }
-      // Kinds that are ignored, or a tenant that is not answering: only marked.
+      // Kinds that are ignored: only marked.
       return { kind: "no-reply", code: "no-text", end: await end() };
-    }
-    if ((await answering(app, tenantId)).settingsMissing.length > 0) {
-      await abandonTurn(app, tenantId, conversationId, token);
-      return { kind: "not-answering" };
     }
     if (!hasText) {
       // The tap alone: handed over without the model.

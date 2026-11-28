@@ -23,6 +23,7 @@ export {
   type HandoverResult,
   type HandoverTell,
   type HandoverTellFor,
+  NOTIFY_STAFF_EMERGENCY_JOB,
 } from "./handover.ts";
 export { recordHeartbeat, type WorkerReadiness, workerReadiness } from "./heartbeat.ts";
 export {
@@ -72,6 +73,7 @@ export {
   type HistoryMessage,
   joinHandover,
   type MessageToSend,
+  markNotAnswering,
   type NextSend,
   type ReplyChecksRecord,
   raiseEmergency,

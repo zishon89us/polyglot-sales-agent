@@ -287,7 +287,7 @@ null when no worker holds it).
 | `withheld_reason` | |
 | `sent_by_user_id` | For staff messages |
 | `fee_amount`, `fee_currency` | As reported by the channel; null if not reported |
-| `received_while_not_answering` | |
+| `received_while_not_answering` | Built in M3 unit U10 (migration 0016; `notes/m3-u10c-not-answering.md`, section 2): true on a customer's message whose turn found the tenant not answering. Set when the turn starts, not when the message is received; text, a kind that cannot be read and a tap on the person button are marked, other kinds are not. Such a message is dealt with and is left out of what the model is given. Not set on a message in a handed-over session (#345). Nothing lists them before M4 |
 | `sent_at`, `delivered_at` | |
 
 ### `handovers` — tenant-owned

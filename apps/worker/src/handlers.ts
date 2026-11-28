@@ -21,6 +21,7 @@ import {
   type Job,
   type JobHandler,
   type MessageToSend,
+  NOTIFY_STAFF_EMERGENCY_JOB,
   PROCESS_CONVERSATION_JOB,
   recordSend,
   SEND_MESSAGES_JOB,
@@ -50,9 +51,28 @@ export type SendReport = (
     | "reply-blocked"
     | "handed-over"
     | "opted-out"
-    | "opted-in",
+    | "opted-in"
+    | "staff-notice-not-sent",
   code: string,
 ) => void;
+
+/** What staff are to be told of. It names what happened and its subject: nothing of a customer. */
+export interface StaffNotice {
+  readonly tenantId: string;
+  readonly notice: "emergency";
+  readonly handoverId: string;
+}
+/** Takes a notice to staff. A real one sends an email (M4). It may be called twice for one notice. */
+export type NoticeWriter = (notice: StaffNotice) => Promise<void>;
+/**
+ * The only writer there is: one line of the log, which says that nothing
+ * was sent. Production refuses it (`logging-notice-writer`).
+ */
+export function loggingNoticeWriter(report: SendReport | undefined): NoticeWriter {
+  return async (notice) => {
+    report?.("staff-notice-not-sent", notice.notice);
+  };
+}
 
 export interface HandlerOptions {
   /** The application role's. */
@@ -68,6 +88,8 @@ export interface HandlerOptions {
   /** The model, the prompt and the packs a turn answers with. */
   readonly model: TurnModel;
   readonly report?: SendReport;
+  /** Takes the notices to staff. Left out: the writer that only writes the log. */
+  readonly notices?: NoticeWriter;
   /**
    * The fixed texts. Without them no disclosure is sent: only a test that
    * is not about them leaves them out.
@@ -171,7 +193,12 @@ export function createHandlers(options: HandlerOptions): Record<string, JobHandl
         },
       );
       if (outcome.kind === "not-answering" || outcome.kind === "lost-lease") {
-        options.report?.("turn-skipped", outcome.kind);
+        options.report?.(
+          "turn-skipped",
+          outcome.kind === "not-answering" && outcome.person
+            ? "not-answering-person"
+            : outcome.kind,
+        );
         return undefined;
       }
       if (outcome.kind === "no-reply" && outcome.code !== "no-text") {
@@ -200,6 +227,21 @@ export function createHandlers(options: HandlerOptions): Record<string, JobHandl
         // message queued a job of its own, which answers everything together.
         options.report?.("turn-skipped", outcome.end);
       }
+      return undefined;
+    },
+
+    async [NOTIFY_STAFF_EMERGENCY_JOB](job) {
+      const handoverId = job.payload["handoverId"];
+      if (job.tenantId === null || typeof handoverId !== "string") {
+        throw Object.assign(new Error("the job names no tenant or no handover"), {
+          code: "bad-job",
+        });
+      }
+      await (options.notices ?? loggingNoticeWriter(options.report))({
+        tenantId: job.tenantId,
+        notice: "emergency",
+        handoverId,
+      });
       return undefined;
     },
 

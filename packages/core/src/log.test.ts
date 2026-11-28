@@ -81,6 +81,7 @@ describe("a log line", () => {
       "handed-over",
       "opted-out",
       "opted-in",
+      "staff-notice-not-sent",
     ]);
     expect(LOG_NUMBERS).toEqual(["status", "durationMs", "attempts", "port"]);
   });

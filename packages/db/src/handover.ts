@@ -147,6 +147,9 @@ export async function emergencyToldLately(
   return found.rowCount > 0;
 }
 
+/** The notice to staff that a handover has become urgent. Nothing sends an email before M4. */
+export const NOTIFY_STAFF_EMERGENCY_JOB = "notify-staff-emergency";
+
 /**
  * Applies a trigger (the note's section 3). The caller holds the
  * conversation's lock, in a transaction for the tenant.
@@ -211,6 +214,17 @@ export async function applyHandoverTrigger(
        WHERE id = $1`,
       [id, reasons, emergency, made === "attached", trigger.sessionId, trigger.at],
     );
+  }
+  if (emergency && open?.urgent !== true) {
+    // The handover has just become urgent: one notice to staff, once for
+    // a handover (design note M3 U10c, section 3). The job's type says
+    // what happened; its payload is the handover and nothing else.
+    await enqueueJob(tx, {
+      type: NOTIFY_STAFF_EMERGENCY_JOB,
+      tenantId: trigger.tenantId,
+      subjectId: id,
+      payload: { handoverId: id },
+    });
   }
   if (made !== "added") {
     // The session is now handed over. Its counts of fallbacks and of
