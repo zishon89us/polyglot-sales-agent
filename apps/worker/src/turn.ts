@@ -39,6 +39,7 @@ import {
   abandonTurn,
   answering,
   answerUnreadable,
+  applyRateLimit,
   type ConsentAct,
   type ConsentChange,
   type Database,
@@ -536,6 +537,34 @@ async function turnItself(
         return { kind: "not-answering", person: tapped };
       }
       // The settings were completed meanwhile: the batch is answered.
+    }
+    const noticeTexts = model.texts;
+    if (noticeTexts !== undefined) {
+      // Step 9: one sender's rate limit. Paused, or the batch that crosses
+      // the limit: no model, no reply but the notice, no handover.
+      const limited = await applyRateLimit(
+        app,
+        tenantId,
+        conversationId,
+        { token, sessionId },
+        handled,
+        {
+          notice: (given) =>
+            noticeTexts.pick(given.preferred, given.tenantDefault).texts["rate-notice"],
+          ...(now === undefined ? {} : { now }),
+        },
+      );
+      switch (limited) {
+        case "lost-lease":
+          return { kind: "lost-lease" };
+        case "session-over":
+          return { kind: "ended", end: "session-over" };
+        case "paused":
+          return { kind: "no-reply", code: "rate-paused", end: "stored" };
+        case "pause-started":
+          return { kind: "no-reply", code: "rate-pause-started", end: "stored" };
+        default:
+      }
     }
     if (!hasText && !tapped) {
       const texts = model.texts;

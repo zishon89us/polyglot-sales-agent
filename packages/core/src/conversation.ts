@@ -36,3 +36,11 @@ export function batchWindowClosesAt(latest: number, first: number | undefined): 
   }
   return Math.min(latest + BATCH_QUIET_MS, first + BATCH_MAX_MS);
 }
+
+/**
+ * One sender's rate limit (US-C17; the glossary's fixed values): more
+ * than this many of a contact's messages in the window start a pause.
+ */
+export const RATE_LIMIT_MESSAGES = 20;
+export const RATE_WINDOW_MINUTES = 5;
+export const RATE_PAUSE_MINUTES = 15;

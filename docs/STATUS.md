@@ -2,7 +2,7 @@
 
 Living progress log. The agent updates this at the end of every session.
 
-## Current milestone: M3 AI core (U1 to U11 built; what each left open is in its follow-up issue)
+## Current milestone: M3 AI core (U1 to U11 built, U12 under way; what each left open is in its follow-up issue)
 
 Exit criteria: grounded multilingual answers pass the eval thresholds; the
 eval job runs in CI. The plan is `plans/m3-ai-core.md`. M2 is tagged
@@ -846,6 +846,20 @@ M0 Inception met its exit criteria on 2026-11-16; see
   two Medium (rows of the note without a test), and 3 of 14 mutants
   alive, of which two now have a test. Fixed, **checked by the author
   only**. What is left is #345.
+- **M3 U12, first part** (#311, pull request #346; the turn cap, the
+  token budget and the tenant's limits are later parts). The design
+  note (`design/notes/m3-u12a-rate-pause.md`) was reviewed by a second
+  agent before any code (`reviews/2026-11-29-m3-u12a-design.md`):
+  three High findings (a turn that looked late let a flood escape the
+  window; the channel's own time could be used to escape the count; a
+  lock order that could deadlock with the webhook). The note was
+  rewritten and **not reviewed again as a note**. Built: more than 20
+  of one customer's messages stored in 5 minutes start a pause of 15:
+  one notice, then no model call, no reply and no handover, a request
+  for a person included; what is received in a pause is never read
+  (migration 0017). **A person who types fast is silenced, and in a
+  handed-over session the limit does nothing** (#347). It limits what
+  is spent on the model, not what is stored.
 
 ## Next
 

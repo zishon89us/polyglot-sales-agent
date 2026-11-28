@@ -65,6 +65,7 @@ export {
 export {
   abandonTurn,
   answerUnreadable,
+  applyRateLimit,
   beginTurn,
   type CallResult,
   claimNextSend,

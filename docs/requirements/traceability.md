@@ -20,7 +20,7 @@ Links each v1.0 user story to its issue, the pull requests that implement it, it
 | US-C14 Tell staff when a conversation needs them | [#50](https://github.com/zishon89us/polyglot-sales-agent/issues/50) | M4 |  |  | not applicable |
 | US-C15 Stay usable when the AI provider fails | [#64](https://github.com/zishon89us/polyglot-sales-agent/issues/64) | M3 |  |  |  |
 | US-C16 Have approved templates before messaging first | [#65](https://github.com/zishon89us/polyglot-sales-agent/issues/65) | M5 |  |  | not applicable |
-| US-C17 Limit one sender's load | [#66](https://github.com/zishon89us/polyglot-sales-agent/issues/66) | M3 |  |  | not applicable |
+| US-C17 Limit one sender's load | [#66](https://github.com/zishon89us/polyglot-sales-agent/issues/66) | M3 | #346: criteria 1 to 4. "No notification" of criterion 2 holds because none is built. In a handed-over session the limit does nothing (#347) | `apps/worker/src/disclosure.test.ts` ("one sender's rate limit and pause": each row of the design note's table) | not applicable |
 | US-C18 Know whether each message arrived | [#67](https://github.com/zishon89us/polyglot-sales-agent/issues/67) | M3 |  |  | not applicable |
 | US-C19 Record what each session was for and how it ended | [#68](https://github.com/zishon89us/polyglot-sales-agent/issues/68) | M5 |  |  |  |
 | US-B1 Ask about services and prices | [#20](https://github.com/zishon89us/polyglot-sales-agent/issues/20) | M5 |  |  |  |

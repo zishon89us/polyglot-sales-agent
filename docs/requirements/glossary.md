@@ -122,7 +122,7 @@ Not configurable in v1.0. Stated here so that each number has one home.
 | Urgent handover email | One for each emergency handover, outside the five-minute throttle; at most 5 per tenant per hour, and one beyond that is covered by the next throttled email, whose subject says urgent | State machines, section 2; guardrail policy, section 6 |
 | Future bookings per contact | 3 | US-B2 |
 | Slots offered at once | 5 | US-B2 |
-| Per-contact rate limit | 20 inbound messages in 5 minutes, then a 15-minute pause | US-C17, NFR-S7 |
+| Per-contact rate limit | More than 20 inbound messages in 5 minutes (the 21st starts it), then a 15-minute pause | US-C17, NFR-S7 |
 | Model call timeout and attempts | 20 seconds, 3 attempts, waits of 1 and 4 seconds | US-C15, NFR-R4 |
 | Output of one model call | At most 4,096 tokens. Assumes a code point costs at most three tokens, which is not measured; provisional (decisions row 44) | #158 |
 | Reply length | At most 1,200 code points | #158; guardrail policy O7 |
