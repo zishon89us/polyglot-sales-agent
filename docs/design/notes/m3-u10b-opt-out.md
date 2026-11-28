@@ -1,7 +1,9 @@
 # Design note: opting out and in (M3 unit U10, second part)
 
-Status: proposed by the agent, 2026-11-29, before any code, and not yet
-reviewed. Issue #309. Story: US-C7, criteria 1, 2 and 4 to 7. Order of
+Status: proposed by the agent, 2026-11-29, before any code. Reviewed
+once as a note (`docs/reviews/2026-11-29-m3-u10b-design.md`: two High
+findings) and rewritten; the rewritten note was not reviewed again as a
+note. Issue #309. Story: US-C7, criteria 1, 2 and 4 to 7. Order of
 checks, step 5; machine 6; guardrail policy, section 8. Findings
 answered here: #100 (the lists and the matching rule), #129 (step 5 and
 the batch), #79 in its part on opting out, #206 and #78 in part.
@@ -19,31 +21,52 @@ notices to staff (plan, question 2). Issue #309 is closed by that part.
   will read, and the way a customer sets and clears it.
 - **The keyword lists were written by the agent** and read by no
   speaker of Arabic, Urdu, Hindi, Bengali or Tagalog (decisions, row
-  54).
+  54). A word for stopping that is not listed is not a keyword.
 - **Only a whole message that is a keyword is read by code.** "Please
   stop sending me things, I have asked twice" is for the model, and in a
   session where the model is not called (handed over; later, paused or
-  degraded) it is not read at all (#206). The lists hold a few short
-  phrases beside the single words, and that is all.
+  degraded) it is not read at all (#206).
+- **"Stop" as an answer opts out.** A customer who answers a question
+  of the assistant's with the one word is opted out, and told so.
 - **Whether a model sets the two flags rightly is not measured** (U16).
   A flag set wrongly opts out a customer who did not ask; the
   confirmation says how to undo it.
+- **A stop that no turn reads is not applied**: in a message that
+  arrives outside the 24-hour window or is left in a session that a
+  new one ends (both need the worker to have been down for a day);
+  in a voice note or a picture; by the channel's own block or report
+  button, which this system never sees (#343).
+- **The opt-out is on the contact**, not on the number: a deleted
+  contact's opt-out is kept by a hash only from M5.
+- **Little is kept of a stop**: the time on the contact, which a start
+  erases, and a line of the log.
+- **The confirmation is in English**, whatever the keyword's language
+  (row 51).
 
 ## 2. The lists and the matching rule (#100, #129)
 
-`CONSENT_KEYWORDS` in the core: for each of the six supported
-languages, the words and short phrases that stop, and those that
-start. Every language's list is read for every message.
+`CONSENT_KEYWORDS` in the core. Every list is read for every message.
+
+| List | Stop | Start |
+| --- | --- | --- |
+| `en` | stop; stop messages; stop messaging me; stop please; please stop; unsubscribe; opt out | start; start messages; subscribe; opt in; unstop |
+| `ar` | توقف; إيقاف; أوقف الرسائل; إلغاء الاشتراك | ابدأ; بدء; اشتراك; أرسل الرسائل |
+| `ur` | بند کریں; بند کرو; پیغامات بند کریں; سٹاپ | شروع کریں; شروع کرو; سٹارٹ |
+| `hi` | बंद करो; बंद करें; संदेश बंद करो; स्टॉप | शुरू करो; शुरू करें; स्टार्ट |
+| `bn` | বন্ধ করুন; বন্ধ করো; বার্তা বন্ধ করুন; স্টপ | শুরু করুন; শুরু করো; স্টার্ট |
+| `tl` | itigil; ihinto; huminto; itigil ang mga mensahe | simulan; ituloy; magsimula |
+| `latin` (Hindi and Urdu in Latin letters) | band karo; band karein; band kar do; messages band karo | shuru karo; shuru karein; shuru kar do |
 
 A message **is a keyword** when its whole text, folded, equals an
 entry, folded. The folding is the emergency list's (U10a, 2.2): case,
 apostrophes, letter forms, and everything that is not a letter, a mark
 or a digit made one space, then trimmed. So "STOP", "Stop." and
 " stop!! " are the keyword; "stop by tomorrow?" and "can you stop" are
-not. A caption is text and is read the same way. The word for
-cancelling is on no list: it is what a customer says about a booking.
+not. A caption is text and is read the same way.
 
-No entry is on both lists, in any language, once folded: a test.
+Kept off the lists, by a test: the words for cancelling (what a
+customer says about a booking), for no, for enough, for wait, and
+"para" and "bas"; and no entry is on both lists once folded.
 
 ## 3. Step 5: what code does, per message
 
@@ -65,6 +88,10 @@ or the start button. Whether a start counts depends on the contact:
 | K4 | not opted out | a start keyword | **Not a consent message**: ordinary text, for the model. One word from a customer who never opted out makes no consent (#78) |
 | K5 | not opted out | the start button | Ignored: marked as dealt with, nothing else |
 
+A contact with no consent who stops and then starts has a consent
+record: the start that follows a stop is the customer's own act, asked
+for in the words of the confirmation. That is meant.
+
 The consent messages of a batch are applied in the order they came, in
 one transaction, so K1 to K5 are judged against what the message
 before left. Then:
@@ -73,24 +100,26 @@ before left. Then:
 | --- | --- | --- |
 | P1 | A stop (K1) | `contacts.opted_out_at` is set to now. The confirmation is stored to be sent, with the start button |
 | P2 | A start (K3) | `opted_out_at` is cleared; a consent record is added, source `opt-in`, with its time. The confirmation is stored, with the stop button |
-| P3 | A stop that changes nothing (K2) | Nothing changes. The confirmation is stored again, unless one of the same kind was stored for this contact's conversation in the last 60 minutes |
-| P4 | Several in one batch | Each is applied; **one** confirmation, for how the contact stands at the end, and none if the batch left the contact as it found them and P3's 60 minutes hold |
+| P3 | A stop that changes nothing (K2) | Nothing changes. The confirmation is stored again, unless one that says the same was stored for the conversation in the last 60 minutes: **a second STOP within the hour gets silence** |
+| P4 | Several in one batch | Each is applied. **One** confirmation, for the last of them that was a stop or a start (K1 to K3) |
 | P5 | The tenant is not answering | Applied. **No confirmation** (US-C7, 6) |
 | P6 | The session is handed over | Applied and confirmed: step 5 comes before step 10. The rest of the batch joins the waiting session |
-| P7 | Other messages in the batch | The consent messages are marked as dealt with in that transaction and are **not given to the model**. The turn goes on with the rest as if they had not come: a text beside "STOP" is answered as usual (US-C7, 4) |
-| P8 | Nothing else in the batch | The turn ends there; the model is not called |
+| P7 | Other messages in the batch | The consent messages are marked as dealt with, and as consent messages (`messages.consent`), in that transaction. **They are not given to the model, in this turn or as history in any later one.** The turn goes on with the rest as if they had not come: a text beside "STOP" is answered as usual (US-C7, 4) |
+| P8 | Nothing else in the batch | The turn ends there and its lease is released; the model is not called. The count of unreadable batches is not moved |
 | P9 | The turn fails later and is tried again | The consent messages are already marked: nothing is applied or confirmed twice |
 | P10 | The lease was lost | Nothing is stored |
 | P11 | The worker has no fixed texts (a test of an earlier unit) | Step 5 is not run |
+| P12 | An emergency phrase in the same batch | Applied and **not confirmed**: nothing is queued before the emergency text |
+| P13 | More than 4 confirmations or questions of this section and the next were stored for the conversation in the last 60 minutes | Applied; no confirmation. A customer who alternates STOP and START is told four times an hour |
 
 The confirmation is a `system-reply` with its button, in the language
-the other fixed texts are picked in (English only today, row 51). It
-carries the disclosure when it is the first message of its session.
+the other fixed texts are picked in. It carries the disclosure when it
+is the first message of its session to be sent.
 
 ## 4. Free text: the model's two flags (US-C7, 2 and 7)
 
-Read when the model's output is valid, whatever the reply checks then
-say about its reply.
+Read when the model's output is valid, whether or not its reply then
+passes the reply checks, with the two exceptions F8 and F9.
 
 | # | Flag | The contact is | Result |
 | --- | --- | --- | --- |
@@ -100,7 +129,10 @@ say about its reply.
 | F4 | `asks-to-resume` | not opted out | Nothing |
 | F5 | both flags | any | The stop is applied (F1 or F2); the other is dropped |
 | F6 | a flag, and the turn hands over | any | Both happen: the opt-out and its confirmation, and the handover and its text |
-| F7 | a flag, and the turn stores nothing (lost lease, the session over, a newer message) | any | Nothing is applied; the next turn's model reads the message again |
+| F7 | a flag, and the turn stores nothing | any | Nothing is applied. After a lost lease or a newer message, a later turn's model reads the message again. **When the session ended or was handed over while the turn ran, the stop is lost** (#343) |
+| F8 | a flag, in a turn where step 5 applied a stop or a start | any | Both flags are dropped: what the customer did by keyword or button in this batch is not undone by what the model read in an older message beside it |
+| F9 | a flag, and the reply fails the leak check (O6) | any | Both flags are dropped: an output that carries the prompt's mark is not acted on |
+| F10 | P13's ceiling | any | Applied; no confirmation, no question |
 
 In a session where the model is not called, free text is not read
 (section 1).
@@ -120,12 +152,10 @@ Migration 0015:
   `opt-in`), `recorded_at`, `subject_type` and `subject_id` (null
   here). Rows are never updated. The staff user of the data model is
   M4's column.
+- `messages.consent`: null, or `stop`, `start` or `ignored` on a
+  customer's message that step 5 took.
 - `messages.tells` may also be `opted-out`, `opted-in` or
   `opt-in-question`: how the 60 minutes are counted.
-
-No record is kept of each stop beyond the time on the contact and a
-line of the log (`opted-out`, `opted-in`, with `keyword`, `button` or
-`model`): the data model has none.
 
 ## 7. What is not built
 
@@ -133,20 +163,21 @@ line of the log (`opted-out`, `opted-in`, with `keyword`, `button` or
 - The hash that keeps an opt-out after a contact is deleted (M5).
 - A probable stop in free text shown to staff (#206; M4).
 - Step 8's mark and the notice writer: the third part.
-- The confirmation in any language but English (row 51).
+- What section 1 names as not applied (#343).
 
 ## 8. Documents
 
-The guardrail policy, section 8; the state machines, step 5 and
-machine 6; the data model; decisions row 54 and row 46; traceability
+The guardrail policy, section 8; the state machines, steps 4a and 5 and
+machine 6; the data model; decisions rows 54 and 46; traceability
 (US-C7); STATUS; README.
 
 ## 9. Tests
 
 Each row of the three tables through the worker and the in-memory
 channel. Every keyword of every list; the folding; near misses that
-must go to the model; no entry on both lists. A handed-over session;
-a tenant not answering; a stop beside an emergency; a stop beside a
-picture. The flags, with a reply that passes and one that is blocked.
-End to end: "STOP" gets the confirmation and no echo, and "START"
-after it the other.
+must go to the model; the words kept off the lists; no entry on both.
+That the model's request holds no keyword text, in the turn and in a
+later one. A handed-over session; a tenant not answering; a stop
+beside an emergency; a stop beside a picture. The flags, with a reply
+that passes and one that is blocked. End to end: "STOP" gets the
+confirmation and no echo, and "START" after it the other.
