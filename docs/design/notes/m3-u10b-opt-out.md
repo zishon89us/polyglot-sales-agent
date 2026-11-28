@@ -49,10 +49,10 @@ notices to staff (plan, question 2). Issue #309 is closed by that part.
 
 | List | Stop | Start |
 | --- | --- | --- |
-| `en` | stop; stop messages; stop messaging me; stop please; please stop; unsubscribe; opt out | start; start messages; subscribe; opt in; unstop |
-| `ar` | توقف; إيقاف; أوقف الرسائل; إلغاء الاشتراك | ابدأ; بدء; اشتراك; أرسل الرسائل |
+| `en` | stop; stop messages; stop messaging me; stop please; please stop; unsubscribe; opt out; optout | start; start messages; subscribe; opt in; unstop |
+| `ar` | توقف; إيقاف; أوقف الرسائل | ابدأ; بدء; أرسل الرسائل |
 | `ur` | بند کریں; بند کرو; پیغامات بند کریں; سٹاپ | شروع کریں; شروع کرو; سٹارٹ |
-| `hi` | बंद करो; बंद करें; संदेश बंद करो; स्टॉप | शुरू करो; शुरू करें; स्टार्ट |
+| `hi` | बंद करो; बंद करें; बन्द करो; बन्द करें; संदेश बंद करो; स्टॉप | शुरू करो; शुरू करें; स्टार्ट |
 | `bn` | বন্ধ করুন; বন্ধ করো; বার্তা বন্ধ করুন; স্টপ | শুরু করুন; শুরু করো; স্টার্ট |
 | `tl` | itigil; ihinto; huminto; itigil ang mga mensahe | simulan; ituloy; magsimula |
 | `latin` (Hindi and Urdu in Latin letters) | band karo; band karein; band kar do; messages band karo | shuru karo; shuru karein; shuru kar do |
@@ -92,6 +92,11 @@ A contact with no consent who stops and then starts has a consent
 record: the start that follows a stop is the customer's own act, asked
 for in the words of the confirmation. That is meant.
 
+K4 holds inside a batch too: "start" and then "stop" from a contact who
+is not opted out opts them out, and the model is given the one word
+"start". An opted-out contact who sends "start" and then "stop" ends
+where they began, with a consent record and a second confirmation.
+
 The consent messages of a batch are applied in the order they came, in
 one transaction, so K1 to K5 are judged against what the message
 before left. Then:
@@ -100,7 +105,7 @@ before left. Then:
 | --- | --- | --- |
 | P1 | A stop (K1) | `contacts.opted_out_at` is set to now. The confirmation is stored to be sent, with the start button |
 | P2 | A start (K3) | `opted_out_at` is cleared; a consent record is added, source `opt-in`, with its time. The confirmation is stored, with the stop button |
-| P3 | A stop that changes nothing (K2) | Nothing changes. The confirmation is stored again, unless one that says the same was stored for the conversation in the last 60 minutes: **a second STOP within the hour gets silence** |
+| P3 | A stop that changes nothing (K2) | Nothing changes. The confirmation is stored again, unless one that says the same was stored for the conversation in the last 60 minutes and has not failed: **a second STOP within the hour gets silence** |
 | P4 | Several in one batch | Each is applied. **One** confirmation, for the last of them that was a stop or a start (K1 to K3) |
 | P5 | The tenant is not answering | Applied. **No confirmation** (US-C7, 6) |
 | P6 | The session is handed over | Applied and confirmed: step 5 comes before step 10. The rest of the batch joins the waiting session |
@@ -110,6 +115,7 @@ before left. Then:
 | P10 | The lease was lost | Nothing is stored |
 | P11 | The worker has no fixed texts (a test of an earlier unit) | Step 5 is not run |
 | P12 | An emergency phrase in the same batch | Applied and **not confirmed**: nothing is queued before the emergency text |
+| P14 | The session ended while the turn waited | Applied, the messages marked, and **nothing told**: there is no open session to store a message in (#343) |
 | P13 | More than 4 confirmations or questions of this section and the next were stored for the conversation in the last 60 minutes | Applied; no confirmation. A customer who alternates STOP and START is told four times an hour |
 
 The confirmation is a `system-reply` with its button, in the language
@@ -128,10 +134,10 @@ passes the reply checks, with the two exceptions F8 and F9.
 | F3 | `asks-to-resume` | opted out | **The opt-out is not lifted.** One fixed question with the start button is stored, unless one was stored in the last 60 minutes. Only the tap or a keyword lifts it (K3) |
 | F4 | `asks-to-resume` | not opted out | Nothing |
 | F5 | both flags | any | The stop is applied (F1 or F2); the other is dropped |
-| F6 | a flag, and the turn hands over | any | Both happen: the opt-out and its confirmation, and the handover and its text |
+| F6 | a flag, and the turn hands over | any | Both happen: the opt-out and its confirmation, and the handover and its text. The reply is discarded unchecked there (U11), so F9 does not apply |
 | F7 | a flag, and the turn stores nothing | any | Nothing is applied. After a lost lease or a newer message, a later turn's model reads the message again. **When the session ended or was handed over while the turn ran, the stop is lost** (#343) |
-| F8 | a flag, in a turn where step 5 applied a stop or a start | any | Both flags are dropped: what the customer did by keyword or button in this batch is not undone by what the model read in an older message beside it |
-| F9 | a flag, and the reply fails the leak check (O6) | any | Both flags are dropped: an output that carries the prompt's mark is not acted on |
+| F8 | a flag, when the session holds a stop or a start of the customer's (a keyword or a tap, K1 to K3) that is no older than the oldest message of the turn's batch | any | Both flags are dropped: what the customer did by keyword or button is not undone by what the model read in a text that is no newer. Asked of the database when the flag is applied, so it holds when the turn is tried again. A text sent after the keyword is read as usual |
+| F9 | a flag, and the reply fails the leak check (O6), or the checks could not run | any | Both flags are dropped: an output that carries the prompt's mark is not acted on |
 | F10 | P13's ceiling | any | Applied; no confirmation, no question |
 
 In a session where the model is not called, free text is not read

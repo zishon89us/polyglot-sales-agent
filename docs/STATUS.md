@@ -821,7 +821,12 @@ M0 Inception met its exit criteria on 2026-11-16; see
   (migration 0015: `contacts.opted_out_at`, `consent_records`).
   **In M3 an opt-out stops nothing a customer can see: nothing the
   business starts is sent before M5.** No eval has measured the flags
-  (U16).
+  (U16). A third agent reviewed the code
+  (`reviews/2026-11-29-gate4-u10b-opt-out.md`): one High finding (the
+  rule that a flag does not undo a tap was lost when the turn was tried
+  again), five Medium, and 6 of 25 mutants alive. Fixed, **checked by
+  the author only**; none of the six has a test yet. What is left is
+  #343.
 
 ## Next
 

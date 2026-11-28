@@ -97,6 +97,9 @@ describe("the stop and start keywords (design note M3 U10b, section 2)", () => {
       "لا",
       "كفى",
       "إلغاء",
+      // A word for cancelling a membership, and the word for one: off the lists (code review, R6).
+      "إلغاء الاشتراك",
+      "اشتراك",
       "نہیں",
       "बस",
       "नहीं",
@@ -106,6 +109,11 @@ describe("the stop and start keywords (design note M3 U10b, section 2)", () => {
     ]) {
       expect(consentKeyword(text)).toBeUndefined();
     }
+  });
+
+  it("is not put off by what is trimmed away", () => {
+    expect(consentKeyword(`stop${"\n".repeat(500)}`)).toBe("stop");
+    expect(consentKeyword(`${" ".repeat(500)}stop`)).toBe("stop");
   });
 
   it("does not fold a very long message at all", () => {

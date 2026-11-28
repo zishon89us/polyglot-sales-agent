@@ -27,19 +27,20 @@ export const CONSENT_KEYWORDS: Readonly<
       "please stop",
       "unsubscribe",
       "opt out",
+      "optout",
     ],
     start: ["start", "start messages", "subscribe", "opt in", "unstop"],
   },
   ar: {
-    stop: ["توقف", "إيقاف", "أوقف الرسائل", "إلغاء الاشتراك"],
-    start: ["ابدأ", "بدء", "اشتراك", "أرسل الرسائل"],
+    stop: ["توقف", "إيقاف", "أوقف الرسائل"],
+    start: ["ابدأ", "بدء", "أرسل الرسائل"],
   },
   ur: {
     stop: ["بند کریں", "بند کرو", "پیغامات بند کریں", "سٹاپ"],
     start: ["شروع کریں", "شروع کرو", "سٹارٹ"],
   },
   hi: {
-    stop: ["बंद करो", "बंद करें", "संदेश बंद करो", "स्टॉप"],
+    stop: ["बंद करो", "बंद करें", "बन्द करो", "बन्द करें", "संदेश बंद करो", "स्टॉप"],
     start: ["शुरू करो", "शुरू करें", "स्टार्ट"],
   },
   bn: {
@@ -75,8 +76,9 @@ const LONGEST = Math.max(...[...FOLDED.keys()].map((entry) => entry.length));
  */
 export function consentKeyword(text: string): ConsentKeyword | undefined {
   // Punctuation and marks may be many; a message far longer than any keyword is none.
-  if (text.length > LONGEST * 8) {
+  const trimmed = text.trim();
+  if (trimmed.length > LONGEST * 8) {
     return undefined;
   }
-  return FOLDED.get(emergencyFolded(text));
+  return FOLDED.get(emergencyFolded(trimmed));
 }

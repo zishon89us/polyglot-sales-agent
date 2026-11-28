@@ -2497,6 +2497,40 @@ describe("opting out and in (M3 unit U10, second part; US-C7)", () => {
     expect(await tellings()).toEqual(["opted-out", "opted-in"]);
   });
 
+  test("F8 holds when the turn is tried again: the flag on the older text does not undo the tap (code review, R1), and what step 5 changed is reported though the turn failed (R2)", async () => {
+    await batch("stop");
+    await run();
+    await batch("pls stop messaging me", "TAP:start");
+    await run([{ kind: "provider-error", code: "unavailable" }]);
+    expect(reported).toContain("opted-in button");
+    await endWaits();
+    await run([step({ reply: "Noted.", flags: ["asks-to-stop"] })]);
+    expect(await optedOut()).toBe(false);
+    expect(await tellings()).toEqual(["opted-out", "opted-in"]);
+    expect(reported.filter((line) => line.startsWith("opted-"))).toEqual([
+      "opted-out keyword",
+      "opted-in button",
+    ]);
+  });
+
+  test("F8: a stop that changed nothing still drops the flag on the text beside it (R3)", async () => {
+    await batch("stop");
+    await run();
+    await batch("can i get your messages again", "stop");
+    await run([step({ reply: "Noted.", flags: ["asks-to-resume"] })]);
+    expect(await tellings()).toEqual(["opted-out"]);
+    expect(await optedOut()).toBe(true);
+  });
+
+  test("P3: a confirmation that failed to send does not silence the next one (R4)", async () => {
+    await batch("stop");
+    await run();
+    await administrator.query("UPDATE messages SET status = 'failed' WHERE tells = 'opted-out'");
+    await batch("stop");
+    await run();
+    expect(await tellings()).toEqual(["opted-out", "opted-out"]);
+  });
+
   test("the table: a consent record cannot be changed by the application, and a mark is only on a customer's message", async () => {
     await batch("stop");
     await run();

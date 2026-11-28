@@ -309,7 +309,20 @@ export async function finishTurn(
     const handover = made?.handover;
     const consent = made?.consent;
     const applyFlag = async (): Promise<void> => {
-      if (consent !== undefined) {
+      if (consent === undefined) {
+        return;
+      }
+      // F8: what the customer did by keyword or button is not undone by
+      // what the model read in a text that is no newer. Asked of the
+      // database, so that it holds when the turn is tried again.
+      const acted = await tx.query(
+        `SELECT 1 FROM messages
+         WHERE session_id = $1 AND direction = 'inbound' AND consent IN ('stop', 'start')
+           AND created_at >= (SELECT min(created_at) FROM messages WHERE id = ANY($2::uuid[]))
+         LIMIT 1`,
+        [turn.sessionId, handled],
+      );
+      if (acted.rowCount === 0) {
         madeConsent = await applyConsent(tx, {
           tenantId,
           conversationId,

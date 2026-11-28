@@ -33,7 +33,7 @@ GRANT SELECT, INSERT ON consent_records TO psa_app;
 ALTER TABLE messages
   ADD COLUMN consent text CHECK (consent IN ('stop', 'start', 'ignored')),
   ADD CONSTRAINT messages_consent_is_the_customers
-    CHECK (consent IS NULL OR direction = 'inbound');
+    CHECK (consent IS NULL OR (direction = 'inbound' AND handled_at IS NOT NULL));
 
 -- A message of ours may also tell the customer that they are opted out,
 -- opted in, or ask whether they want messages again. Those belong to no

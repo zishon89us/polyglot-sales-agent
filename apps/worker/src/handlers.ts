@@ -161,12 +161,15 @@ export function createHandlers(options: HandlerOptions): Record<string, JobHandl
         options.model,
         { tenantId, conversationId, ...turn },
         options.clock,
+        // A contact opted out of the business's messages, or back in: what,
+        // and by a keyword, a tap or the model's flag. Nothing of the
+        // message. Said when it is committed, whatever the turn then does.
+        (changes) => {
+          for (const change of changes) {
+            options.report?.(change.what, change.by);
+          }
+        },
       );
-      // A contact opted out of the business's messages, or back in: what, and
-      // by a keyword, a tap or the model's flag. Nothing of the message.
-      for (const change of outcome.consent ?? []) {
-        options.report?.(change.what, change.by);
-      }
       if (outcome.kind === "not-answering" || outcome.kind === "lost-lease") {
         options.report?.("turn-skipped", outcome.kind);
         return undefined;

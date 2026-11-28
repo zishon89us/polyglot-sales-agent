@@ -43,7 +43,7 @@ export interface ConsentResult {
   readonly told: ConsentTold | null;
 }
 
-/** No telling that says the same as one stored this lately (P3, F3), in minutes. */
+/** No telling that says the same as one stored this lately and not failed (P3, F3), in minutes. */
 export const CONSENT_REPEAT_MINUTES = 60;
 /** At most this many tellings for a conversation in that time, whatever they say (P13). */
 export const CONSENT_TELLINGS_MAX = 4;
@@ -148,6 +148,7 @@ export async function applyConsent(
     const lately = await tx.query<{ tells: ConsentTold }>(
       `SELECT tells FROM messages
        WHERE conversation_id = $1 AND tells IN ('opted-out', 'opted-in', 'opt-in-question')
+         AND status <> 'failed'
          AND created_at > $2::timestamptz - $3::integer * interval '1 minute'`,
       [given.conversationId, given.at, CONSENT_REPEAT_MINUTES],
     );

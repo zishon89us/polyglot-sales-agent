@@ -240,9 +240,8 @@ export const UNREADABLE_KINDS: readonly string[] = [
   "unsupported",
 ];
 
-/** How a turn ended, and what it changed for the contact's messaging permission on the way. */
-export type TurnOutcome = TurnEnded & { readonly consent?: readonly ConsentChange[] };
-type TurnEnded =
+/** How a turn ended. */
+export type TurnOutcome =
   /**
    * The reply is stored, or was dropped for a newer message: what
    * `finishTurn` said. `blocked` when the model's answer failed a check and
@@ -281,12 +280,18 @@ export async function runTurn(
   at: TurnAt,
   /** The time, when it is asked; for tests. Each renewal of the lease asks again. */
   clock?: () => Date,
+  /**
+   * Told what the turn changed for the contact's messaging permission, as
+   * soon as each change is committed: whatever the turn then ends with,
+   * or fails with.
+   */
+  noted?: (changes: readonly ConsentChange[]) => void,
 ): Promise<TurnOutcome> {
   const { tenantId, conversationId, token, sessionId } = at;
   const texts = model.texts;
   if (texts === undefined) {
     // Without the fixed texts (a test of an earlier unit) steps 4a and 5 are not run.
-    return turnAfterConsent(app, model, at, clock, { changes: [] });
+    return turnItself(app, model, at, clock, {});
   }
   // Step 4a is looked for first, over all the batch's texts; step 5 is
   // applied; then the emergency, if there is one, ends the turn. So a
@@ -313,7 +318,10 @@ export async function runTurn(
     return [];
   });
   if (acts.length === 0) {
-    return turnAfterConsent(app, model, at, clock, { changes: [], emergency });
+    return turnItself(app, model, at, clock, {
+      emergency,
+      ...(noted === undefined ? {} : { noted }),
+    });
   }
   let taken: Awaited<ReturnType<typeof takeConsent>>;
   try {
@@ -340,22 +348,20 @@ export async function runTurn(
   if (taken === "lost-lease") {
     return { kind: "lost-lease" };
   }
-  const withChanges = (outcome: TurnOutcome): TurnOutcome =>
-    taken.changes.length === 0 ? outcome : { ...outcome, consent: taken.changes };
+  if (taken.changes.length > 0) {
+    noted?.(taken.changes);
+  }
   if (taken.ended) {
     // P8: the batch was consent messages and nothing else.
-    return withChanges({ kind: "ended", end: "stored" });
+    return { kind: "ended", end: "stored" };
   }
   const gone = new Set(taken.taken.map((one) => one.messageId));
-  return withChanges(
-    await turnAfterConsent(
-      app,
-      model,
-      { ...at, messages: at.messages.filter((message) => !gone.has(message.id)) },
-      clock,
-      // F8: where a stop or a start was applied, the model's two flags are dropped.
-      { changes: [], emergency, flagsDropped: taken.changes.length > 0 },
-    ),
+  return turnItself(
+    app,
+    model,
+    { ...at, messages: at.messages.filter((message) => !gone.has(message.id)) },
+    clock,
+    { emergency, ...(noted === undefined ? {} : { noted }) },
   );
 }
 
@@ -367,35 +373,18 @@ interface TurnAt {
   readonly messages: readonly UnhandledMessage[];
 }
 
-/** The turn from step 4a's end on: the batch without its consent messages. */
-async function turnAfterConsent(
-  app: Database,
-  model: TurnModel,
-  at: TurnAt,
-  clock: (() => Date) | undefined,
-  before: {
-    /** What the model's flag changed, written here when the turn's end has committed. */
-    readonly changes: ConsentChange[];
-    /** Whether the whole batch held an emergency phrase; looked for here when not given. */
-    readonly emergency?: boolean;
-    readonly flagsDropped?: boolean;
-  },
-): Promise<TurnOutcome> {
-  const outcome = await turnItself(app, model, at, clock, before);
-  return before.changes.length === 0 ? outcome : { ...outcome, consent: before.changes };
-}
-
+/** The turn after step 5: the batch without its consent messages. */
 async function turnItself(
   app: Database,
   model: TurnModel,
   at: TurnAt,
   clock: (() => Date) | undefined,
   prior: {
-    readonly changes: ConsentChange[];
+    /** Whether the whole batch held an emergency phrase; looked for here when not given. */
     readonly emergency?: boolean;
-    readonly flagsDropped?: boolean;
+    readonly noted?: (changes: readonly ConsentChange[]) => void;
   },
-): Promise<TurnEnded> {
+): Promise<TurnOutcome> {
   const { tenantId, conversationId, token, sessionId } = at;
   // When the turn began: read first, before anything is asked of the database.
   const turnStartedAt = clock?.() ?? new Date();
@@ -420,7 +409,9 @@ async function turnItself(
               flag: consentFlag,
               tell: consentTeller(model.texts),
               done: (result) => {
-                prior.changes.push(...result.changes);
+                if (result.changes.length > 0) {
+                  prior.noted?.(result.changes);
+                }
               },
             },
           },
@@ -649,8 +640,8 @@ async function turnItself(
       const { reply, toolCalls, language, flags, claims } = result.output;
       if (toolCalls.length === 0) {
         const { answerIsAutomated, handover, consent } = readFlags(flags);
-        // F8: dropped where a keyword or a tap of this batch was applied.
-        consentFlag = prior.flagsDropped === true ? undefined : consent;
+        // F8 is the database's to decide, where the flag is applied.
+        consentFlag = consent;
         const reasons: HandoverReason[] = [
           ...(tapped ? (["requested"] as const) : []),
           ...handover.filter((reason) => !(tapped && reason === "requested")),
@@ -690,6 +681,8 @@ async function turnItself(
         }
         const before = answerIsAutomated ? "automated-assistant" : undefined;
         if (checked === undefined) {
+          // F9: the leak check did not run, so the flag is not acted on.
+          consentFlag = undefined;
           return fallBack({ outcome: "error", o1: "passed" }, "check-error", before);
         }
         const code = (check: ReplyCheck): string => {
