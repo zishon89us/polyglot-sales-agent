@@ -3,6 +3,7 @@
 // 6; US-C5). The model is a scripted adapter and the channel is the
 // in-memory one.
 
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { bounded, FakeLlmAdapter, type FakeStep, loadPrompt } from "@polyglot-sales-agent/ai";
@@ -24,8 +25,10 @@ import {
 } from "@polyglot-sales-agent/core";
 import {
   APP_ROLE,
+  beginTurn,
   CROSS_ROLE,
   type Database,
+  markNotAnswering,
   replaceProfile,
   storeInbound,
   workOnce,
@@ -2695,9 +2698,60 @@ describe("a tenant that is not answering, and the notice to staff (M3 unit U10, 
     await batch("TAP:person");
     await run();
     await silent(true);
-    await batch("anyone?");
+    await batch("anyone?", "TAP:person");
+    reported.length = 0;
     await run();
-    expect((await inbound()).at(-1)).toEqual(["text", true, false]);
+    expect((await inbound()).slice(-2)).toEqual([
+      ["text", true, false],
+      ["button", true, false],
+    ]);
+    // Joined, not skipped as not answering; the handover is still the one.
+    expect(reported).toEqual(["turn-skipped handed-over"]);
+    expect(await handovers()).toEqual([
+      { state: "waiting", reasons: ["requested"], urgent: false, attached: true },
+    ]);
+    // After 24 hours the handover is detached, and the next batch is A1.
+    await administrator.query("UPDATE handovers SET attached_at = now() - interval '25 hours'");
+    await batch("still there?");
+    await run();
+    expect((await inbound()).at(-1)).toEqual(["text", true, true]);
+    expect(reported.at(-1)).toBe("turn-skipped not-answering");
+  });
+
+  test("A10 and A11: without the lease nothing is marked; with the settings complete by then nothing is marked and the lease is kept", async () => {
+    await batch("hello there");
+    const conversation = (await administrator.query<{ id: string }>("SELECT id FROM conversations"))
+      .rows[0]?.id as string;
+    const started = await beginTurn(app, tenant, conversation, new Date(Date.now() + 60_000));
+    if (started.kind !== "turn") {
+      throw new Error(`no turn: ${started.kind}`);
+    }
+    const ids = started.messages.map((message) => message.id);
+    await silent(true);
+    expect(
+      await markNotAnswering(app, tenant, conversation, { token: randomUUID() }, ids, ids),
+    ).toBe("lost-lease");
+    expect(await inbound()).toEqual([["text", false, false]]);
+    // A11: the turn saw a setting missing; it is there when the mark is made.
+    await silent(false);
+    expect(
+      await markNotAnswering(app, tenant, conversation, { token: started.token }, ids, ids),
+    ).toBe("answering");
+    expect(await inbound()).toEqual([["text", false, false]]);
+    expect(
+      (await administrator.query("SELECT 1 FROM conversations WHERE lease_token IS NOT NULL"))
+        .rowCount,
+    ).toBe(1);
+    // And with one missing, the same call marks and gives the lease back.
+    await silent(true);
+    expect(
+      await markNotAnswering(app, tenant, conversation, { token: started.token }, ids, ids),
+    ).toBe("marked");
+    expect(await inbound()).toEqual([["text", true, true]]);
+    expect(
+      (await administrator.query("SELECT 1 FROM conversations WHERE lease_token IS NOT NULL"))
+        .rowCount,
+    ).toBe(0);
   });
 
   test("A8: when the tenant answers again the next message is answered, and the marked one is not given to the model", async () => {

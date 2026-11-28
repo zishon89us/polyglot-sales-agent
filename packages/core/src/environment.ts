@@ -72,9 +72,9 @@ export const PRODUCTION_REASONS = [
   "development-component",
   "stand-in-channel",
   "placeholder-secret",
-  "shared-channel-credential",
   "stand-in-model",
   "logging-notice-writer",
+  "shared-channel-credential",
 ] as const;
 export type ProductionReason = (typeof PRODUCTION_REASONS)[number];
 

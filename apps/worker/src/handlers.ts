@@ -232,7 +232,7 @@ export function createHandlers(options: HandlerOptions): Record<string, JobHandl
 
     async [NOTIFY_STAFF_EMERGENCY_JOB](job) {
       const handoverId = job.payload["handoverId"];
-      if (job.tenantId === null || handoverId === undefined) {
+      if (job.tenantId === null || typeof handoverId !== "string") {
         throw Object.assign(new Error("the job names no tenant or no handover"), {
           code: "bad-job",
         });

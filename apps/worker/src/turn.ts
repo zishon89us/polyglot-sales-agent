@@ -514,7 +514,7 @@ async function turnItself(
       const said = at.messages
         .filter(
           (message) =>
-            message.kind === "text" ||
+            (message.kind === "text" && typeof message.body === "string" && message.body !== "") ||
             UNREADABLE_KINDS.includes(message.kind) ||
             (message.kind === "button" && message.buttonPayload === coreButton("person")),
         )
