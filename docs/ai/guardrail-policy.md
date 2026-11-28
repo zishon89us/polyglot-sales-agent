@@ -362,7 +362,10 @@ and for a tenant that is not answering. Different from the rule above:
 the check runs when the message's turn starts, not when it is stored,
 so the text is later by the batching window and by a turn that is
 running, and a message that no turn deals with is not checked (#341);
-the text is in English only; no email is sent; opt-out, the rate pause
+the text is in English only; no email is sent (since U10's third part a
+notice is queued once for a handover that becomes urgent, and the only
+writer writes the log line `staff-notice-not-sent`; production refuses
+to start with it); opt-out, the rate pause
 and degraded mode do not exist yet. E17 has not run: what the lists
 miss is not measured.
 

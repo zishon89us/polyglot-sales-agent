@@ -500,13 +500,18 @@ describe("a turn (sections 6 to 8)", () => {
     expect(reported).toEqual([]);
   });
 
-  test("R7: a tenant that is not answering: no call, no reply, and the batch is left as it is for a later turn", async () => {
+  test("R7: a tenant that is not answering: no call, no reply, and the batch is marked as received while not answering (M3 unit U10; US-C1, 6)", async () => {
     await arrives("hello", "b");
     const { adapter, handlers } = scripted([]);
     expect(await turn(handlers)).toBe("done");
     expect(adapter.calls).toEqual([]);
     expect(await replies()).toEqual([]);
-    expect(await unhandled()).toBe(1);
+    expect(await unhandled()).toBe(0);
+    expect(
+      await rows(
+        "SELECT received_while_not_answering AS marked FROM messages WHERE direction = 'inbound' AND body = 'hello'",
+      ),
+    ).toEqual([{ marked: true }]);
     expect(await leaseFree()).toBe(true);
     expect(reported).toEqual(["turn-skipped not-answering"]);
   });

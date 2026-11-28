@@ -18,6 +18,7 @@ import {
   type MessageClass,
   REPLY_DISCARDS_MAX,
   REPLY_WINDOW_MS,
+  REQUIRED_SETTINGS,
   SEND_EXPIRES_MS,
   SENDING_STALE_MS,
   type SendDecision,
@@ -645,6 +646,50 @@ export function takeConsent(
   });
 }
 
+/**
+ * Step 8 of the order of checks (design note M3 U10c, section 2): the
+ * batch reached a tenant that is not answering. In one transaction the
+ * settings are read again, with the tenant's row held; if one is still
+ * missing the batch is marked as dealt with, `said` as received while not
+ * answering, and the lease is released. If none is missing nothing is
+ * marked, the lease is kept, and the turn goes on.
+ */
+export function markNotAnswering(
+  app: Database,
+  tenantId: string,
+  conversationId: string,
+  turn: { readonly token: string },
+  handled: readonly string[],
+  /** The messages in which the customer said something: text, a kind that cannot be read, the person tap. */
+  said: readonly string[],
+  now?: Date,
+): Promise<"marked" | "answering" | "lost-lease"> {
+  return withTenant(poolOf(app), tenantId, async (tx) => {
+    if (!(await holdsLease(tx, conversationId, turn.token))) {
+      return "lost-lease";
+    }
+    const missing = await tx.query(
+      `SELECT 1 FROM tenants t
+       WHERE t.id = $1 AND (${REQUIRED_SETTINGS.map((name) => `t.${name} IS NULL`).join(" OR ")})
+       FOR SHARE`,
+      [tenantId],
+    );
+    if (missing.rowCount === 0) {
+      return "answering";
+    }
+    const at = await stamp(tx, now);
+    await tx.query(
+      `UPDATE messages
+       SET handled_at = coalesce(handled_at, $2::timestamptz),
+           received_while_not_answering = (id = ANY($3::uuid[]))
+       WHERE id = ANY($1::uuid[]) AND direction = 'inbound' AND handled_at IS NULL`,
+      [handled, at, said],
+    );
+    await releaseLease(tx, conversationId, turn.token);
+    return "marked";
+  });
+}
+
 /** How many batches in a row may go unread before the session is handed over. */
 export const UNREADABLE_BATCHES_MAX = 3;
 
@@ -860,7 +905,7 @@ export function sessionHistory(
     const found = await tx.query<{ direction: string; body: string }>(
       `SELECT direction, body FROM messages
        WHERE session_id = $1 AND kind = 'text' AND body IS NOT NULL AND body <> ''
-         AND consent IS NULL
+         AND consent IS NULL AND NOT received_while_not_answering
          AND ((direction = 'inbound' AND handled_at IS NOT NULL)
            OR (direction = 'outbound' AND class = 'assistant-reply'
                AND (status IN ('sent', 'delivered', 'read')

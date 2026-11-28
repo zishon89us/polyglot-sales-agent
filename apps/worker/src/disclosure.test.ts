@@ -32,8 +32,8 @@ import {
 } from "@polyglot-sales-agent/db";
 import { adopt, createTestDatabase, type TestDatabase } from "@polyglot-sales-agent/db/testing";
 import pg from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import { createHandlers } from "./handlers.ts";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { createHandlers, type NoticeWriter, type StaffNotice } from "./handlers.ts";
 import { handoverTeller } from "./handover.ts";
 import { loadFixedTexts } from "./texts.ts";
 import { traceRecorder } from "./traces.ts";
@@ -1398,7 +1398,11 @@ describe("the handover record (M3 unit U11; US-C6)", () => {
     expect(await handovers()).toEqual([
       { state: "waiting", reasons: ["requested", "emergency"], urgent: true, attached: true },
     ]);
-    expect(reported).toEqual(["handed-over requested", "handed-over emergency"]);
+    expect(reported).toEqual([
+      "handed-over requested",
+      "handed-over emergency",
+      "staff-notice-not-sent emergency",
+    ]);
   });
 
   test("G1 with text, and an answer that does not match the schema: handed over all the same, with no fallback", async () => {
@@ -1904,7 +1908,7 @@ describe("an emergency phrase and a batch that cannot be read (M3 unit U10, firs
     expect(await handovers()).toEqual([
       { state: "waiting", reasons: ["emergency"], urgent: true, attached: true },
     ]);
-    expect(reported).toEqual(["handed-over emergency"]);
+    expect(reported).toEqual(["handed-over emergency", "staff-notice-not-sent emergency"]);
     expect(await unhandled()).toBe(0);
     // No turn with the model: no trace, no record of checks.
     expect((await administrator.query("SELECT 1 FROM reply_checks")).rowCount).toBe(0);
@@ -1975,8 +1979,8 @@ describe("an emergency phrase and a batch that cannot be read (M3 unit U10, firs
     expect(bodies()).toEqual([`${TOLD}\n\n${ENGLISH.emergency}`]);
     expect((await handovers()).map((row) => row.reasons)).toEqual([["emergency"]]);
     expect(await unhandled()).toBe(0);
-    // Reported once: the second phrase made no handover and sent nothing.
-    expect(reported).toEqual(["handed-over emergency"]);
+    // Reported once: the second phrase made no handover, sent nothing and queued no second notice.
+    expect(reported).toEqual(["handed-over emergency", "staff-notice-not-sent emergency"]);
   });
 
   test("E5: a message with no phrase goes to the model as before, the word emergency included", async () => {
@@ -2392,7 +2396,11 @@ describe("opting out and in (M3 unit U10, second part; US-C7)", () => {
     expect(await optedOut()).toBe(true);
     expect(bodies()).toEqual([`${TOLD}\n\n${ENGLISH.emergency}`]);
     expect(await unhandled()).toBe(0);
-    expect(reported).toEqual(["opted-out keyword", "handed-over emergency"]);
+    expect(reported).toEqual([
+      "opted-out keyword",
+      "handed-over emergency",
+      "staff-notice-not-sent emergency",
+    ]);
   });
 
   test("P13: a customer who alternates is told four times an hour; what they ask is still applied", async () => {
@@ -2549,5 +2557,257 @@ describe("opting out and in (M3 unit U10, second part; US-C7)", () => {
     await expect(
       administrator.query("UPDATE messages SET tells = 'opted-out' WHERE direction = 'inbound'"),
     ).rejects.toThrow(/messages_telling_is_a_system_reply/);
+  });
+});
+
+describe("a tenant that is not answering, and the notice to staff (M3 unit U10, third part)", () => {
+  const step = (value: Record<string, unknown>): FakeStep => ({
+    kind: "answer",
+    value: { claims: [], flags: [], toolCalls: [], language: "en", ...value },
+  });
+  async function batch(...parts: string[]): Promise<void> {
+    serial += 1;
+    await storeInbound(
+      app,
+      tenant,
+      NUMBER,
+      parts.map((part, index) => ({
+        channelMessageId: `wamid.SILENT${serial}.${index}`,
+        phone: CUSTOMER,
+        userId: null,
+        kind: part.startsWith("TAP:")
+          ? "button"
+          : part.startsWith("kind:")
+            ? part.slice(5)
+            : "text",
+        body: part.startsWith("TAP:") || part.startsWith("kind:") ? null : part,
+        ...(part.startsWith("TAP:") ? { buttonPayload: `core.${part.slice(4)}` } : {}),
+        sentAt: new Date(Date.now() - (parts.length - index) * 10),
+      })),
+      [],
+      settled(),
+    );
+  }
+  let asked: FakeLlmAdapter["calls"] = [];
+  let noticed: StaffNotice[] = [];
+  async function run(script: FakeStep[] = [], notices?: NoticeWriter): Promise<number> {
+    const adapter = new FakeLlmAdapter(script);
+    const handlers = createHandlers({
+      app,
+      channels: { mock },
+      accessToken: MOCK_ACCESS_TOKEN,
+      report: (event, code) => reported.push(`${event} ${code}`),
+      texts: TEXTS,
+      ...(notices === undefined ? {} : { notices }),
+      model: {
+        client: bounded(adapter, { record: traceRecorder(app) }),
+        prompt: PROMPT,
+        fragments: {},
+        canary: "testcanary0000000000",
+        packs: { "faq-only": { name: "faq-only" } },
+        texts: TEXTS,
+      },
+    });
+    for (let runs = 0; runs < 50; runs += 1) {
+      if (!(await workOnce(cross, handlers, { clock: () => new Date(Date.now() + 50) })).ran) {
+        asked = adapter.calls;
+        return adapter.calls.length;
+      }
+    }
+    throw new Error("the queue did not empty");
+  }
+  /** Each customer message: its kind, whether it is dealt with, whether it is marked. */
+  const inbound = async (): Promise<[string, boolean, boolean][]> =>
+    (
+      await administrator.query<{ kind: string; handled: boolean; marked: boolean }>(
+        `SELECT kind, handled_at IS NOT NULL AS handled, received_while_not_answering AS marked
+         FROM messages WHERE direction = 'inbound' ORDER BY channel_sent_at, id`,
+      )
+    ).rows.map((row) => [row.kind, row.handled, row.marked]);
+  const silent = async (on: boolean): Promise<void> => {
+    await administrator.query("UPDATE tenants SET business_hours = $2::jsonb WHERE id = $1", [
+      tenant,
+      on ? null : JSON.stringify(ALWAYS_OPEN),
+    ]);
+  };
+  beforeEach(() => {
+    noticed = [];
+  });
+  afterEach(async () => {
+    await silent(false);
+  });
+
+  test("A1: a batch with text for a tenant that is not answering is marked, and nothing is sent or asked", async () => {
+    await silent(true);
+    await batch("Do you open on Sunday?", "hello?");
+    expect(await run([step({ reply: "never" })])).toBe(0);
+    expect(await inbound()).toEqual([
+      ["text", true, true],
+      ["text", true, true],
+    ]);
+    expect(bodies()).toEqual([]);
+    expect(reported).toEqual(["turn-skipped not-answering"]);
+    expect((await administrator.query("SELECT 1 FROM jobs")).rowCount).toBe(0);
+  });
+
+  test("A2: a tap on the person button is dropped with it: no handover, and the log says so", async () => {
+    await silent(true);
+    await batch("TAP:person", "please");
+    expect(await run()).toBe(0);
+    expect(await inbound()).toEqual([
+      ["button", true, true],
+      ["text", true, true],
+    ]);
+    expect(await handovers()).toEqual([]);
+    expect(reported).toEqual(["turn-skipped not-answering-person"]);
+  });
+
+  test("A3 and A4: a picture is marked and gets no reply; a reaction alone is dealt with and not marked", async () => {
+    await silent(true);
+    await batch("kind:image", "kind:reaction");
+    await run();
+    await batch("kind:reaction");
+    await run();
+    expect(await inbound()).toEqual([
+      ["image", true, true],
+      ["reaction", true, false],
+      ["reaction", true, false],
+    ]);
+    expect(bodies()).toEqual([]);
+    expect(reported).toEqual(["turn-skipped not-answering"]);
+  });
+
+  test("A5 and A6: an emergency and a stop come first and are not marked; the text beside the stop is", async () => {
+    await silent(true);
+    await batch("stop", "and what are your prices");
+    await run();
+    expect(await inbound()).toEqual([
+      ["text", true, false],
+      ["text", true, true],
+    ]);
+    await batch("he is not breathing");
+    await run();
+    expect((await inbound()).at(-1)).toEqual(["text", true, false]);
+    expect(bodies()).toEqual([`${TOLD}\n\n${ENGLISH.emergency}`]);
+  });
+
+  test("A7: in a handed-over session the batch joins the waiting session and is not marked", async () => {
+    await batch("TAP:person");
+    await run();
+    await silent(true);
+    await batch("anyone?");
+    await run();
+    expect((await inbound()).at(-1)).toEqual(["text", true, false]);
+  });
+
+  test("A8: when the tenant answers again the next message is answered, and the marked one is not given to the model", async () => {
+    await silent(true);
+    await batch("Is the zebra parking free?");
+    await run();
+    await silent(false);
+    await batch("at three?");
+    expect(await run([step({ reply: "Please ask the salon." })])).toBe(1);
+    const given = JSON.stringify(asked[0]?.messages);
+    expect(given).toContain("at three?");
+    expect(given).not.toContain("zebra");
+    expect(bodies()).toEqual([`${TOLD}\n\nPlease ask the salon.`]);
+    // A9: nothing was started for the marked message on its own.
+    expect(reported).toEqual(["turn-skipped not-answering"]);
+  });
+
+  test("the mark is only on a customer's message that is dealt with", async () => {
+    await batch("hello");
+    await expect(
+      administrator.query(
+        "UPDATE messages SET received_while_not_answering = true WHERE handled_at IS NULL",
+      ),
+    ).rejects.toThrow(/messages_not_answered_is_the_customers/);
+  });
+
+  test("S1 to S3: a handover that becomes urgent queues one notice, whose payload is the handover alone; the only writer writes that nothing was sent", async () => {
+    await batch("she is not breathing");
+    await run([], async (notice) => {
+      noticed.push(notice);
+    });
+    expect(noticed).toHaveLength(1);
+    const handover = (await administrator.query<{ id: string }>("SELECT id FROM handovers")).rows[0]
+      ?.id;
+    expect(noticed[0]).toEqual({ tenantId: tenant, notice: "emergency", handoverId: handover });
+    // S2: the phrase again, and another reason, on the urgent handover: no second notice.
+    await batch("still not breathing", "TAP:person");
+    await run([], async (notice) => {
+      noticed.push(notice);
+    });
+    expect(noticed).toHaveLength(1);
+  });
+
+  test("S1: the notice is queued in the trigger's transaction, with the handover as its subject and whole payload", async () => {
+    await batch("TAP:person");
+    await run();
+    await batch("he is not breathing");
+    // The turn alone: the job that follows is read from the table.
+    const adapter = new FakeLlmAdapter([]);
+    const handlers = createHandlers({
+      app,
+      channels: { mock },
+      accessToken: MOCK_ACCESS_TOKEN,
+      texts: TEXTS,
+      model: {
+        client: bounded(adapter, { record: traceRecorder(app) }),
+        prompt: PROMPT,
+        fragments: {},
+        canary: "testcanary0000000000",
+        packs: { "faq-only": { name: "faq-only" } },
+        texts: TEXTS,
+      },
+    });
+    await workOnce(cross, handlers, { clock: () => new Date(Date.now() + 50) });
+    const jobs = await administrator.query<{
+      type: string;
+      tenant_id: string;
+      subject_id: string;
+      payload: Record<string, string>;
+    }>(
+      "SELECT type, tenant_id, subject_id, payload FROM jobs WHERE type = 'notify-staff-emergency'",
+    );
+    const handover = (await administrator.query<{ id: string }>("SELECT id FROM handovers")).rows[0]
+      ?.id;
+    expect(jobs.rows).toEqual([
+      {
+        type: "notify-staff-emergency",
+        tenant_id: tenant,
+        subject_id: handover,
+        payload: { handoverId: handover },
+      },
+    ]);
+    await run();
+    expect(reported).toContain("staff-notice-not-sent emergency");
+  });
+
+  test("S1: a handover for another reason queues no notice; the model's emergency flag on it then queues one", async () => {
+    await batch("TAP:person");
+    await run();
+    expect(reported).not.toContain("staff-notice-not-sent emergency");
+    await administrator.query("UPDATE handovers SET attached_at = now() - interval '25 hours'");
+    await batch("he fell and will not wake");
+    await run([step({ reply: "Call for help.", flags: ["emergency"] })]);
+    expect(reported).toContain("staff-notice-not-sent emergency");
+  });
+
+  test("S4: a writer that fails leaves the job to be tried again", async () => {
+    await batch("he is not breathing");
+    await run([], async () => {
+      throw new Error("the mail server is down");
+    });
+    expect(
+      (await administrator.query("SELECT 1 FROM jobs WHERE type = 'notify-staff-emergency'"))
+        .rowCount,
+    ).toBe(1);
+    await administrator.query("UPDATE jobs SET run_at = clock_timestamp()");
+    await run([], async (notice) => {
+      noticed.push(notice);
+    });
+    expect(noticed).toHaveLength(1);
+    expect((await administrator.query("SELECT 1 FROM jobs")).rowCount).toBe(0);
   });
 });

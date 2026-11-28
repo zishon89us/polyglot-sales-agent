@@ -66,7 +66,8 @@ try {
       | "reply-blocked"
       | "handed-over"
       | "opted-out"
-      | "opted-in",
+      | "opted-in"
+      | "staff-notice-not-sent",
     code: string,
   ): void =>
     // A reply that was held back is a warning: one is expected now and then, many are not.
@@ -74,7 +75,9 @@ try {
       level:
         event === "turn-skipped" || event === "opted-out" || event === "opted-in"
           ? "info"
-          : event === "reply-blocked" || event === "handed-over"
+          : event === "reply-blocked" ||
+              event === "handed-over" ||
+              event === "staff-notice-not-sent"
             ? "warn"
             : "error",
       event,

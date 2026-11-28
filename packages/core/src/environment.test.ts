@@ -44,7 +44,19 @@ describe("why a program does not start, for a log line that carries no sentence 
     secrets: { PSA_A: "local-only-x", PSA_B: "local-only-y" },
     sharedChannelCredential: true,
     standInModel: true,
+    loggingNoticeWriter: true,
   };
+
+  test("the writer of notices that only writes the log is refused on its own, with its own name (M3 unit U10)", () => {
+    expect(productionReasons("production", { loggingNoticeWriter: true })).toEqual([
+      "logging-notice-writer",
+    ]);
+    expect(productionProblems("production", { loggingNoticeWriter: true })).toEqual([
+      "notices to staff are only written to the log, so nobody would be told of an emergency",
+    ]);
+    expect(productionProblems("development", { loggingNoticeWriter: true })).toEqual([]);
+    expect(productionProblems("production", { loggingNoticeWriter: false })).toEqual([]);
+  });
 
   test("each refusal has a short name, given once, in the order of the sentences", () => {
     expect(productionReasons("production", facts)).toEqual([
@@ -52,9 +64,10 @@ describe("why a program does not start, for a log line that carries no sentence 
       "stand-in-channel",
       "placeholder-secret",
       "stand-in-model",
+      "logging-notice-writer",
       "shared-channel-credential",
     ]);
-    expect(productionProblems("production", facts)).toHaveLength(6);
+    expect(productionProblems("production", facts)).toHaveLength(7);
     expect(productionReasons("development", facts)).toEqual([]);
     expect(
       productionReasons("production", { whatsappBaseUrl: "https://graph.facebook.com" }),

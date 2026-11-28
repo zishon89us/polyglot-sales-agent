@@ -1489,7 +1489,7 @@ describe("settings", () => {
     // Even with every value a real one. And the stand-in for the model is
     // refused on its own account (design note M3 U7, A2).
     expect(() => readConfig(real)).toThrow(
-      "worker: will not start in production: PSA_MODEL_ADAPTER names a stand-in for the model, which must never answer a customer; the worker sends with one channel credential for every tenant, which is for development only",
+      "worker: will not start in production: PSA_MODEL_ADAPTER names a stand-in for the model, which must never answer a customer; notices to staff are only written to the log, so nobody would be told of an emergency; the worker sends with one channel credential for every tenant, which is for development only",
     );
     expect(
       (() => {
@@ -1500,7 +1500,7 @@ describe("settings", () => {
           return (error as { reasons?: string[] }).reasons;
         }
       })(),
-    ).toEqual(["stand-in-model", "shared-channel-credential"]);
+    ).toEqual(["stand-in-model", "logging-notice-writer", "shared-channel-credential"]);
     // A canary left as the example file has it is a placeholder like any other.
     expect(() =>
       readConfig({ ...real, PSA_PROMPT_CANARY: "localonlycanary0000000000000000" }),

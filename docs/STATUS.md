@@ -2,7 +2,7 @@
 
 Living progress log. The agent updates this at the end of every session.
 
-## Current milestone: M3 AI core (U1 to U9 and U11 done; U10 under way, two of three parts)
+## Current milestone: M3 AI core (U1 to U11 done)
 
 Exit criteria: grounded multilingual answers pass the eval thresholds; the
 eval job runs in CI. The plan is `plans/m3-ai-core.md`. M2 is tagged
@@ -827,6 +827,20 @@ M0 Inception met its exit criteria on 2026-11-16; see
   again), five Medium, and 6 of 25 mutants alive. Fixed, **checked by
   the author only**; none of the six has a test yet. What is left is
   #343.
+- **M3 U10, third part** (#309, pull request #344, which closes the
+  unit). The design note (`design/notes/m3-u10c-not-answering.md`) was
+  reviewed by a second agent before any code
+  (`reviews/2026-11-29-m3-u10c-design.md`): one High finding (the
+  notice's payload as written would have been refused by the job queue
+  and rolled the emergency back). The note was rewritten and **not
+  reviewed again as a note**. Built: a message whose turn finds the
+  tenant with a required setting missing is marked as received while
+  not answering and is never answered or given to the model
+  (migration 0016); a handover that becomes urgent queues one notice
+  to staff, and the only writer writes a log line that says nothing
+  was sent. **No email is sent and no person sees the marked messages
+  before M4.** It builds on the plan's proposals for decisions rows 30
+  and 34, which are not answered.
 
 ## Next
 

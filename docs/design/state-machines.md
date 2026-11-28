@@ -33,7 +33,7 @@ at step 12.
 | 5 | Is it the stop or start button, or a message whose whole text, trimmed and case-folded, equals an opt-out or opt-in keyword? | Yes: apply it by code (machine 6). Send the confirmation only if the tenant is answering. **Ends.** As built in M3 unit U10 (`notes/m3-u10b-opt-out.md`): applied when the message's turn starts, to each such message of the batch in order; the folding also drops punctuation ("Stop." is the keyword). "Ends" is for that message: it is marked and never given to the model, and the rest of the batch goes on. A start keyword from a contact who is not opted out is ordinary text. One confirmation for a batch; none beside an emergency, none for a second stop within 60 minutes, and at most 4 an hour. |
 | 6 | Is it the Confirm button of a reminder? | Yes: apply it by code (machine 4), in every tenant, contact and session state. Send the result as a system reply only if the tenant is answering. **Ends.** |
 | 7 | Does the contact have an open handover in state `followed-up`? | Yes: attach it to this session (machine 2 → `waiting`). If the tenant is answering and the contact is not paused, tell the customer a person will reply and notify staff. **Ends.** |
-| 8 | Tenant answering? | No: mark the message `received-while-not-answering`; if the session is handed over it joins the waiting session. **Ends.** |
+| 8 | Tenant answering? | No: mark the message `received-while-not-answering`; if the session is handed over it joins the waiting session. **Ends.** As built in M3 unit U10 (`notes/m3-u10c-not-answering.md`): "answering" is every required setting present; the mark is made when the message's turn starts, in a transaction that reads the settings again. A tap on the person button is marked with the rest and no handover is made. In a handed-over session step 10 is checked first: the message joins and is **not** marked (#345). |
 | 9 | Contact paused for rate? | Yes: no reply, no model call, no handover. **Ends.** If this message is the one that crosses the limit, send the rate notice once and start the pause. |
 | 10 | Session handed over? | Yes: the message joins the waiting session; no assistant reply. If it is a Reschedule or Cancel button, send one system reply saying the booking is unchanged and a person will deal with the request. **Ends.** |
 | 11 | Is it the person button? | Yes: hand over with reason `requested`. **Ends.** |
@@ -455,6 +455,7 @@ minutes of the customer's latest message, in either service state.
 | Credential check cannot complete (timeout, channel unavailable) | **No change.** Retry within the hour. |
 | Daily timer | Run a credential check. |
 | Re-entering `answering` | Conversations with messages marked `received-while-not-answering` are listed as unanswered. The assistant does not answer them. An entry leaves the list when staff dismiss it or the customer writes again. |
+| As built in M3 unit U10 | The marked messages are dealt with and are not given to the model, so the assistant does not answer them. No list exists before M4, and nothing is sent to anyone. A tenant is not answering in M3 only while a required setting is missing |
 
 Templates are not part of this state. A template that is missing, paused or
 rejected withholds only the messages that need it.

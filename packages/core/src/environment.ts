@@ -55,6 +55,8 @@ export interface DeploymentFacts {
   readonly sharedChannelCredential?: boolean;
   /** The model is a stand-in that calls nothing: for development and tests only. */
   readonly standInModel?: boolean;
+  /** Notices to staff are taken by a writer that only writes the log: nobody is told. */
+  readonly loggingNoticeWriter?: boolean;
 }
 
 /**
@@ -72,6 +74,7 @@ export const PRODUCTION_REASONS = [
   "placeholder-secret",
   "shared-channel-credential",
   "stand-in-model",
+  "logging-notice-writer",
 ] as const;
 export type ProductionReason = (typeof PRODUCTION_REASONS)[number];
 
@@ -121,6 +124,12 @@ function refusals(
     problems.push({
       reason: "stand-in-model",
       text: "PSA_MODEL_ADAPTER names a stand-in for the model, which must never answer a customer",
+    });
+  }
+  if (facts.loggingNoticeWriter === true) {
+    problems.push({
+      reason: "logging-notice-writer",
+      text: "notices to staff are only written to the log, so nobody would be told of an emergency",
     });
   }
   if (facts.sharedChannelCredential === true) {
