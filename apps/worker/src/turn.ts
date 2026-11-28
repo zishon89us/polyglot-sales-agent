@@ -22,6 +22,7 @@ import {
   CORE_CLAIM_KINDS,
   checkReply,
   composeMessage,
+  consentKeyword,
   coreButton,
   type FixedTextName,
   type FixedTextSet,
@@ -38,6 +39,8 @@ import {
   abandonTurn,
   answering,
   answerUnreadable,
+  type ConsentAct,
+  type ConsentChange,
   type Database,
   type DisclosureFor,
   finishTurn,
@@ -53,10 +56,11 @@ import {
   sessionHistory,
   type ToolReturn,
   type Tx,
+  takeConsent,
   type UnhandledMessage,
 } from "@polyglot-sales-agent/db";
 import { type PackRegistry, packNamed } from "@polyglot-sales-agent/pack-interface";
-import { handoverTeller } from "./handover.ts";
+import { consentTeller, handoverTeller } from "./handover.ts";
 
 /** The prompt a reply is made with. Which version runs is named here and changed by pull request. */
 export const REPLY_PROMPT = { name: "reply", version: 1 } as const;
@@ -130,13 +134,13 @@ export function givenTexts(batch: readonly Pick<UnhandledMessage, "kind" | "body
 
 /**
  * What the turn does with the flags of an answer: the one place they are
- * read (guardrail policy, O2). Only the question "am I talking to a
- * person?" is acted on. The others are named with the unit that will act
- * on them, and until then are dropped.
+ * read (guardrail policy, O2): the question "am I talking to a person?",
+ * the flags that hand over, and the two about messages the business
+ * starts (design note M3 U10b, section 4).
  */
-export const FLAGS_FOR_LATER = {
-  "asks-to-stop": "U10",
-  "asks-to-resume": "U10",
+export const CONSENT_FLAGS = {
+  "asks-to-stop": "stop",
+  "asks-to-resume": "resume",
 } as const;
 /** The flags that hand the session over, with the reason each gives, in the order the reasons are added. */
 export const HANDOVER_FLAGS = [
@@ -149,12 +153,17 @@ export function readFlags(flags: readonly string[]): {
   readonly answerIsAutomated: boolean;
   /** The reasons to hand over for, without repeats. */
   readonly handover: readonly HandoverReason[];
-  readonly dropped: readonly string[];
+  /** The customer asked to stop the business's messages, or to get them again. A stop goes before a resume (F5). */
+  readonly consent: "stop" | "resume" | undefined;
 } {
   return {
     answerIsAutomated: flags.includes("asks-if-person"),
     handover: HANDOVER_FLAGS.filter(([flag]) => flags.includes(flag)).map(([, reason]) => reason),
-    dropped: flags.filter((flag) => Object.hasOwn(FLAGS_FOR_LATER, flag)),
+    consent: flags.includes("asks-to-stop")
+      ? CONSENT_FLAGS["asks-to-stop"]
+      : flags.includes("asks-to-resume")
+        ? CONSENT_FLAGS["asks-to-resume"]
+        : undefined,
   };
 }
 
@@ -231,7 +240,7 @@ export const UNREADABLE_KINDS: readonly string[] = [
   "unsupported",
 ];
 
-/** How a turn with the model ended. */
+/** How a turn ended. */
 export type TurnOutcome =
   /**
    * The reply is stored, or was dropped for a newer message: what
@@ -268,23 +277,145 @@ const failure = (code: string): Error =>
 export async function runTurn(
   app: Database,
   model: TurnModel,
-  at: {
-    readonly tenantId: string;
-    readonly conversationId: string;
-    readonly token: string;
-    readonly sessionId: string;
-    readonly messages: readonly UnhandledMessage[];
-  },
+  at: TurnAt,
   /** The time, when it is asked; for tests. Each renewal of the lease asks again. */
   clock?: () => Date,
+  /**
+   * Told what the turn changed for the contact's messaging permission, as
+   * soon as each change is committed: whatever the turn then ends with,
+   * or fails with.
+   */
+  noted?: (changes: readonly ConsentChange[]) => void,
+): Promise<TurnOutcome> {
+  const { tenantId, conversationId, token, sessionId } = at;
+  const texts = model.texts;
+  if (texts === undefined) {
+    // Without the fixed texts (a test of an earlier unit) steps 4a and 5 are not run.
+    return turnItself(app, model, at, clock, {});
+  }
+  // Step 4a is looked for first, over all the batch's texts; step 5 is
+  // applied; then the emergency, if there is one, ends the turn. So a
+  // stop sent beside an emergency is still applied.
+  const emergency =
+    findEmergency(
+      at.messages.flatMap((message) =>
+        message.kind === "text" && typeof message.body === "string" ? [message.body] : [],
+      ),
+    ) !== undefined;
+  // Step 5: the messages that may be consent messages. Whether a start
+  // counts depends on the contact, and is decided with the contact's row held.
+  const acts = at.messages.flatMap((message): ConsentAct[] => {
+    if (message.kind === "text" && typeof message.body === "string") {
+      const keyword = consentKeyword(message.body);
+      return keyword === undefined ? [] : [{ kind: keyword, messageId: message.id }];
+    }
+    if (message.kind === "button") {
+      const kind = (["stop", "start"] as const).find(
+        (name) => message.buttonPayload === coreButton(name),
+      );
+      return kind === undefined ? [] : [{ kind, button: true, messageId: message.id }];
+    }
+    return [];
+  });
+  if (acts.length === 0) {
+    return turnItself(app, model, at, clock, {
+      emergency,
+      ...(noted === undefined ? {} : { noted }),
+    });
+  }
+  let taken: Awaited<ReturnType<typeof takeConsent>>;
+  try {
+    const now = clock?.();
+    // No confirmation beside an emergency (nothing is queued before its
+    // text), nor for a tenant that is not answering (US-C7, 6).
+    const confirms = !emergency && (await answering(app, tenantId)).settingsMissing.length === 0;
+    taken = await takeConsent(
+      app,
+      tenantId,
+      conversationId,
+      { token, sessionId },
+      at.messages.map((message) => message.id),
+      acts,
+      {
+        ...(confirms ? { tell: consentTeller(texts) } : {}),
+        ...(now === undefined ? {} : { now }),
+      },
+    );
+  } catch (error) {
+    await abandonTurn(app, tenantId, conversationId, token).catch(() => undefined);
+    throw error;
+  }
+  if (taken === "lost-lease") {
+    return { kind: "lost-lease" };
+  }
+  if (taken.changes.length > 0) {
+    noted?.(taken.changes);
+  }
+  if (taken.ended) {
+    // P8: the batch was consent messages and nothing else.
+    return { kind: "ended", end: "stored" };
+  }
+  const gone = new Set(taken.taken.map((one) => one.messageId));
+  return turnItself(
+    app,
+    model,
+    { ...at, messages: at.messages.filter((message) => !gone.has(message.id)) },
+    clock,
+    { emergency, ...(noted === undefined ? {} : { noted }) },
+  );
+}
+
+interface TurnAt {
+  readonly tenantId: string;
+  readonly conversationId: string;
+  readonly token: string;
+  readonly sessionId: string;
+  readonly messages: readonly UnhandledMessage[];
+}
+
+/** The turn after step 5: the batch without its consent messages. */
+async function turnItself(
+  app: Database,
+  model: TurnModel,
+  at: TurnAt,
+  clock: (() => Date) | undefined,
+  prior: {
+    /** Whether the whole batch held an emergency phrase; looked for here when not given. */
+    readonly emergency?: boolean;
+    readonly noted?: (changes: readonly ConsentChange[]) => void;
+  },
 ): Promise<TurnOutcome> {
   const { tenantId, conversationId, token, sessionId } = at;
   // When the turn began: read first, before anything is asked of the database.
   const turnStartedAt = clock?.() ?? new Date();
   const now = clock === undefined ? undefined : turnStartedAt;
   const handled = at.messages.map((message) => message.id);
+  /** The model's flag about the business's messages, once its answer is read; applied where the turn stores something. */
+  let consentFlag: "stop" | "resume" | undefined;
   const end = (reply?: string, made?: Parameters<typeof finishTurn>[7]) =>
-    finishTurn(app, tenantId, conversationId, { token, sessionId }, handled, reply, now, made);
+    finishTurn(
+      app,
+      tenantId,
+      conversationId,
+      { token, sessionId },
+      handled,
+      reply,
+      now,
+      made === undefined || consentFlag === undefined || model.texts === undefined
+        ? made
+        : {
+            ...made,
+            consent: {
+              flag: consentFlag,
+              tell: consentTeller(model.texts),
+              done: (result) => {
+                if (result.changes.length > 0) {
+                  prior.noted?.(result.changes);
+                }
+              },
+            },
+          },
+    );
   const turnId = randomUUID();
   // Without the fixed texts (a test of an earlier unit) nothing can be told, and nothing is handed over.
   const tell = model.texts === undefined ? undefined : handoverTeller(model.texts);
@@ -323,7 +454,7 @@ export async function runTurn(
       const texts = at.messages.flatMap((message) =>
         message.kind === "text" && typeof message.body === "string" ? [message.body] : [],
       );
-      if (findEmergency(texts) !== undefined) {
+      if (prior.emergency ?? findEmergency(texts) !== undefined) {
         const raised = await raiseEmergency(
           app,
           tenantId,
@@ -508,7 +639,9 @@ export async function runTurn(
       }
       const { reply, toolCalls, language, flags, claims } = result.output;
       if (toolCalls.length === 0) {
-        const { answerIsAutomated, handover } = readFlags(flags);
+        const { answerIsAutomated, handover, consent } = readFlags(flags);
+        // F8 is the database's to decide, where the flag is applied.
+        consentFlag = consent;
         const reasons: HandoverReason[] = [
           ...(tapped ? (["requested"] as const) : []),
           ...handover.filter((reason) => !(tapped && reason === "requested")),
@@ -548,6 +681,8 @@ export async function runTurn(
         }
         const before = answerIsAutomated ? "automated-assistant" : undefined;
         if (checked === undefined) {
+          // F9: the leak check did not run, so the flag is not acted on.
+          consentFlag = undefined;
           return fallBack({ outcome: "error", o1: "passed" }, "check-error", before);
         }
         const code = (check: ReplyCheck): string => {
@@ -562,6 +697,10 @@ export async function runTurn(
           o3: code("O3"),
           o5: code("O5"),
         };
+        if (!checked.checks.O6.passed) {
+          // F9: an answer that carries the prompt's mark is not acted on.
+          consentFlag = undefined;
+        }
         if (checked.failed !== undefined) {
           return fallBack(
             checks,

@@ -435,8 +435,23 @@ a wrong fixed text is sent to every customer.
 | An opted-out contact receives nothing the business starts | **Code** | NFR-V1 tests |
 | Opting back in | **Code**: only an opt-in keyword or the opt-in button lifts an opt-out. A free-text request sets a model flag, and code answers with one fixed question carrying the button | State-machine tests; E8 for the flag |
 
-The keyword lists are data, one per supported language, written in M3 and
-reviewed by a speaker (#168). A wrongly set stop flag opts a customer out
+**As built in M3 unit U10, second part**
+(`design/notes/m3-u10b-opt-out.md`): the lists are `CONSENT_KEYWORDS`
+in the core. **The agent wrote them and no speaker has read them**
+(decisions, row 54). The folding also drops punctuation. From a
+contact who is not opted out a start keyword is ordinary text for the
+model and a tap on the start button is ignored. A keyword message is never
+given to the model. With the stop flag the assistant's reply is still
+sent, beside the confirmation; both flags are dropped when the customer
+sent a keyword or a tap no earlier than the text the model read, or the
+reply fails the leak check.
+Not read by code: a stop inside a sentence in a session where the model
+is not called; a stop in a message no turn deals with (#343). **Nothing
+the business starts is sent before M5, so in M3 an opt-out stops
+nothing.** E8 has not run.
+
+The keyword lists are data, one per supported language, written in M3; a
+speaker is still to review them (#168). A wrongly set stop flag opts a customer out
 when they did not ask; the confirmation tells them how to undo it.
 
 ## 9. What the prompt must contain

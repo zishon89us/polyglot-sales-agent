@@ -123,7 +123,7 @@ Invitations and password resets: `token_hash` (unique), `kind`, `user_id`,
 | `phone_hash`, `phone_hash_key_version` | Keyed one-way hash of the number, made as described under `suppressed_numbers`. Kept after deletion only if opted out |
 | `profile_name` ⚑ | As sent by the channel. Never given to the model (NFR-V7) |
 | `last_language` | A language code. Not treated as personal on its own. Built in M3 unit U8 (migration 0011): the language of the last reply stored for the contact, set only when that language is a supported one, so that one unsupported turn does not replace a supported language known before. It is the model's word. A fixed text is sent in it when the turn and the session give nothing newer (`notes/m3-u8-fixed-texts.md`, section 3) |
-| `opted_out_at` | Null when not opted out |
+| `opted_out_at` | Null when not opted out. Built in M3 unit U10 (migration 0015; `notes/m3-u10b-opt-out.md`): set by a stop keyword, a tap on the stop button or the model's flag; cleared by a start from an opted-out contact. Nothing reads it to hold a message back before M5 |
 | `last_inbound_at` | The reply window is open while this is under 24 hours ago. The earlier of the channel's time for the newest message and the time it was stored; never moved back |
 | `rate_paused_until` | |
 | `anonymised_at` | Set when personal fields were removed |
@@ -189,6 +189,13 @@ are the sequences of the review's finding W1 and the verification's X2.
 `staff_user_id` (nullable), `subject_type` and `subject_id` (nullable: what
 the consent was given about, named by the pack; the core does not interpret
 them). Rows are never updated.
+
+Built in M3 unit U10 (migration 0015) without `staff_user_id`, which is
+M4's; the application's role may insert and read, not update or delete.
+The only source written so far is `opt-in`. `messages.consent` (`stop`,
+`start`, `ignored`) marks a customer's message that code took at step
+5: it is left out of what the model is given. `messages.tells` may also
+be `opted-out`, `opted-in` or `opt-in-question`.
 
 ### `pack_settings` — tenant-owned
 

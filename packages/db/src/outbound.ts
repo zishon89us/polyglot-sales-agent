@@ -29,6 +29,7 @@ import {
   UNCONFIRMED,
 } from "@polyglot-sales-agent/core";
 import { type Database, poolOf } from "./connect.ts";
+import { applyConsent, type ConsentAct, type ConsentResult, type ConsentTell } from "./consent.ts";
 import {
   applyHandoverTrigger,
   detachHandover,
@@ -279,9 +280,20 @@ export async function finishTurn(
       readonly answerIsAutomated?: boolean;
       readonly done?: (result: HandoverResult) => void;
     };
+    /**
+     * The model read a request to stop the business's messages, or to get
+     * them again, in what the customer wrote (design note M3 U10b, section
+     * 4). Applied where the turn stores something, and nowhere else.
+     */
+    readonly consent?: {
+      readonly flag: "stop" | "resume";
+      readonly tell: ConsentTell;
+      readonly done?: (result: ConsentResult) => void;
+    };
   },
 ): Promise<TurnEnd> {
   let madeHandover: HandoverResult | undefined;
+  let madeConsent: ConsentResult | undefined;
   const ended = await withTenant(poolOf(app), tenantId, async (tx) => {
     if (!(await holdsLease(tx, conversationId, turn.token))) {
       return "lost-lease";
@@ -295,6 +307,33 @@ export async function finishTurn(
       return "session-over";
     }
     const handover = made?.handover;
+    const consent = made?.consent;
+    const applyFlag = async (): Promise<void> => {
+      if (consent === undefined) {
+        return;
+      }
+      // F8: what the customer did by keyword or button is not undone by
+      // what the model read in a text that is no newer. Asked of the
+      // database, so that it holds when the turn is tried again.
+      const acted = await tx.query(
+        `SELECT 1 FROM messages
+         WHERE session_id = $1 AND direction = 'inbound' AND consent IN ('stop', 'start')
+           AND created_at >= (SELECT min(created_at) FROM messages WHERE id = ANY($2::uuid[]))
+         LIMIT 1`,
+        [turn.sessionId, handled],
+      );
+      if (acted.rowCount === 0) {
+        madeConsent = await applyConsent(tx, {
+          tenantId,
+          conversationId,
+          sessionId: turn.sessionId,
+          acts: [{ kind: consent.flag }],
+          at,
+          tell: consent.tell,
+          ...(now === undefined ? {} : { now }),
+        });
+      }
+    };
     if (handover !== undefined && reply !== undefined) {
       throw Object.assign(new Error("a turn that hands over has no reply"), {
         code: "handover-with-reply",
@@ -330,6 +369,7 @@ export async function finishTurn(
       if (made?.checks !== undefined) {
         await insertChecks(tx, tenantId, turn.sessionId, made.turnId, at, made.checks);
       }
+      await applyFlag();
       await markHandled();
       await releaseLease(tx, conversationId, turn.token);
       madeHandover = result;
@@ -440,6 +480,7 @@ export async function finishTurn(
         ...(now === undefined ? {} : { runAt: now }),
       });
     }
+    await applyFlag();
     // A batch with text ends a run of batches that could not be read (U10a, N3).
     await tx.query(
       `UPDATE sessions SET unreadable_batches = 0
@@ -458,6 +499,9 @@ export async function finishTurn(
   });
   if (madeHandover !== undefined) {
     made?.handover?.done?.(madeHandover);
+  }
+  if (madeConsent !== undefined && ended === "stored") {
+    made?.consent?.done?.(madeConsent);
   }
   return ended;
 }
@@ -555,6 +599,49 @@ export function joinHandover(
     );
     await releaseLease(tx, conversationId, turn.token);
     return "handed-over";
+  });
+}
+
+/**
+ * Step 5 of the order of checks (design note M3 U10b, section 3): the
+ * stop and start keywords and taps of a batch, applied in one transaction
+ * before anything else is decided about the batch. The messages that were
+ * consent messages are marked as dealt with and are not given to the
+ * model, then or later. When they were the whole batch the turn ends here
+ * and its lease is released.
+ */
+export function takeConsent(
+  app: Database,
+  tenantId: string,
+  conversationId: string,
+  turn: { readonly token: string; readonly sessionId: string },
+  batch: readonly string[],
+  acts: readonly ConsentAct[],
+  given: { readonly tell?: ConsentTell; readonly now?: Date },
+): Promise<(ConsentResult & { readonly ended: boolean }) | "lost-lease"> {
+  return withTenant(poolOf(app), tenantId, async (tx) => {
+    if (!(await holdsLease(tx, conversationId, turn.token))) {
+      return "lost-lease";
+    }
+    const at = await stamp(tx, given.now);
+    // A session that ended while the turn waited: what the customer asked
+    // is still applied, to the contact; nothing is stored in that session.
+    const open = await openSession(tx, conversationId, at);
+    const result = await applyConsent(tx, {
+      tenantId,
+      conversationId,
+      sessionId: turn.sessionId,
+      acts,
+      at,
+      ...(given.tell === undefined || open?.id !== turn.sessionId ? {} : { tell: given.tell }),
+      ...(given.now === undefined ? {} : { now: given.now }),
+    });
+    const taken = new Set(result.taken.map((one) => one.messageId));
+    const ended = batch.every((id) => taken.has(id));
+    if (ended) {
+      await releaseLease(tx, conversationId, turn.token);
+    }
+    return { ...result, ended };
   });
 }
 
@@ -773,6 +860,7 @@ export function sessionHistory(
     const found = await tx.query<{ direction: string; body: string }>(
       `SELECT direction, body FROM messages
        WHERE session_id = $1 AND kind = 'text' AND body IS NOT NULL AND body <> ''
+         AND consent IS NULL
          AND ((direction = 'inbound' AND handled_at IS NOT NULL)
            OR (direction = 'outbound' AND class = 'assistant-reply'
                AND (status IN ('sent', 'delivered', 'read')

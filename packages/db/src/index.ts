@@ -7,6 +7,16 @@ export {
   openDatabase,
 } from "./connect.ts";
 export {
+  applyConsent,
+  CONSENT_REPEAT_MINUTES,
+  CONSENT_TELLINGS_MAX,
+  type ConsentAct,
+  type ConsentChange,
+  type ConsentResult,
+  type ConsentTell,
+  type ConsentTold,
+} from "./consent.ts";
+export {
   EMERGENCY_TEXT_MINUTES,
   HANDOVER_DETACHED_DAYS,
   HANDOVER_SILENCE_HOURS,
@@ -75,6 +85,7 @@ export {
   type ToolRun,
   type TurnEnd,
   type TurnStart,
+  takeConsent,
   UNREADABLE_BATCHES_MAX,
   type UnhandledMessage,
   type UnreadableReply,

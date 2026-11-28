@@ -230,6 +230,11 @@ export async function seedTenant(
       [tenantId],
     );
     await tx.query(
+      `INSERT INTO consent_records (tenant_id, contact_id, source)
+       SELECT $1, id, 'opt-in' FROM contacts WHERE tenant_id = $1 LIMIT 1`,
+      [tenantId],
+    );
+    await tx.query(
       `INSERT INTO early_receipts (tenant_id, channel_message_id, status)
        VALUES ($1, 'wamid.EARLY', 'delivered')`,
       [tenantId],

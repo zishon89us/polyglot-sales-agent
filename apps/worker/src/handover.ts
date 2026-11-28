@@ -5,12 +5,13 @@
 
 import {
   composeMessage,
+  coreButton,
   type FixedTextSet,
   fillFixedText,
   nextOpening,
   openAt,
 } from "@polyglot-sales-agent/core";
-import type { HandoverTell } from "@polyglot-sales-agent/db";
+import type { ConsentTell, HandoverTell } from "@polyglot-sales-agent/db";
 
 export function handoverTeller(texts: FixedTextSet): HandoverTell {
   return (given) => {
@@ -38,5 +39,26 @@ export function handoverTeller(texts: FixedTextSet): HandoverTell {
       text = closed ?? picked["handover-in-hours"];
     }
     return composeMessage([given.answerIsAutomated ? picked["automated-assistant"] : null, text]);
+  };
+}
+
+/**
+ * Writes what a customer is told about messages the business starts
+ * (design note M3 U10b): each text with the button that undoes it.
+ */
+export function consentTeller(texts: FixedTextSet): ConsentTell {
+  return (given) => {
+    const picked = texts.pick(given.preferred, given.tenantDefault);
+    const button = (name: "stop" | "start") => [
+      { payload: coreButton(name), title: picked.buttons[name] },
+    ];
+    switch (given.what) {
+      case "opted-out":
+        return { body: picked.texts["opt-out-confirmation"], buttons: button("start") };
+      case "opted-in":
+        return { body: picked.texts["opt-in-confirmation"], buttons: button("stop") };
+      default:
+        return { body: picked.texts["opt-in-question"], buttons: button("start") };
+    }
   };
 }
