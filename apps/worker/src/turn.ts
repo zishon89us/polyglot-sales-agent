@@ -367,7 +367,11 @@ export async function runTurn(
     model,
     { ...at, messages: at.messages.filter((message) => !gone.has(message.id)) },
     clock,
-    { emergency, ...(noted === undefined ? {} : { noted }) },
+    {
+      emergency,
+      batch: at.messages.map((message) => message.id),
+      ...(noted === undefined ? {} : { noted }),
+    },
   );
 }
 
@@ -389,6 +393,8 @@ async function turnItself(
     /** Whether the whole batch held an emergency phrase; looked for here when not given. */
     readonly emergency?: boolean;
     readonly noted?: (changes: readonly ConsentChange[]) => void;
+    /** The batch the turn began with, when step 5 took some of it. */
+    readonly batch?: readonly string[];
   },
 ): Promise<TurnOutcome> {
   const { tenantId, conversationId, token, sessionId } = at;
@@ -505,10 +511,10 @@ async function turnItself(
         message.kind === "text" && typeof message.body === "string" && message.body !== "",
     );
     const unreadable = at.messages.some((message) => UNREADABLE_KINDS.includes(message.kind));
-    if (
-      (hasText || tapped || unreadable) &&
-      (await answering(app, tenantId)).settingsMissing.length > 0
-    ) {
+    const says = hasText || tapped || unreadable;
+    // Asked once: steps 8 and 9 both turn on it.
+    let silent = (await answering(app, tenantId)).settingsMissing.length > 0;
+    if (says && silent) {
       // Step 8: the customer said something to a tenant that is not
       // answering. The batch is marked, and the assistant does not come
       // back to it (US-C1, 7). The settings are read again where it is marked.
@@ -537,9 +543,11 @@ async function turnItself(
         return { kind: "not-answering", person: tapped };
       }
       // The settings were completed meanwhile: the batch is answered.
+      silent = false;
     }
     const noticeTexts = model.texts;
-    if (noticeTexts !== undefined) {
+    // Not for a tenant that is not answering, whatever the batch holds: it sends nothing.
+    if (noticeTexts !== undefined && !silent) {
       // Step 9: one sender's rate limit. Paused, or the batch that crosses
       // the limit: no model, no reply but the notice, no handover.
       const limited = await applyRateLimit(
@@ -551,6 +559,8 @@ async function turnItself(
         {
           notice: (given) =>
             noticeTexts.pick(given.preferred, given.tenantDefault).texts["rate-notice"],
+          batch: prior.batch ?? handled,
+          starts: says,
           ...(now === undefined ? {} : { now }),
         },
       );

@@ -859,7 +859,12 @@ M0 Inception met its exit criteria on 2026-11-16; see
   for a person included; what is received in a pause is never read
   (migration 0017). **A person who types fast is silenced, and in a
   handed-over session the limit does nothing** (#347). It limits what
-  is spent on the model, not what is stored.
+  is spent on the model, not what is stored. A third agent reviewed
+  the code (`reviews/2026-11-29-gate4-u12a-rate-pause.md`): one High
+  finding (a reaction to a tenant that is not answering could start a
+  pause and send its notice), four Medium, and 2 of 12 mutants alive.
+  Fixed, each with a test, **checked by the author only**. What is
+  left is #347.
 
 ## Next
 

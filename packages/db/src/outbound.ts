@@ -707,7 +707,21 @@ export function applyRateLimit(
   conversationId: string,
   turn: { readonly token: string; readonly sessionId: string },
   handled: readonly string[],
-  given: { readonly notice: (given: DisclosureFor) => string; readonly now?: Date },
+  given: {
+    readonly notice: (given: DisclosureFor) => string;
+    /**
+     * The whole batch the turn began with, the messages step 5 took
+     * included: the window ends at the newest of them.
+     */
+    readonly batch: readonly string[];
+    /**
+     * Whether the customer said something in what is left of the batch.
+     * A batch of ignored kinds only (a reaction) counts and is dropped in
+     * a pause, but does not start one.
+     */
+    readonly starts: boolean;
+    readonly now?: Date;
+  },
 ): Promise<"free" | "paused" | "pause-started" | "lost-lease" | "session-over"> {
   return withTenant(poolOf(app), tenantId, async (tx) => {
     if (!(await holdsLease(tx, conversationId, turn.token))) {
@@ -722,26 +736,37 @@ export function applyRateLimit(
       );
       await releaseLease(tx, conversationId, turn.token);
     };
-    const state = await tx.query<{ paused: boolean; count: number }>(
-      `SELECT coalesce(c.rate_paused_until > $2::timestamptz, false) AS paused,
-              (SELECT count(*)::int FROM messages m
-               WHERE m.conversation_id = c.id AND m.direction = 'inbound'
-                 AND m.created_at <= newest.at
-                 AND m.created_at > newest.at - $4::integer * interval '1 minute') AS count
-       FROM conversations c,
-            (SELECT max(created_at) AS at FROM messages WHERE id = ANY($3::uuid[])) AS newest
-       WHERE c.id = $1`,
-      [conversationId, at, handled, RATE_WINDOW_MINUTES],
+    // Paused now; or the pause is over but the batch's newest message was
+    // stored in it: what is sent in a pause is not read, whenever its turn starts.
+    const state = await tx.query<{ paused: boolean }>(
+      `SELECT coalesce(c.rate_paused_until > $2::timestamptz
+                       OR c.rate_paused_until > (SELECT max(created_at) FROM messages
+                                                 WHERE id = ANY($3::uuid[])), false) AS paused
+       FROM conversations c WHERE c.id = $1`,
+      [conversationId, at, given.batch],
     );
-    const row = state.rows[0];
-    if (row === undefined) {
+    if (state.rows[0] === undefined) {
       throw new Error("a turn for a conversation that is not there");
     }
-    if (row.paused) {
+    if (state.rows[0].paused) {
       await drop();
       return "paused";
     }
-    if (row.count <= RATE_LIMIT_MESSAGES) {
+    if (!given.starts) {
+      return "free";
+    }
+    // No more rows are read than settle it, however many a flood stored.
+    const counted = await tx.query<{ count: number }>(
+      `SELECT count(*)::int AS count FROM (
+         SELECT 1 FROM messages m,
+              (SELECT max(created_at) AS at FROM messages WHERE id = ANY($2::uuid[])) AS newest
+         WHERE m.conversation_id = $1 AND m.direction = 'inbound'
+           AND m.created_at <= newest.at
+           AND m.created_at > newest.at - $3::integer * interval '1 minute'
+         LIMIT $4) AS within`,
+      [conversationId, given.batch, RATE_WINDOW_MINUTES, RATE_LIMIT_MESSAGES + 1],
+    );
+    if ((counted.rows[0]?.count ?? 0) <= RATE_LIMIT_MESSAGES) {
       return "free";
     }
     const open = await openSession(tx, conversationId, at);
@@ -756,6 +781,22 @@ export function applyRateLimit(
        WHERE id = $1`,
       [conversationId, at, RATE_PAUSE_MINUTES],
     );
+    // A reply that still waits to be sent is not sent into the pause: it
+    // is discarded, and what it answered is dropped with the batch. One
+    // whose earlier try may have reached the customer is left to its send.
+    const discarded = await tx.query<{ id: string }>(
+      `UPDATE messages SET status = 'discarded', send_not_before = NULL
+       WHERE conversation_id = $1 AND direction = 'outbound' AND class = 'assistant-reply'
+         AND status = 'pending' AND unknown_outcomes = 0
+       RETURNING id`,
+      [conversationId],
+    );
+    if (discarded.rowCount > 0) {
+      await tx.query(
+        "UPDATE messages SET rate_paused = true WHERE answered_by = ANY($1::uuid[]) AND handled_at IS NOT NULL",
+        [discarded.rows.map((row) => row.id)],
+      );
+    }
     const known = await tx.query<{
       session: string | null;
       contact: string | null;

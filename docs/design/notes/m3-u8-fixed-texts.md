@@ -53,7 +53,7 @@ runs is named in code and changed by pull request.
 | `emergency` | To contact local emergency services now; no phone number | | |
 | `opt-out-confirmation` | What was done and how to reverse it | start | |
 | `opt-in-confirmation` | What was done and how to reverse it | stop | |
-| `rate-notice` | That the assistant will pause | | |
+| `rate-notice` | That the assistant will not answer for fifteen minutes, and that what is sent meanwhile is not read (reworded in M3 unit U12) | | |
 | `opt-in-question` | Asks whether to resume messages | start | |
 
 **Where the stop button appears (#222, second part):** on the

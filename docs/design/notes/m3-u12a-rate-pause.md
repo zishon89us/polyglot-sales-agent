@@ -53,7 +53,8 @@ picture, a reaction, a message to a tenant that is not answering, a
 message in a handed-over session.
 
 **The window** is the five minutes that end at the time the newest
-message of the turn's batch was stored. A message is in it by **the
+message of the turn's batch was stored, a keyword that step 5 took
+included. A message is in it by **the
 time it was stored**, and by nothing the channel says of it. So a turn
 that starts late judges the same messages as one that starts at once.
 
@@ -70,15 +71,16 @@ the webhook locks first, is not touched.
 | # | Case | Result |
 | --- | --- | --- |
 | L1 | Not paused; 20 or fewer messages in the window | Nothing: the turn goes on |
-| L2 | Not paused; more than 20 in the window | **The pause starts**: 15 minutes from now. The rate notice is stored to be sent. The whole batch is marked as dealt with and as received in a pause. No model, no handover |
-| L3 | Paused | The batch is marked as dealt with and as received in a pause (`messages.rate_paused`). Nothing is sent, no model is called, no handover is made. **Marked messages are left out of what the model is given**, then and later |
+| L2 | Not paused; more than 20 in the window; the batch holds text, a tap on the person button or a kind that cannot be read | **The pause starts**: 15 minutes from now. The rate notice is stored to be sent. The whole batch is marked as dealt with and as received in a pause. No model, no handover. A reply that still waits to be sent is discarded, and what it answered is marked the same; one whose earlier try may have reached the customer is left to its send |
+| L2a | Not paused; more than 20 in the window; the batch holds ignored kinds only (reactions) | Nothing: such a batch counts, and does not start a pause |
+| L3 | Paused; or the pause is over and the newest message of the batch was stored in it | The batch is marked as dealt with and as received in a pause (`messages.rate_paused`). Nothing is sent, no model is called, no handover is made. **Marked messages are left out of what the model is given**, then and later |
 | L4 | Paused; a tap on the person button, or text that asks for a person | As L3: the request is dropped and not kept (US-C17, 3; #131). The log says `rate-paused` |
 | L5 | Paused; a picture | As L3: no unsupported-type reply, and the count of unreadable batches is not moved |
-| L6 | The pause's time has passed; a new message | L1 or L2, judged afresh. Messages stored in the last five minutes of the pause are in the window: a contact who kept flooding is paused again at once, with a new notice. **One notice for a pause**, so at most four an hour |
+| L6 | The pause's time has passed; a new message | L1 or L2, judged afresh. Messages stored in the last five minutes of the pause are in the window: a contact who kept flooding is paused again at once, with a new notice. **One notice for a pause**, so at most four an hour. A batch that holds a message stored in the pause and one stored after it is read whole |
 | L7 | An emergency phrase, paused or not | Step 4a came first: the emergency text and the handover. The pause does not hold it back; the session is then handed over (section 1) |
 | L8 | A stop or start keyword or tap, paused or not | Step 5 came first: applied, and confirmed under its own ceiling of four an hour (U10b, P13), which is what bounds a flood of keywords (#130). A batch of nothing else ends there, so no pause starts on it |
 | L9 | The session is handed over | Step 10 came first: the batch joins the waiting session. No pause is started and no notice is sent. The messages still count |
-| L10 | The tenant is not answering | Step 8 came first: marked as received while not answering. No pause is started |
+| L10 | The tenant is not answering | Step 8 came first: marked as received while not answering. Step 9 is not run, whatever the batch holds: no pause is started and nothing is sent |
 | L11 | The session is no longer open when the transaction looks | Nothing is paused and nothing marked; the turn ends as any turn whose session ended |
 | L12 | The lease was lost | Nothing is stored |
 | L13 | The worker has no fixed texts (a test of an earlier unit) | Step 9 is not run |
