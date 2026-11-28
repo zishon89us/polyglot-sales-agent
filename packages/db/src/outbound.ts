@@ -16,6 +16,9 @@ import {
   LANGUAGE_UNKNOWN,
   languageSupported,
   type MessageClass,
+  RATE_LIMIT_MESSAGES,
+  RATE_PAUSE_MINUTES,
+  RATE_WINDOW_MINUTES,
   REPLY_DISCARDS_MAX,
   REPLY_WINDOW_MS,
   REQUIRED_SETTINGS,
@@ -690,6 +693,154 @@ export function markNotAnswering(
   });
 }
 
+/**
+ * Step 9 of the order of checks (design note M3 U12a, section 3): one
+ * sender's rate limit. Paused: the batch is marked as dealt with and as
+ * received in a pause, and the turn ends. More than the limit of the
+ * customer's messages stored in the window that ends at the batch's
+ * newest: the pause starts, the notice is stored, and the batch is marked
+ * the same. Otherwise nothing, and the turn goes on with its lease.
+ */
+export function applyRateLimit(
+  app: Database,
+  tenantId: string,
+  conversationId: string,
+  turn: { readonly token: string; readonly sessionId: string },
+  handled: readonly string[],
+  given: {
+    readonly notice: (given: DisclosureFor) => string;
+    /**
+     * The whole batch the turn began with, the messages step 5 took
+     * included: the window ends at the newest of them.
+     */
+    readonly batch: readonly string[];
+    /**
+     * Whether the customer said something in what is left of the batch.
+     * A batch of ignored kinds only (a reaction) counts and is dropped in
+     * a pause, but does not start one.
+     */
+    readonly starts: boolean;
+    readonly now?: Date;
+  },
+): Promise<"free" | "paused" | "pause-started" | "lost-lease" | "session-over"> {
+  return withTenant(poolOf(app), tenantId, async (tx) => {
+    if (!(await holdsLease(tx, conversationId, turn.token))) {
+      return "lost-lease";
+    }
+    const at = await stamp(tx, given.now);
+    const drop = async (): Promise<void> => {
+      await tx.query(
+        `UPDATE messages SET handled_at = $2::timestamptz, rate_paused = true
+         WHERE id = ANY($1::uuid[]) AND direction = 'inbound' AND handled_at IS NULL`,
+        [handled, at],
+      );
+      await releaseLease(tx, conversationId, turn.token);
+    };
+    // Paused now; or the pause is over but the batch's newest message was
+    // stored in it: what is sent in a pause is not read, whenever its turn starts.
+    const state = await tx.query<{ paused: boolean }>(
+      `SELECT coalesce(c.rate_paused_until > $2::timestamptz
+                       OR c.rate_paused_until > (SELECT max(created_at) FROM messages
+                                                 WHERE id = ANY($3::uuid[])), false) AS paused
+       FROM conversations c WHERE c.id = $1`,
+      [conversationId, at, given.batch],
+    );
+    if (state.rows[0] === undefined) {
+      throw new Error("a turn for a conversation that is not there");
+    }
+    if (state.rows[0].paused) {
+      await drop();
+      return "paused";
+    }
+    if (!given.starts) {
+      return "free";
+    }
+    // No more rows are read than settle it, however many a flood stored.
+    const counted = await tx.query<{ count: number }>(
+      `SELECT count(*)::int AS count FROM (
+         SELECT 1 FROM messages m,
+              (SELECT max(created_at) AS at FROM messages WHERE id = ANY($2::uuid[])) AS newest
+         WHERE m.conversation_id = $1 AND m.direction = 'inbound'
+           AND m.created_at <= newest.at
+           AND m.created_at > newest.at - $3::integer * interval '1 minute'
+         LIMIT $4) AS within`,
+      [conversationId, given.batch, RATE_WINDOW_MINUTES, RATE_LIMIT_MESSAGES + 1],
+    );
+    if ((counted.rows[0]?.count ?? 0) <= RATE_LIMIT_MESSAGES) {
+      return "free";
+    }
+    const open = await openSession(tx, conversationId, at);
+    if (open?.id !== turn.sessionId) {
+      // No open session to store the notice in: nobody is paused untold.
+      await releaseLease(tx, conversationId, turn.token);
+      return "session-over";
+    }
+    await tx.query(
+      `UPDATE conversations
+       SET rate_paused_until = $2::timestamptz + $3::integer * interval '1 minute'
+       WHERE id = $1`,
+      [conversationId, at, RATE_PAUSE_MINUTES],
+    );
+    // A reply that still waits to be sent is not sent into the pause: it
+    // is discarded, and what it answered is dropped with the batch. One
+    // whose earlier try may have reached the customer is left to its send.
+    const discarded = await tx.query<{ id: string }>(
+      `UPDATE messages SET status = 'discarded', send_not_before = NULL
+       WHERE conversation_id = $1 AND direction = 'outbound' AND class = 'assistant-reply'
+         AND status = 'pending' AND unknown_outcomes = 0
+       RETURNING id`,
+      [conversationId],
+    );
+    if (discarded.rowCount > 0) {
+      await tx.query(
+        "UPDATE messages SET rate_paused = true WHERE answered_by = ANY($1::uuid[]) AND handled_at IS NOT NULL",
+        [discarded.rows.map((row) => row.id)],
+      );
+    }
+    const known = await tx.query<{
+      session: string | null;
+      contact: string | null;
+      tenant: string;
+    }>(
+      `SELECT s.language AS session, p.last_language AS contact, t.default_language AS tenant
+       FROM sessions s
+       JOIN conversations c ON c.id = s.conversation_id
+       JOIN contacts p ON p.id = c.contact_id
+       JOIN tenants t ON t.id = c.tenant_id
+       WHERE s.id = $1`,
+      [turn.sessionId],
+    );
+    const languages = known.rows[0];
+    if (languages === undefined) {
+      throw new Error("a turn for a session that is not there");
+    }
+    await tx.query(
+      `INSERT INTO messages (tenant_id, conversation_id, session_id, direction, class, kind, body,
+                             status, created_at)
+       VALUES ($1, $2, $3, 'outbound', 'system-reply', 'text', $4, 'pending', $5::timestamptz)`,
+      [
+        tenantId,
+        conversationId,
+        turn.sessionId,
+        given.notice({
+          preferred: [languages.session, languages.contact],
+          tenantDefault: languages.tenant,
+        }),
+        at,
+      ],
+    );
+    await enqueueJob(tx, {
+      type: SEND_MESSAGES_JOB,
+      tenantId,
+      subjectId: conversationId,
+      payload: { conversationId },
+      ...(given.now === undefined ? {} : { runAt: given.now }),
+    });
+    await drop();
+    return "pause-started";
+  });
+}
+
 /** How many batches in a row may go unread before the session is handed over. */
 export const UNREADABLE_BATCHES_MAX = 3;
 
@@ -905,7 +1056,7 @@ export function sessionHistory(
     const found = await tx.query<{ direction: string; body: string }>(
       `SELECT direction, body FROM messages
        WHERE session_id = $1 AND kind = 'text' AND body IS NOT NULL AND body <> ''
-         AND consent IS NULL AND NOT received_while_not_answering
+         AND consent IS NULL AND NOT received_while_not_answering AND NOT rate_paused
          AND ((direction = 'inbound' AND handled_at IS NOT NULL)
            OR (direction = 'outbound' AND class = 'assistant-reply'
                AND (status IN ('sent', 'delivered', 'read')

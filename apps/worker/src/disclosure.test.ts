@@ -20,6 +20,9 @@ import {
   fixedTextSet,
   MODEL_FLAGS,
   PART_SEPARATOR,
+  RATE_LIMIT_MESSAGES,
+  RATE_PAUSE_MINUTES,
+  RATE_WINDOW_MINUTES,
   REPLY_MAX,
   readProfileFile,
 } from "@polyglot-sales-agent/core";
@@ -2863,5 +2866,341 @@ describe("a tenant that is not answering, and the notice to staff (M3 unit U10, 
     });
     expect(noticed).toHaveLength(1);
     expect((await administrator.query("SELECT 1 FROM jobs")).rowCount).toBe(0);
+  });
+});
+
+describe("one sender's rate limit and pause (M3 unit U12, first part; US-C17)", () => {
+  const NOTICE = ENGLISH["rate-notice"];
+  const step = (value: Record<string, unknown>): FakeStep => ({
+    kind: "answer",
+    value: { claims: [], flags: [], toolCalls: [], language: "en", ...value },
+  });
+  async function batch(...parts: string[]): Promise<void> {
+    serial += 1;
+    await storeInbound(
+      app,
+      tenant,
+      NUMBER,
+      parts.map((part, index) => ({
+        channelMessageId: `wamid.RATE${serial}.${index}`,
+        phone: CUSTOMER,
+        userId: null,
+        kind: part.startsWith("TAP:")
+          ? "button"
+          : part.startsWith("kind:")
+            ? part.slice(5)
+            : "text",
+        body: part.startsWith("TAP:") || part.startsWith("kind:") ? null : part,
+        ...(part.startsWith("TAP:") ? { buttonPayload: `core.${part.slice(4)}` } : {}),
+        sentAt: new Date(Date.now() - (parts.length - index) * 10),
+      })),
+      [],
+      settled(),
+    );
+  }
+  const many = (count: number, word: string): string[] =>
+    Array.from(
+      { length: count },
+      (_, index) => `${word} ${"abcdefghijklmnopqrstuvwxyz"[index % 26]}`,
+    );
+  let asked: FakeLlmAdapter["calls"] = [];
+  async function run(script: FakeStep[] = []): Promise<number> {
+    const adapter = new FakeLlmAdapter(script);
+    const handlers = createHandlers({
+      app,
+      channels: { mock },
+      accessToken: MOCK_ACCESS_TOKEN,
+      report: (event, code) => reported.push(`${event} ${code}`),
+      texts: TEXTS,
+      model: {
+        client: bounded(adapter, { record: traceRecorder(app) }),
+        prompt: PROMPT,
+        fragments: {},
+        canary: "testcanary0000000000",
+        packs: { "faq-only": { name: "faq-only" } },
+        texts: TEXTS,
+      },
+    });
+    for (let runs = 0; runs < 50; runs += 1) {
+      if (!(await workOnce(cross, handlers, { clock: () => new Date(Date.now() + 50) })).ran) {
+        asked = adapter.calls;
+        return adapter.calls.length;
+      }
+    }
+    throw new Error("the queue did not empty");
+  }
+  const paused = async (): Promise<boolean> =>
+    (
+      await administrator.query<{ paused: boolean }>(
+        "SELECT coalesce(rate_paused_until > now(), false) AS paused FROM conversations",
+      )
+    ).rows[0]?.paused === true;
+  /** How many of the customer's messages are dealt with, and how many of those are marked as received in a pause. */
+  const dropped = async (): Promise<[number, number]> => {
+    const row = (
+      await administrator.query<{ handled: number; marked: number }>(
+        `SELECT count(*) FILTER (WHERE handled_at IS NOT NULL)::int AS handled,
+                count(*) FILTER (WHERE rate_paused)::int AS marked
+         FROM messages WHERE direction = 'inbound'`,
+      )
+    ).rows[0];
+    return [row?.handled ?? 0, row?.marked ?? 0];
+  };
+  /** Lets the pause's time pass: it ended a minute ago, before anything stored from now on. */
+  const pauseOver = () =>
+    administrator.query("UPDATE conversations SET rate_paused_until = now() - interval '1 minute'");
+  /** Makes every stored message of the customer this much older. */
+  const older = (minutes: number) =>
+    administrator.query(
+      "UPDATE messages SET created_at = created_at - $1::integer * interval '1 minute' WHERE direction = 'inbound'",
+      [minutes],
+    );
+
+  test("L1 and L2: twenty messages in five minutes are answered; the twenty-first starts the pause with one notice, and the model is not called for it", async () => {
+    await batch(...many(20, "first"));
+    expect(await run([step({ reply: "Please ask the salon." })])).toBe(1);
+    expect(await paused()).toBe(false);
+    await batch("and one more");
+    expect(await run([step({ reply: "never" })])).toBe(0);
+    expect(await paused()).toBe(true);
+    expect(bodies()).toEqual([`${TOLD}\n\nPlease ask the salon.`, NOTICE]);
+    expect((await outbound()).map((row) => row.class)).toEqual(["assistant-reply", "system-reply"]);
+    expect(await dropped()).toEqual([21, 1]);
+    expect(reported).toEqual(["turn-skipped rate-pause-started"]);
+    expect(await handovers()).toEqual([]);
+    expect(
+      (
+        await administrator.query<{ minutes: number }>(
+          "SELECT round(extract(epoch FROM rate_paused_until - now()) / 60)::int AS minutes FROM conversations",
+        )
+      ).rows,
+    ).toEqual([{ minutes: 15 }]);
+  });
+
+  test("L2: a batch that straddles the limit is dropped whole, with the notice", async () => {
+    await batch(...many(15, "early"));
+    await run([step({ reply: "Please ask the salon." })]);
+    await batch(...many(10, "late"));
+    expect(await run([step({ reply: "never" })])).toBe(0);
+    expect(await dropped()).toEqual([25, 10]);
+    expect(bodies().at(-1)).toBe(NOTICE);
+  });
+
+  test("L3 to L5: in the pause a text, a request for a person and a picture are stored and dropped: nothing sent, no model, no handover", async () => {
+    await batch(...many(21, "flood"));
+    await run();
+    expect(bodies()).toEqual([`${TOLD}\n\n${NOTICE}`]);
+    reported.length = 0;
+    await batch("hello again");
+    await batch("TAP:person", "I want a person");
+    await batch("kind:image");
+    expect(await run([step({ reply: "never", flags: ["asks-for-person"] })])).toBe(0);
+    expect(bodies()).toEqual([`${TOLD}\n\n${NOTICE}`]);
+    expect(await handovers()).toEqual([]);
+    expect(await dropped()).toEqual([25, 25]);
+    expect(new Set(reported)).toEqual(new Set(["turn-skipped rate-paused"]));
+    expect(
+      (await administrator.query<{ n: number }>("SELECT unreadable_batches AS n FROM sessions"))
+        .rows,
+    ).toEqual([{ n: 0 }]);
+  });
+
+  test("US-C17, 4: after the fifteen minutes a message is answered as usual, and nothing received in the pause is given to the model", async () => {
+    await batch(...many(21, "zebra"));
+    await run();
+    await batch("zebra person please");
+    await run();
+    await pauseOver();
+    await older(20);
+    await batch("What are your hours?");
+    expect(await run([step({ reply: "Please ask the salon." })])).toBe(1);
+    const given = JSON.stringify(asked[0]?.messages);
+    expect(given).toContain("What are your hours?");
+    expect(given).not.toContain("zebra");
+    expect(bodies().at(-1)).toBe("Please ask the salon.");
+    expect(await paused()).toBe(false);
+  });
+
+  test("L6: a contact who kept writing to the end of the pause is paused again at once, with a new notice", async () => {
+    await batch(...many(21, "flood"));
+    await run();
+    await batch(...many(21, "more"));
+    await run();
+    await pauseOver();
+    await batch("still here");
+    expect(await run([step({ reply: "never" })])).toBe(0);
+    expect(bodies()).toEqual([`${TOLD}\n\n${NOTICE}`, NOTICE]);
+    expect(await paused()).toBe(true);
+  });
+
+  test("the window ends at the newest message of the batch, by the time each was stored: a turn that looks late judges the same, and twenty-one over six minutes are not a flood", async () => {
+    await batch(...many(21, "flood"));
+    // The worker was down for six minutes after they were stored.
+    await older(6);
+    expect(await run([step({ reply: "never" })])).toBe(0);
+    expect(await paused()).toBe(true);
+    await administrator.query(
+      "TRUNCATE messages, conversations, contacts, sessions, handovers, jobs CASCADE",
+    );
+    await batch("the first");
+    await older(6);
+    await batch(...many(20, "later"));
+    expect(await run([step({ reply: "Please ask the salon." })])).toBe(1);
+    expect(await paused()).toBe(false);
+  });
+
+  test("only the customer's own messages are counted, and one stored exactly five minutes before the newest is outside the window", async () => {
+    await batch(...many(19, "first"));
+    expect(await run([step({ reply: "Please ask the salon." })])).toBe(1);
+    // Nineteen of theirs and one of ours: the twentieth of theirs is answered.
+    await batch("the twentieth");
+    expect(await run([step({ reply: "Please ask them." })])).toBe(1);
+    expect(await paused()).toBe(false);
+    await administrator.query(
+      "TRUNCATE messages, conversations, contacts, sessions, handovers, jobs CASCADE",
+    );
+    await batch(...many(21, "edge"));
+    await administrator.query(
+      `UPDATE messages SET created_at = (SELECT max(created_at) FROM messages) - interval '5 minutes'
+       WHERE id = (SELECT id FROM messages ORDER BY created_at, id LIMIT 1)`,
+    );
+    expect(await run([step({ reply: "Please ask the salon." })])).toBe(1);
+    expect(await paused()).toBe(false);
+  });
+
+  test("L2: a batch of reactions alone counts but does not start a pause; in a pause it is dropped", async () => {
+    await batch(...Array.from({ length: 21 }, () => "kind:reaction"));
+    expect(await run()).toBe(0);
+    expect(await paused()).toBe(false);
+    expect(bodies()).toEqual([]);
+    expect(await dropped()).toEqual([21, 0]);
+    // They count: the next text is the twenty-second.
+    await batch("hello");
+    await run([step({ reply: "never" })]);
+    expect(await paused()).toBe(true);
+    await batch("kind:reaction");
+    await run();
+    expect(await dropped()).toEqual([23, 2]);
+  });
+
+  test("L10: a reaction to a tenant that is not answering starts no pause and sends nothing, after twenty texts (code review, R1)", async () => {
+    await administrator.query("UPDATE tenants SET business_hours = NULL WHERE id = $1", [tenant]);
+    try {
+      await batch(...many(20, "flood"));
+      await run();
+      await batch("kind:reaction");
+      await run();
+      expect(await paused()).toBe(false);
+      expect(bodies()).toEqual([]);
+    } finally {
+      await administrator.query("UPDATE tenants SET business_hours = $2::jsonb WHERE id = $1", [
+        tenant,
+        JSON.stringify(ALWAYS_OPEN),
+      ]);
+    }
+  });
+
+  test("the window ends at the newest of the whole batch, a keyword that step 5 took included (R3)", async () => {
+    await batch(...many(20, "flood"), "stop");
+    expect(await run([step({ reply: "never" })])).toBe(0);
+    expect(await paused()).toBe(true);
+    // The stop was applied and confirmed; the rest was dropped with the notice.
+    expect(
+      bodies()
+        .map((body) => body.replace(`${TOLD}\n\n`, ""))
+        .sort(),
+    ).toEqual([NOTICE, ENGLISH["opt-out-confirmation"]].sort());
+  });
+
+  test("a message stored in the pause is not read though its turn starts after the pause (R4)", async () => {
+    await batch(...many(21, "flood"));
+    await run();
+    await older(20);
+    await batch("written in the pause");
+    // The worker comes to it late: the pause ended a moment ago, after the message was stored.
+    await administrator.query(
+      "UPDATE conversations SET rate_paused_until = now() - interval '1 millisecond'",
+    );
+    expect(await run([step({ reply: "never" })])).toBe(0);
+    expect(await dropped()).toEqual([22, 22]);
+    expect(reported.at(-1)).toBe("turn-skipped rate-paused");
+  });
+
+  test("a reply that waits to be sent when the pause starts is discarded, and what it answered is dropped (R5)", async () => {
+    await batch(...many(20, "first"));
+    // The reply is made and stored, and not yet sent.
+    const adapter = new FakeLlmAdapter([step({ reply: "Please ask the salon." })]);
+    const handlers = createHandlers({
+      app,
+      channels: { mock },
+      accessToken: MOCK_ACCESS_TOKEN,
+      texts: TEXTS,
+      model: {
+        client: bounded(adapter, { record: traceRecorder(app) }),
+        prompt: PROMPT,
+        fragments: {},
+        canary: "testcanary0000000000",
+        packs: { "faq-only": { name: "faq-only" } },
+        texts: TEXTS,
+      },
+    });
+    await workOnce(cross, handlers, { clock: () => new Date(Date.now() + 50) });
+    // The session has had its two discards, so a newer message alone would not discard it.
+    await administrator.query("UPDATE sessions SET reply_discards = 2");
+    await batch("and one more");
+    await run();
+    expect(bodies()).toEqual([`${TOLD}\n\n${NOTICE}`]);
+    expect((await outbound()).map((row) => [row.class, row.status])).toEqual([
+      ["assistant-reply", "discarded"],
+      ["system-reply", "sent"],
+    ]);
+    expect(await dropped()).toEqual([21, 21]);
+  });
+
+  test("L7 and L8: an emergency phrase and a stop keyword are acted on in the pause", async () => {
+    await batch(...many(21, "flood"));
+    await run();
+    await batch("stop");
+    await run();
+    expect(bodies().at(-1)).toBe(ENGLISH["opt-out-confirmation"]);
+    await batch("he is not breathing");
+    await run();
+    expect(bodies().at(-1)).toBe(ENGLISH.emergency);
+    expect((await handovers()).map((row) => row.urgent)).toEqual([true]);
+  });
+
+  test("L9: in a handed-over session no pause starts and no notice is sent, however many messages", async () => {
+    await batch("TAP:person");
+    await run();
+    await batch(...many(25, "flood"));
+    expect(await run([step({ reply: "never" })])).toBe(0);
+    expect(await paused()).toBe(false);
+    expect(bodies()).toHaveLength(1);
+    expect(await dropped()).toEqual([26, 0]);
+  });
+
+  test("L10: for a tenant that is not answering no pause starts", async () => {
+    await administrator.query("UPDATE tenants SET business_hours = NULL WHERE id = $1", [tenant]);
+    try {
+      await batch(...many(25, "flood"));
+      await run();
+      expect(await paused()).toBe(false);
+      expect(bodies()).toEqual([]);
+      expect(await dropped()).toEqual([25, 0]);
+    } finally {
+      await administrator.query("UPDATE tenants SET business_hours = $2::jsonb WHERE id = $1", [
+        tenant,
+        JSON.stringify(ALWAYS_OPEN),
+      ]);
+    }
+  });
+
+  test("the numbers are the glossary's, and the mark is only on a customer's message that is dealt with", async () => {
+    expect([RATE_LIMIT_MESSAGES, RATE_WINDOW_MINUTES, RATE_PAUSE_MINUTES]).toEqual([20, 5, 15]);
+    expect(NOTICE).toContain("15 minutes");
+    await batch("hello");
+    await expect(
+      administrator.query("UPDATE messages SET rate_paused = true WHERE handled_at IS NULL"),
+    ).rejects.toThrow(/messages_rate_paused_is_the_customers/);
   });
 });

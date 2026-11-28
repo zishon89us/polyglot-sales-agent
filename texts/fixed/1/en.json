@@ -33,7 +33,7 @@
       "buttons": ["stop"]
     },
     "rate-notice": {
-      "body": "You have sent many messages in a short time, so the assistant will pause for a while. Please try again later."
+      "body": "You have sent many messages in a short time, so the assistant will not answer for 15 minutes. Messages you send before then are not read. Please write again after that."
     },
     "opt-in-question": {
       "body": "Would you like to get our messages again? Tap the button below or send START.",

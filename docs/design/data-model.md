@@ -125,7 +125,7 @@ Invitations and password resets: `token_hash` (unique), `kind`, `user_id`,
 | `last_language` | A language code. Not treated as personal on its own. Built in M3 unit U8 (migration 0011): the language of the last reply stored for the contact, set only when that language is a supported one, so that one unsupported turn does not replace a supported language known before. It is the model's word. A fixed text is sent in it when the turn and the session give nothing newer (`notes/m3-u8-fixed-texts.md`, section 3) |
 | `opted_out_at` | Null when not opted out. Built in M3 unit U10 (migration 0015; `notes/m3-u10b-opt-out.md`): set by a stop keyword, a tap on the stop button or the model's flag; cleared by a start from an opted-out contact. Nothing reads it to hold a message back before M5 |
 | `last_inbound_at` | The reply window is open while this is under 24 hours ago. The earlier of the channel's time for the newest message and the time it was stored; never moved back |
-| `rate_paused_until` | |
+| `rate_paused_until` | **Built on `conversations`, not here** (M3 unit U12, migration 0017; `notes/m3-u12a-rate-pause.md`, section 3): a contact has one conversation, the turn already holds its row, and the contact's row is the webhook's to lock first. `messages.rate_paused` marks a customer's message received in a pause or in the batch that started one: dealt with, never answered, never given to the model |
 | `anonymised_at` | Set when personal fields were removed |
 
 #### Which contact a message belongs to
