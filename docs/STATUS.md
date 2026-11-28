@@ -2,7 +2,7 @@
 
 Living progress log. The agent updates this at the end of every session.
 
-## Current milestone: M3 AI core (U1 to U9 and U11 done; U10 under way)
+## Current milestone: M3 AI core (U1 to U9 and U11 done; U10 under way, two of three parts)
 
 Exit criteria: grounded multilingual answers pass the eval thresholds; the
 eval job runs in CI. The plan is `plans/m3-ai-core.md`. M2 is tagged
@@ -806,6 +806,22 @@ M0 Inception met its exit criteria on 2026-11-16; see
   6 of 22 mutants alive. Fixed in part, **checked by the author
   only**: "heart attack", "kill myself", "overdose" and "chest pain"
   still fire in harmless sentences. What is left is #341.
+- **M3 U10, second part** (#309, pull request #342; a third part
+  follows: step 8's mark and the notice writer). The design note
+  (`design/notes/m3-u10b-opt-out.md`) was reviewed by a second agent
+  before any code (`reviews/2026-11-29-m3-u10b-design.md`): two High
+  findings (a keyword message still reached the model through the
+  history; a free-text stop read again undid a tap on the start
+  button). The note was rewritten and **not reviewed again as a note**.
+  Built: the stop and start keywords, **written by the agent and read
+  by no speaker** (decisions, row 54); a whole message that is a
+  keyword, or a tap, opts the contact out or back in by code in every
+  state, with one confirmation; the model's two flags do it for free
+  text, and a request to resume only asks, with a button
+  (migration 0015: `contacts.opted_out_at`, `consent_records`).
+  **In M3 an opt-out stops nothing a customer can see: nothing the
+  business starts is sent before M5.** No eval has measured the flags
+  (U16).
 
 ## Next
 

@@ -26,6 +26,8 @@ export const LOG_EVENTS = [
   "send-failed",
   "reply-blocked",
   "handed-over",
+  "opted-out",
+  "opted-in",
 ] as const;
 export type LogEvent = (typeof LOG_EVENTS)[number];
 

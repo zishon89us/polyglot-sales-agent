@@ -284,6 +284,36 @@ describe("the walking skeleton, end to end (M2 exit criterion)", () => {
     expect((await all()).some((message) => message.body.includes("Echo: please help"))).toBe(false);
   }, 120_000);
 
+  test("STOP opts the customer out by code and START back in, each with its confirmation and no echo, in a handed-over session too (US-C7, 1 and 5)", async () => {
+    const stopped = await echoRoundTrip({
+      mockUrl,
+      numberId: NUMBER,
+      from: CUSTOMER,
+      timeoutMs: 30_000,
+      text: "STOP",
+      reply:
+        "You will get no more messages from us that you did not ask for. To get them again, tap the button below or send START.",
+    });
+    expect(stopped.received).toBe(
+      "You will get no more messages from us that you did not ask for. To get them again, tap the button below or send START.",
+    );
+    const started = await echoRoundTrip({
+      mockUrl,
+      numberId: NUMBER,
+      from: CUSTOMER,
+      timeoutMs: 30_000,
+      text: "Start.",
+      reply: "You will get our messages again. To stop them, tap the button below or send STOP.",
+    });
+    expect(started.received).toBe(
+      "You will get our messages again. To stop them, tap the button below or send STOP.",
+    );
+    const sent = (await (await fetch(`${mockUrl}/mock/sent`)).json()) as {
+      sent: { body: string }[];
+    };
+    expect(sent.sent.some((message) => /Echo: (STOP|Start)/.test(message.body))).toBe(false);
+  }, 90_000);
+
   test("the product is healthy and ready, and nothing it printed holds the customer's number or words", async () => {
     const api = `http://127.0.0.1:${settings["PSA_API_PORT"]}`;
     expect((await fetch(`${api}/healthz`)).status).toBe(200);

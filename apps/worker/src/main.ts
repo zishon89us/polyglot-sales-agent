@@ -59,13 +59,20 @@ try {
   });
   // Every line in the one shape (NFR-O2): no key of it can hold a sentence.
   const report = (
-    event: "loop-error" | "turn-skipped" | "send-failed" | "reply-blocked" | "handed-over",
+    event:
+      | "loop-error"
+      | "turn-skipped"
+      | "send-failed"
+      | "reply-blocked"
+      | "handed-over"
+      | "opted-out"
+      | "opted-in",
     code: string,
   ): void =>
     // A reply that was held back is a warning: one is expected now and then, many are not.
     log({
       level:
-        event === "turn-skipped"
+        event === "turn-skipped" || event === "opted-out" || event === "opted-in"
           ? "info"
           : event === "reply-blocked" || event === "handed-over"
             ? "warn"

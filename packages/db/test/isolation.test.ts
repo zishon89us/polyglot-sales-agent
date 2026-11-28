@@ -32,6 +32,7 @@ const PRIVILEGES = {
     ai_traces: "INSERT,SELECT",
     // Its two columns of text are removed by jobs that are not built; no grant for that yet.
     tool_calls: "INSERT,SELECT",
+    consent_records: "INSERT,SELECT",
     early_receipts: "DELETE,INSERT,SELECT",
     handovers: "INSERT,SELECT,UPDATE",
     reply_checks: "INSERT,SELECT",
@@ -112,6 +113,7 @@ describe("the seed covers every tenant-owned table", () => {
       "ai_traces",
       "audit_log",
       "channel_accounts",
+      "consent_records",
       "contacts",
       "conversations",
       "early_receipts",

@@ -44,7 +44,13 @@ export const SENDS_PER_RUN = 20;
  * message.
  */
 export type SendReport = (
-  event: "send-failed" | "turn-skipped" | "reply-blocked" | "handed-over",
+  event:
+    | "send-failed"
+    | "turn-skipped"
+    | "reply-blocked"
+    | "handed-over"
+    | "opted-out"
+    | "opted-in",
   code: string,
 ) => void;
 
@@ -156,6 +162,11 @@ export function createHandlers(options: HandlerOptions): Record<string, JobHandl
         { tenantId, conversationId, ...turn },
         options.clock,
       );
+      // A contact opted out of the business's messages, or back in: what, and
+      // by a keyword, a tap or the model's flag. Nothing of the message.
+      for (const change of outcome.consent ?? []) {
+        options.report?.(change.what, change.by);
+      }
       if (outcome.kind === "not-answering" || outcome.kind === "lost-lease") {
         options.report?.("turn-skipped", outcome.kind);
         return undefined;
