@@ -192,8 +192,14 @@ What follows, decided by the agent and open to the maintainer:
   retention and review. The candidates are among the models that allow
   `none`.
 - **A global inference profile is refused** by the worker's settings
-  (`global.` at the start of the identifier): a call stays in one
-  geography.
+  (`global.` at the start of the identifier, in any case of letters): a
+  call stays in one geography. **The check reads the name only.** An
+  application inference profile is refused as well, since its name does
+  not say what it was copied from.
+- **Three shapes of request are not sent**, because the pages read do
+  not say what the service does with them, and a turn never makes them:
+  no message, a first message that is not the user's, and an empty
+  text. The adapter answers `bad-request` itself.
 - **The answer is held to one structure for every tenant**, by
   `outputConfig.textFormat`, so it is compiled once. **A call is given 20
   seconds and the page speaks of 90 for a first use**: whether the first

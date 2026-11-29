@@ -100,10 +100,16 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): W
     }
     if (!/^[A-Za-z0-9][A-Za-z0-9.:/_-]{0,199}$/.test(modelId)) {
       problems.push("PSA_BEDROCK_MODEL_ID must be a model's or an inference profile's identifier");
-    } else if (/(^|\/)global\./.test(modelId)) {
+    } else if (/(^|\/)global\./i.test(modelId)) {
       // ADR 0010: a call stays in one geography.
       problems.push(
         "PSA_BEDROCK_MODEL_ID must not be a global inference profile, which may route a call anywhere",
+      );
+    }
+    if (/application-inference-profile\//i.test(modelId)) {
+      // What such a profile was copied from cannot be seen in its name: it may be a global one.
+      problems.push(
+        "PSA_BEDROCK_MODEL_ID must not be an application inference profile: where it routes a call cannot be read from its name",
       );
     }
     if (retention !== "none") {

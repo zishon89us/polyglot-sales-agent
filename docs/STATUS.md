@@ -909,7 +909,14 @@ M0 Inception met its exit criteria on 2026-11-16; see
   stand-in, which production refuses. The data retention mode turned
   out to be the AWS account's, not a request's: the worker's setting
   only says what the operator set (decisions row 56). One new
-  dependency, AWS's own library, recorded in ADR 0010.
+  dependency, AWS's own library, recorded in ADR 0010. The design was
+  not reviewed as a note: it is ADR 0010's, amended. A second agent
+  reviewed the code (`reviews/2026-11-29-gate4-u14-bedrock.md`), with
+  no network either: no High finding, three Medium (a model's own
+  identifier could begin a line outside the marks; an answer in an
+  unknown shape was thrown as a fault; three shapes of request whose
+  fate at the service is unknown), and 4 of 17 mutants alive. Fixed,
+  each with a test, **checked by the author only**.
 
 ## Next
 

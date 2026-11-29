@@ -95,8 +95,14 @@ export const BEDROCK_ANSWER_SCHEMA = {
   },
 } as const;
 
-/** The mark before a tool's result, with the call's identifier. The result's own text is already marked as data. */
-const toolResult = (id: string, text: string): string => `Result of tool call ${id}:\n${text}`;
+/**
+ * The line before a tool's result, with the call's identifier. The
+ * identifier was chosen by a model, so it is written as a JSON string: a
+ * line break in it cannot begin a line of its own outside the marks. The
+ * result's own text is already marked as data.
+ */
+const toolResult = (id: string, text: string): string =>
+  `Result of tool call ${JSON.stringify(id)}:\n${text}`;
 
 /** One of this project's messages as the service's: its role there, and its text. */
 function converse(message: LlmMessage): { role: "user" | "assistant"; text: string } {
@@ -294,6 +300,10 @@ export function converseFailure(thrown: unknown): ProviderErrorCode {
   if (typeof error.code === "string" && NETWORK.has(error.code)) {
     return "unavailable";
   }
+  const status = (error as { $metadata?: { httpStatusCode?: unknown } }).$metadata?.httpStatusCode;
+  if (status === 401 || status === 403) {
+    return "not-authorised";
+  }
   if (error.$fault === "server") {
     return "unavailable";
   }
@@ -308,9 +318,11 @@ export function bedrockClient(region: string): BedrockRuntimeClient {
   return new BedrockRuntimeClient({ region, maxAttempts: 1 });
 }
 
-/** The call as the library makes it, ended by the caller's signal. */
-function libraryCall(region: string): ConverseCall {
-  const client = bedrockClient(region);
+/**
+ * The call as the library makes it. The caller's signal ends it: that is
+ * what stops a call, and its cost, when the client's time runs out.
+ */
+export function converseWith(client: Pick<BedrockRuntimeClient, "send">): ConverseCall {
   return (input, signal) => client.send(new ConverseCommand(input), { abortSignal: signal });
 }
 
@@ -320,17 +332,36 @@ function libraryCall(region: string): ConverseCall {
  * setting of this product.
  */
 export function bedrockAdapter(settings: BedrockSettings, call?: ConverseCall): LlmAdapter {
-  const send = call ?? libraryCall(settings.region);
+  // The settings are the caller's to check (the worker's settings reader does).
+  const send = call ?? converseWith(bedrockClient(settings.region));
   return {
     async generate(request: LlmRequest, signal: AbortSignal): Promise<AdapterAnswer> {
       const input = converseInput(request, settings.modelId);
+      // Three shapes of which the pages read do not say what the service
+      // does, and which a turn never makes: no message, a first message
+      // that is not the user's, and a text that is empty. Not sent.
+      const texts = [
+        ...(input.system ?? []),
+        ...(input.messages ?? []).flatMap((m) => m.content ?? []),
+      ];
+      if (
+        input.messages?.[0]?.role !== "user" ||
+        texts.some((block) => typeof block.text !== "string" || block.text === "")
+      ) {
+        return { kind: "provider-error", code: "bad-request" };
+      }
       let output: ConverseCommandOutput;
       try {
         output = await send(input, signal);
       } catch (thrown) {
         return { kind: "provider-error", code: converseFailure(thrown) };
       }
-      return converseAnswer(output, settings.modelId);
+      try {
+        return converseAnswer(output, settings.modelId);
+      } catch {
+        // An answer in no shape the pages describe: the provider's failing, not a fault here.
+        return { kind: "provider-error", code: "other" };
+      }
     },
     /**
      * The smallest call there is: one word in, at most one token out, no

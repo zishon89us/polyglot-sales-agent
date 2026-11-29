@@ -1556,12 +1556,23 @@ describe("settings", () => {
     test("a global inference profile is refused: it may route a call anywhere (ADR 0010)", () => {
       for (const model of [
         "global.example-model-v1:0",
+        "GLOBAL.example-model-v1:0",
         "arn:aws:bedrock:us-east-1:000000000000:inference-profile/global.example-model-v1:0",
       ]) {
         expect(() => readConfig({ ...bedrock, PSA_BEDROCK_MODEL_ID: model })).toThrow(
           "PSA_BEDROCK_MODEL_ID must not be a global inference profile, which may route a call anywhere",
         );
       }
+    });
+
+    test("an application inference profile is refused: what it was copied from cannot be read from its name", () => {
+      expect(() =>
+        readConfig({
+          ...bedrock,
+          PSA_BEDROCK_MODEL_ID:
+            "arn:aws:bedrock:us-east-1:000000000000:application-inference-profile/abc123",
+        }),
+      ).toThrow("PSA_BEDROCK_MODEL_ID must not be an application inference profile");
     });
 
     test("in production Bedrock is not the stand-in, and the worker is still refused for its other two reasons", () => {

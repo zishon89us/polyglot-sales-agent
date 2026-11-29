@@ -5,7 +5,7 @@ stop, or a thing only the maintainer can do. Answer with the row's number
 and "yes", "no", or a few words; a "no" tells the agent what to change.
 "If no" says what a no would cost, as far as the agent can tell.
 
-Last brought up to date: 2026-11-24, with the M3 plan (rows 29 to 35) and its first units (rows 36 to 56;
+Last brought up to date: 2026-11-29, with the M3 plan (rows 29 to 35) and its first units (rows 36 to 56;
 a row keeps its number for good, so new rows take the next numbers
 wherever they sit on the page). At the end of M2 a second agent
 checked the first version against the repository and found it left out a
