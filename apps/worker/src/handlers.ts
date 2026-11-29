@@ -28,6 +28,8 @@ import {
   type MessageToSend,
   NOTIFY_STAFF_EMERGENCY_JOB,
   PROCESS_CONVERSATION_JOB,
+  PROVIDER_DEADLINE_JOB,
+  RETRY_TURN_JOB,
   recordSend,
   SEND_MESSAGES_JOB,
 } from "@polyglot-sales-agent/db";
@@ -58,7 +60,8 @@ export type SendReport = (
     | "opted-out"
     | "opted-in"
     | "staff-notice-not-sent"
-    | "limit-reached",
+    | "limit-reached"
+    | "provider-failed",
   code: string,
 ) => void;
 
@@ -171,7 +174,7 @@ async function call(
 }
 
 export function createHandlers(options: HandlerOptions): Record<string, JobHandler> {
-  return {
+  const handlers: Record<string, JobHandler> = {
     async [PROCESS_CONVERSATION_JOB](job) {
       const { tenantId, conversationId } = ids(job);
       const turn = await beginTurn(
@@ -225,6 +228,17 @@ export function createHandlers(options: HandlerOptions): Record<string, JobHandl
       }
       if (outcome.kind === "ended" && outcome.end === "handed-over") {
         // The session was handed over while the turn ran: its reply is not sent.
+        options.report?.("turn-skipped", "handed-over");
+      }
+      if (outcome.kind === "provider-failed" || outcome.kind === "ended") {
+        const code = outcome.kind === "ended" ? outcome.providerFailed : outcome.code;
+        if (code !== undefined) {
+          // The provider failed the turn: an operator must see it. The
+          // session waits for the next try, or is handed over.
+          options.report?.("provider-failed", code);
+        }
+      }
+      if (outcome.kind === "provider-failed" && outcome.end === "handed-over") {
         options.report?.("turn-skipped", "handed-over");
       }
       if (outcome.kind === "ended" && outcome.limit !== undefined) {
@@ -325,4 +339,11 @@ export function createHandlers(options: HandlerOptions): Record<string, JobHandl
       return { deferMs: 0 };
     },
   };
+  // A turn tried again after the provider failed it, and the turn at the
+  // fifteenth minute that hands such a session over: each is a turn like
+  // any other, which reads what is to be done from the database.
+  const turn = handlers[PROCESS_CONVERSATION_JOB] as JobHandler;
+  handlers[RETRY_TURN_JOB] = turn;
+  handlers[PROVIDER_DEADLINE_JOB] = turn;
+  return handlers;
 }

@@ -1,0 +1,31 @@
+-- When the model's provider fails (US-C15, 2 to 4; state machines,
+-- section 8; docs/design/notes/m3-u15a-provider-failure.md).
+
+-- The mark: a turn of this session failed at the provider, and what the
+-- customer wrote still waits for an answer. Since when.
+-- When the provider-failure fallback was last stored for the session:
+-- it is stored at most once in fifteen minutes.
+ALTER TABLE sessions
+  ADD COLUMN awaiting_retry_since timestamptz,
+  ADD COLUMN provider_fallback_sent_at timestamptz;
+
+-- The mark is cleared in one place: whenever a customer's message of the
+-- session is marked as dealt with, by whatever dealt with it. A way of
+-- ending a batch that is added later cannot leave a stale mark.
+-- It runs as whoever marked the message, so the tenant's row-level rule
+-- applies to it as to the statement that fired it.
+CREATE FUNCTION clear_awaiting_retry() RETURNS trigger
+  LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+  UPDATE sessions SET awaiting_retry_since = NULL
+  WHERE id = NEW.session_id AND awaiting_retry_since IS NOT NULL;
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION clear_awaiting_retry() FROM PUBLIC;
+
+CREATE TRIGGER messages_clear_awaiting_retry
+  AFTER UPDATE OF handled_at ON messages
+  FOR EACH ROW
+  WHEN (OLD.handled_at IS NULL AND NEW.handled_at IS NOT NULL
+        AND NEW.direction = 'inbound' AND NEW.session_id IS NOT NULL)
+  EXECUTE FUNCTION clear_awaiting_retry();

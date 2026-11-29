@@ -23,8 +23,9 @@ export const JOB_FIRST_RETRY_MS = 2_000;
  * at most five calls to the model of 20 seconds, five traces of 5 seconds
  * and sixteen runs of a tool of 2.5 seconds: 165 seconds, not counting a
  * tool's wait for the conversation's row (design note
- * m3-u7-turn, S2b). The three attempts with waits of 1 and 4 seconds that
- * the glossary gives a failed call are a later unit's (U15).
+ * m3-u7-turn, S2b). A turn has two further tries in all for a call the
+ * provider failed, with waits of 1 and 4 seconds (M3 unit U15): two more
+ * calls and 5 seconds, 210 seconds, still under a handler's time.
  */
 export const JOB_CLAIM_MS = 5 * 60_000;
 

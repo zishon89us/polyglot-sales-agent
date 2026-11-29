@@ -31,6 +31,11 @@ import {
   LANGUAGE_UNKNOWN,
   MODEL_CALL_TIMEOUT_MS,
   MODEL_OUTPUT_TOKENS_MAX,
+  PROVIDER_CODES_FINAL,
+  PROVIDER_CODES_NOT_RETRIED,
+  PROVIDER_RETRY_AFTER_MS,
+  PROVIDER_RETRY_JITTER_MS,
+  PROVIDER_RETRY_WAITS_MS,
   priceText,
   type ReplyCheck,
   TOOL_ROUNDS_MAX,
@@ -45,6 +50,7 @@ import {
   type ConsentChange,
   type Database,
   type DisclosureFor,
+  failTurn,
   finishTurn,
   type HandoverTell,
   type HistoryMessage,
@@ -53,6 +59,7 @@ import {
   markNotAnswering,
   modelUse,
   packOf,
+  providerWait,
   type ReplyChecksRecord,
   raiseEmergency,
   renewTurn,
@@ -103,6 +110,14 @@ export interface TurnModel {
    * worker's settings. Left out: no budget.
    */
   readonly dailyTokenBudget?: number;
+  /**
+   * For tests: the waits before a failed call is made again, in place of
+   * the fixed ones, and the random part of the wait before the next turn.
+   */
+  readonly providerRetry?: {
+    readonly waitsMs?: readonly number[];
+    readonly jitterMs?: () => number;
+  };
 }
 
 /** The business, as the model is given it: the profile, with each price written out. */
@@ -264,6 +279,19 @@ export type TurnOutcome =
       readonly handedOver?: readonly string[];
       /** The handover was made because a limit was reached: which. */
       readonly limit?: "turn-cap" | "token-budget";
+      /** The provider failed this turn's call, and the session was handed over for it: the code. */
+      readonly providerFailed?: string;
+    }
+  /**
+   * The provider failed and the turn's tries are used up (US-C15, 2 and
+   * 3): the batch is left for the next try. `waiting`: the session is
+   * marked and a retry is queued; `told` when the fallback was stored.
+   */
+  | {
+      readonly kind: "provider-failed";
+      readonly code: string;
+      readonly end: "waiting" | "handed-over" | "session-over";
+      readonly told: boolean;
     }
   /** Nothing is answered and the batch is marked as dealt with; `code` says why. */
   | {
@@ -630,6 +658,12 @@ async function turnItself(
       return handOver(["requested"]);
     }
     if (tell !== undefined) {
+      if ((await providerWait(app, tenantId, sessionId, now)).failed) {
+        // A turn of this session failed at the provider, and its oldest
+        // message has waited fifteen minutes (US-C15, 4): no further call.
+        // Before the pack is looked up, so nothing but the database is needed.
+        return handOver([...(tapped ? (["requested"] as const) : []), "provider-failure"]);
+      }
       // The model is about to be called: the turn cap and the daily token
       // budget (US-C6, 4). Both are read from the record every call left.
       const used = await modelUse(app, tenantId, sessionId, {
@@ -675,21 +709,76 @@ async function turnItself(
     }
     const place = { tenantId, sessionId, turnId, turnStartedAt };
     const messages = [...request.messages];
+    // The further tries this turn has for a call the provider failed
+    // (US-C15, 1): for the turn, not for each call.
+    const waits = [...(model.providerRetry?.waitsMs ?? PROVIDER_RETRY_WAITS_MS)];
     for (let round = 0; ; round += 1) {
       if (!(await renewTurn(app, tenantId, conversationId, token, clock?.()))) {
         return { kind: "lost-lease" };
       }
       // Outside any transaction: the trace is stored on a connection of its own.
-      const result = await model.client.generate({ ...request, messages }, place);
-      if (result.kind === "timeout" || result.kind === "provider-error") {
+      let result = await model.client.generate({ ...request, messages }, place);
+      const texts = model.texts;
+      while (result.kind === "timeout" || result.kind === "provider-error") {
         if (tapped) {
           // The tap needs no model: the customer is handed over now, not
           // when the provider is back. The text beside it goes unread.
           return handOver(["requested"]);
         }
-        throw failure(`model-${result.kind}`);
+        if (tell === undefined || texts === undefined) {
+          // No fixed texts (a test of an earlier unit): nothing can be told.
+          throw failure(`model-${result.kind}`);
+        }
+        const code = result.kind === "timeout" ? "timeout" : result.code;
+        const wait = PROVIDER_CODES_NOT_RETRIED.includes(code) ? undefined : waits.shift();
+        if (wait !== undefined) {
+          await new Promise((resolve) => setTimeout(resolve, wait));
+          if (!(await renewTurn(app, tenantId, conversationId, token, clock?.()))) {
+            return { kind: "lost-lease" };
+          }
+          result = await model.client.generate({ ...request, messages }, place);
+          continue;
+        }
+        // The turn failed. The same request would fail the same way, or
+        // the fifteen minutes are over: handed over. Otherwise the
+        // session waits for the next try.
+        if (
+          PROVIDER_CODES_FINAL.includes(code) ||
+          (await providerWait(app, tenantId, sessionId, now)).overdue
+        ) {
+          const handed = await handOver(["provider-failure"]);
+          return handed.kind === "ended" ? { ...handed, providerFailed: code } : handed;
+        }
+        const failed = await failTurn(
+          app,
+          tenantId,
+          conversationId,
+          { token, sessionId },
+          handled,
+          {
+            fallback: (given) => {
+              const picked = texts.pick(given.preferred, given.tenantDefault);
+              return {
+                body: picked.texts.fallback,
+                buttons: [{ payload: coreButton("person"), title: picked.buttons.person }],
+              };
+            },
+            retryInMs:
+              PROVIDER_RETRY_AFTER_MS +
+              (model.providerRetry?.jitterMs?.() ?? Math.random() * PROVIDER_RETRY_JITTER_MS),
+            ...(now === undefined ? {} : { now }),
+          },
+        );
+        if (failed.kind === "lost-lease") {
+          return { kind: "lost-lease" };
+        }
+        return {
+          kind: "provider-failed",
+          code,
+          end: failed.kind === "already-handed-over" ? "handed-over" : failed.kind,
+          told: failed.kind === "waiting" && failed.told,
+        };
       }
-      const texts = model.texts;
       /**
        * The answer failed a check: it is not sent, and the fallback is the
        * turn's reply (US-C4, 10). `before` is a fixed text that goes first.

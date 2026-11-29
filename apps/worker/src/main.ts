@@ -68,7 +68,8 @@ try {
       | "opted-out"
       | "opted-in"
       | "staff-notice-not-sent"
-      | "limit-reached",
+      | "limit-reached"
+      | "provider-failed",
     code: string,
   ): void =>
     // A reply that was held back is a warning: one is expected now and then, many are not.

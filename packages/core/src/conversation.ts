@@ -54,6 +54,30 @@ export const RATE_PAUSE_MINUTES = 15;
 export const TURN_CAP = 30;
 
 /**
+ * A provider's failure (US-C15; the glossary's fixed values; design note
+ * M3 U15a). A call that timed out, or that the provider failed, is made
+ * again after each of these waits: three tries of a turn's first call.
+ * A turn has this many further tries in all, whichever calls use them.
+ */
+export const PROVIDER_RETRY_WAITS_MS: readonly number[] = [1_000, 4_000];
+/** A turn that failed is tried again after this long, */
+export const PROVIDER_RETRY_AFTER_MS = 60_000;
+/** plus up to this long, at random, so that sessions do not come back in step. */
+export const PROVIDER_RETRY_JITTER_MS = 30_000;
+/**
+ * A session whose oldest unanswered message is this old, and whose turn
+ * failed, is handed over. The fallback is stored at most once in as long.
+ */
+export const PROVIDER_WAIT_MINUTES = 15;
+/** The provider's codes for which the same request would fail the same way: handed over at once. */
+export const PROVIDER_CODES_FINAL: readonly string[] = ["bad-request", "refused"];
+/** The codes not tried again inside a turn. */
+export const PROVIDER_CODES_NOT_RETRIED: readonly string[] = [
+  ...PROVIDER_CODES_FINAL,
+  "not-authorised",
+];
+
+/**
  * How long the next message of a conversation waits for the one before it
  * to be reported delivered, counted from when the channel accepted that
  * one (US-C18, 6; NFR-R7).

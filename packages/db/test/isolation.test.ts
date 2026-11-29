@@ -574,6 +574,14 @@ describe("privileges", () => {
         everyone: false,
       },
       {
+        name: "clear_awaiting_retry",
+        definer: false,
+        settings: ["search_path=pg_catalog, public"],
+        app: false,
+        cross: false,
+        everyone: false,
+      },
+      {
         name: "handover_reasons_ok",
         definer: false,
         settings: null,
