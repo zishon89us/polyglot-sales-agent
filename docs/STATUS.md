@@ -2,7 +2,7 @@
 
 Living progress log. The agent updates this at the end of every session.
 
-## Current milestone: M3 AI core (U1 to U14 and two of the three parts of U15 built; what each left open is in its follow-up issue)
+## Current milestone: M3 AI core (U1 to U15 built; what each left open is in its follow-up issue)
 
 Exit criteria: grounded multilingual answers pass the eval thresholds; the
 eval job runs in CI. The plan is `plans/m3-ai-core.md`. M2 is tagged
@@ -962,6 +962,18 @@ M0 Inception met its exit criteria on 2026-11-16; see
   28 mutants alive. Fixed, with tests, **checked by the author only**.
   Not tested: two workers at the same moment; a turn in flight at the
   recovery, but for its transaction. What is left is #357.
+- **M3 U15, third part** (#314, closed by it). The operator's command,
+  `ops service degraded on` and `off` (ADR 0011): `on` puts the whole
+  service into degraded mode and holds it there whatever the provider
+  does; `off` releases the hold, and the service returns to normal at
+  the next health check that succeeds. Recorded in the operator's log
+  like every command. **Held, it hands every waiting session of every
+  tenant over after fifteen minutes**, to handovers nobody answers
+  before M4; the command says so when it is run. `ops jobs retry` on a
+  dead health check while another is queued is now refused by a code
+  of ours. There was no design note: the design is ADR 0011's and the
+  state machines'. A second agent reviewed the code
+  (`reviews/2026-11-29-gate4-u15c-operator-hold.md`).
 
 ## Next
 

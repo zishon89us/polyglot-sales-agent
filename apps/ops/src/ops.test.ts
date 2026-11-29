@@ -60,6 +60,7 @@ beforeEach(async () => {
   await administrator.query(
     "TRUNCATE jobs, messages, conversations, contacts, channel_accounts, tenants CASCADE",
   );
+  await administrator.query("UPDATE service_state SET state = 'normal', operator_hold = false");
   lines = [];
 });
 
@@ -333,6 +334,85 @@ describe("each command writes its two rows", () => {
     ]);
   });
 
+  const service = async () =>
+    (
+      await administrator.query<{ state: string; held: boolean }>(
+        "SELECT state, operator_hold AS held FROM service_state",
+      )
+    ).rows[0];
+  const healthJobs = async () =>
+    (await administrator.query("SELECT 1 FROM jobs WHERE type = 'provider-health'")).rowCount;
+
+  test("service degraded on: degrades the service, holds it and queues the health check; again changes nothing", async () => {
+    await ops("service", "degraded", "on", "--as", "Zeeshan");
+    expect(await service()).toEqual({ state: "degraded", held: true });
+    expect(await healthJobs()).toBe(1);
+    expect(lines).toEqual([
+      "degraded mode is on and held, for every tenant",
+      "no model is called; every session that waits is handed over after 15 minutes",
+      "to release it: ops service degraded off",
+    ]);
+    expect(
+      (await added()).map((row) => [row.phase, row.command, row.arguments, row.outcome]),
+    ).toEqual([
+      ["started", "service degraded", { to: "on" }, null],
+      ["finished", "service degraded", { to: "on" }, "ok"],
+    ]);
+    lines = [];
+    await ops("service", "degraded", "on", "--as", "Zeeshan");
+    expect(lines[0]).toBe("degraded mode was already held: nothing changed");
+    expect(await healthJobs()).toBe(1);
+  });
+
+  test("service degraded on, when a failed check had degraded it: the hold is added and the time it began is kept", async () => {
+    await administrator.query(
+      "UPDATE service_state SET state = 'degraded', since = now() - interval '5 minutes'",
+    );
+    await ops("service", "degraded", "on", "--as", "Zeeshan");
+    expect(lines[0]).toBe(
+      "degraded mode is now held: the service was degraded already, and a healthy provider no longer ends it",
+    );
+    const since = await administrator.query(
+      "SELECT since < now() - interval '4 minutes' AS kept FROM service_state",
+    );
+    expect(since.rows).toEqual([{ kept: true }]);
+    expect(await service()).toEqual({ state: "degraded", held: true });
+  });
+
+  test("service degraded off: releases the hold and leaves the state to the health check", async () => {
+    await ops("service", "degraded", "on", "--as", "Zeeshan");
+    lines = [];
+    await ops("service", "degraded", "off", "--as", "Zeeshan");
+    expect(await service()).toEqual({ state: "degraded", held: false });
+    expect(lines).toEqual([
+      "the hold is released; the service stays degraded until a health check succeeds (one is made every 30 seconds)",
+    ]);
+    lines = [];
+    await ops("service", "degraded", "off", "--as", "Zeeshan");
+    expect(lines[0]).toMatch(
+      /^degraded mode was not held: nothing changed\. The service is degraded/,
+    );
+    await administrator.query("UPDATE service_state SET state = 'normal'");
+    lines = [];
+    await ops("service", "degraded", "off", "--as", "Zeeshan");
+    expect(lines).toEqual(["degraded mode was not held: nothing changed. The service is normal"]);
+    expect(await service()).toEqual({ state: "normal", held: false });
+  });
+
+  test("jobs retry: a dead health check is refused while another is queued, by a code of ours", async () => {
+    const id = await deadJob("provider-health");
+    await administrator.query(
+      "INSERT INTO jobs (type, payload, run_at) VALUES ('provider-health', '{}', now())",
+    );
+    await expect(ops("jobs", "retry", id, "--as", "Zeeshan")).rejects.toMatchObject({
+      code: "already-queued",
+    });
+    expect((await added()).map((row) => [row.phase, row.outcome])).toEqual([
+      ["started", null],
+      ["finished", "already-queued"],
+    ]);
+  });
+
   test("log show: shows the record, and is itself recorded", async () => {
     await ops(...CREATE, "--as", "Zeeshan");
     lines = [];
@@ -532,6 +612,7 @@ describe("a command that fails, or is written wrongly", () => {
       "--name has a character that cannot be printed",
     ],
     [["log", "show", "--limit", "01", "--as", "a"], "--limit is a whole number from 1 to 1000"],
+    [["service", "degraded", "maybe", "--as", "a"], "service degraded takes on or off"],
   ])("%j is refused before anything is recorded or done", async (argv, message) => {
     const attempt = ops(...argv);
     await expect(attempt).rejects.toBeInstanceOf(UsageError);
@@ -562,6 +643,7 @@ describe("a command that fails, or is written wrongly", () => {
       "jobs list-dead",
       "jobs retry",
       "log show",
+      "service degraded <on|off>",
     ]) {
       expect(USAGE).toContain(`ops ${command}`);
     }

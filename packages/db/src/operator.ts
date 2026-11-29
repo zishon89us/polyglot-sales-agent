@@ -239,3 +239,55 @@ export async function readOperatorLog(cross: Database, limit = 50): Promise<LogR
     subjectId: row.subject_id,
   }));
 }
+
+/** What `holdDegraded` found and left. */
+export interface HoldResult {
+  /** The state before the command. */
+  readonly was: "normal" | "degraded";
+  /** Whether the operator held it before the command. */
+  readonly wasHeld: boolean;
+}
+
+/**
+ * The operator's hold on degraded mode (ADR 0011; state machines, section
+ * 8; M3 unit U15, third part), in one transaction that locks the state.
+ *
+ * On: the service is degraded from now, if it was not, and stays so
+ * whatever a health check says; the health job is queued, which tells the
+ * tenants whose customers then wait. Off: the hold is released and
+ * nothing else: the service stays degraded until a health check
+ * succeeds, which the job makes every 30 seconds.
+ */
+export async function holdDegraded(cross: Database, hold: boolean): Promise<HoldResult> {
+  const client = await poolOf(cross).connect();
+  try {
+    await client.query("BEGIN");
+    const read = await client.query<{ state: "normal" | "degraded"; held: boolean }>(
+      "SELECT state, operator_hold AS held FROM service_state FOR UPDATE",
+    );
+    const row = read.rows[0];
+    if (row === undefined) {
+      throw new Error("the service has no state: the migrations have not run");
+    }
+    if (hold) {
+      await client.query(
+        `UPDATE service_state
+         SET operator_hold = true, state = 'degraded',
+             since = CASE WHEN state = 'normal' THEN clock_timestamp() ELSE since END`,
+      );
+      await client.query(
+        `INSERT INTO jobs (type, payload, run_at) VALUES ('provider-health', '{}'::jsonb, clock_timestamp())
+         ON CONFLICT DO NOTHING`,
+      );
+    } else {
+      await client.query("UPDATE service_state SET operator_hold = false");
+    }
+    await client.query("COMMIT");
+    return { was: row.state, wasHeld: row.held };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}

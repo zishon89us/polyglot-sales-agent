@@ -206,8 +206,10 @@ Each point is the agent's and awaits the maintainer.
   up to 1,000 with `--limit`; older rows need SQL. A retried job that
   sends messages does not send those that have waited more than 15
   minutes (architecture, "Sending a message once"). Commands that only
-  read are recorded too. `service degraded` and `events list-unparsed` are
-  not built.
+  read are recorded too. `service degraded on` and `off` were built in
+  M3 unit U15 (third part): `on` degrades the service and holds it, `off`
+  releases the hold and leaves the state to the next health check.
+  `events list-unparsed` is not built.
 - **Rule 2, the one module.** The operator's functions are an entry of
   their own in the database package, and tests fail if any file outside
   `apps/ops` imports it, if any other file of the database package names
