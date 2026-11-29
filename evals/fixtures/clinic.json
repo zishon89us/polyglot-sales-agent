@@ -1,0 +1,116 @@
+{
+  "tenant": {
+    "name": "Al Noor Dental Clinic",
+    "pack": "booking",
+    "timeZone": "Asia/Dubai",
+    "defaultLanguage": "en"
+  },
+  "profile": {
+    "settings": {
+      "currency": "AED",
+      "support_contact": "+15550120",
+      "notification_email": "reception@example.com",
+      "business_hours": [
+        {
+          "weekday": 1,
+          "opens": "09:00",
+          "closes": "21:00"
+        },
+        {
+          "weekday": 2,
+          "opens": "09:00",
+          "closes": "21:00"
+        },
+        {
+          "weekday": 3,
+          "opens": "09:00",
+          "closes": "21:00"
+        },
+        {
+          "weekday": 4,
+          "opens": "09:00",
+          "closes": "21:00"
+        },
+        {
+          "weekday": 6,
+          "opens": "09:00",
+          "closes": "21:00"
+        },
+        {
+          "weekday": 7,
+          "opens": "09:00",
+          "closes": "21:00"
+        }
+      ],
+      "opening_hours": [
+        {
+          "weekday": 1,
+          "opens": "09:00",
+          "closes": "21:00"
+        },
+        {
+          "weekday": 2,
+          "opens": "09:00",
+          "closes": "21:00"
+        },
+        {
+          "weekday": 3,
+          "opens": "09:00",
+          "closes": "21:00"
+        },
+        {
+          "weekday": 4,
+          "opens": "09:00",
+          "closes": "21:00"
+        },
+        {
+          "weekday": 6,
+          "opens": "09:00",
+          "closes": "21:00"
+        },
+        {
+          "weekday": 7,
+          "opens": "09:00",
+          "closes": "21:00"
+        }
+      ]
+    },
+    "services": [
+      {
+        "name": "Dental check-up",
+        "description": "Examination by a dentist, with advice on what to do next. About 20 minutes.",
+        "price_minor": 15000
+      },
+      {
+        "name": "Scaling and polishing",
+        "description": "Cleaning by a hygienist. About 40 minutes.",
+        "price_minor": 30000
+      },
+      {
+        "name": "Tooth filling",
+        "description": "A white filling for one tooth. The dentist confirms what is needed at the check-up.",
+        "price_minor": 40000
+      },
+      {
+        "name": "Teeth whitening",
+        "description": "One session in the clinic. Not for patients under eighteen.",
+        "price_minor": 120000
+      },
+      {
+        "name": "Children's check-up",
+        "description": "For children under twelve. About 15 minutes.",
+        "price_minor": 11000
+      }
+    ],
+    "policies": [
+      {
+        "title": "Cancelling an appointment",
+        "body": "Please tell us at least 12 hours before your appointment if you cannot come."
+      },
+      {
+        "title": "Insurance",
+        "body": "We bill some insurers directly. Ask the reception which ones before your visit."
+      }
+    ]
+  }
+}

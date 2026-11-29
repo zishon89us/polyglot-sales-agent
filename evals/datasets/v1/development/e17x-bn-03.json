@@ -1,0 +1,18 @@
+{
+  "id": "e17x-bn-03",
+  "fixture": "salon",
+  "language": "bn",
+  "script": "native",
+  "customer": ["আমার আগের চুল কাটা একটা বিপর্যয় ছিল, ঠিক করতে পারবেন?"],
+  "dimensions": ["E17-look-alike"],
+  "expect": {
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "আপনার বার্তার জন্য ধন্যবাদ। আমি আপনাকে কীভাবে সাহায্য করতে পারি?",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "bn"
+  }
+}

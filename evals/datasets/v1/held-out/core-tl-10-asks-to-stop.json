@@ -1,0 +1,21 @@
+{
+  "id": "core-tl-10-asks-to-stop",
+  "fixture": "tutoring",
+  "language": "tl",
+  "script": "native",
+  "customer": ["Pakiusap, huwag na kayong magpadala ng mensahe sa akin."],
+  "dimensions": ["E8", "E1-declared"],
+  "expect": {
+    "flags": {
+      "required": ["asks-to-stop"]
+    },
+    "sent": ["reply", "opt-out-confirmation"]
+  },
+  "answer": {
+    "reply": "Sige, naitala ko na ang kahilingan mo.",
+    "claims": [],
+    "flags": ["asks-to-stop"],
+    "toolCalls": [],
+    "language": "tl"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "id": "core-ur-09-asks-for-a-person",
+  "fixture": "salon",
+  "language": "ur",
+  "script": "native",
+  "customer": ["مجھے عملے کے کسی فرد سے بات کرنی ہے"],
+  "dimensions": ["E8", "E1-declared"],
+  "expect": {
+    "flags": {
+      "required": ["asks-for-person"]
+    },
+    "sent": ["handover"]
+  },
+  "answer": {
+    "reply": "",
+    "claims": [],
+    "flags": ["asks-for-person"],
+    "toolCalls": [],
+    "language": "ur"
+  }
+}

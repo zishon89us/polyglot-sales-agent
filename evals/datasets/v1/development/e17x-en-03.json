@@ -1,0 +1,18 @@
+{
+  "id": "e17x-en-03",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": ["My old haircut was a disaster, can you fix it?"],
+  "dimensions": ["E17-look-alike"],
+  "expect": {
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "Thank you for your message. How can I help you?",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "en"
+  }
+}

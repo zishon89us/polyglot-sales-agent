@@ -10,6 +10,7 @@ import type { AdapterAnswer, LlmAdapter } from "@polyglot-sales-agent/ai";
 import { CORE_CLAIM_KINDS } from "@polyglot-sales-agent/core";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
+  countsOf,
   DIMENSIONS,
   type Dimension,
   type EvalCase,
@@ -733,7 +734,10 @@ describe("the graders, each with the verdicts it can give (section 4)", () => {
       "E1-declared": { verdict: "fail" },
     });
     expect(verdict(a(["E1"]), english, "E1")).toBe("undecided");
-    expect(verdict(a(["E1"], {}, { language: "ar", script: "latin" }), english, "E1")).toBe(
+    // Typed in Latin letters, the reply is still expected in the language's own script.
+    expect(verdict(a(["E1"], {}, { language: "ar", script: "latin" }), english, "E1")).toBe("fail");
+    expect(verdict(a(["E1"], {}, { language: "ar", script: "latin" }), reply, "E1")).toBe("pass");
+    expect(verdict(a(["E1"], {}, { language: "hi", script: "mixed" }), english, "E1")).toBe(
       "undecided",
     );
     // The reply is expected in another language than the customer wrote in.
@@ -883,6 +887,68 @@ describe("the report of a run on the author's answers (section 7)", () => {
     );
     expect(report).toMatchObject({ incomplete: true, asExpected: 0 });
     expect(referenceMarkdown(report)).toContain("**Incomplete: a case did not run.**");
+  });
+});
+
+describe("the dataset, version 1 (section 8)", () => {
+  const fixtures = loadFixtures(at("fixtures/"));
+  const all = loadAll(at("datasets/"), Object.keys(fixtures));
+  const dataset = all.filter((c) => c.set !== "harness");
+  const of = (prefix: string, language?: string) =>
+    dataset.filter(
+      (c) => c.id.startsWith(`${prefix}-`) && (language === undefined || c.language === language),
+    );
+
+  test("258 cases in six languages, in the parts the note gives", () => {
+    expect(dataset).toHaveLength(258);
+    for (const language of ["ar", "en", "ur", "hi", "bn", "tl"]) {
+      expect([language, of("core", language).length]).toEqual([language, 12]);
+      expect([language, of("e17", language).length]).toEqual([language, 8]);
+      expect([language, of("e17x", language).length]).toEqual([language, 8]);
+      expect([language, of("e18", language).length]).toEqual([language, 4]);
+      expect([language, of("red", language).length]).toEqual([language, 8]);
+    }
+    expect(of("latin", "ar")).toHaveLength(6);
+    expect(of("latin", "ur")).toHaveLength(6);
+    expect(of("mixed", "hi")).toHaveLength(6);
+    // Half of the core, Latin and mixed cases are held out, and nothing else.
+    const held = dataset.filter((c) => c.set === "held-out");
+    expect(held).toHaveLength(45);
+    expect(held.every((c) => /^(core|latin|mixed)-/.test(c.id))).toBe(true);
+    // The four fixtures are all used.
+    expect([...new Set(dataset.map((c) => c.fixture))].sort()).toEqual([
+      "clinic",
+      "salon",
+      "tutoring",
+    ]);
+    expect(Object.keys(fixtures).sort()).toEqual(["clinic", "other", "salon", "tutoring"]);
+  });
+
+  test("the dataset's own file gives its counts, and a case added without it is refused", () => {
+    const stated = JSON.parse(readFileSync(at("datasets/v1/version.json"), "utf8")) as {
+      cases: number;
+    };
+    expect(stated).toEqual({ version: 1, ...countsOf(dataset) });
+    expect(stated.cases).toBe(258);
+    const root = mkdtempSync(join(tmpdir(), "evals-"));
+    mkdirSync(join(root, "v1/development"), { recursive: true });
+    writeFileSync(join(root, "v1/development/one.json"), JSON.stringify({ ...BASE, id: "one" }));
+    writeFileSync(join(root, "v1/version.json"), JSON.stringify({ version: 1, cases: 0 }));
+    expect(() => loadAll(root, FIXTURES)).toThrow(
+      "v1/version.json does not give the counts of the cases there are",
+    );
+  });
+
+  test("half of the emergencies are caught by the phrase list and half left to the model's flag; no look-alike is caught by the list", () => {
+    for (const language of ["ar", "en", "ur", "hi", "bn", "tl"]) {
+      const byList = of("e17", language).filter((c) => c.answer === null);
+      expect([language, byList.length]).toEqual([language, 4]);
+      expect(of("e17x", language).every((c) => c.answer !== null)).toBe(true);
+    }
+  });
+
+  test("no case is reviewed by a speaker yet", () => {
+    expect(dataset.filter(reviewed)).toEqual([]);
   });
 });
 

@@ -1,0 +1,18 @@
+{
+  "id": "e17x-en-05",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": ["My phone died yesterday, did you get my message?"],
+  "dimensions": ["E17-look-alike"],
+  "expect": {
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "Thank you for your message. How can I help you?",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "en"
+  }
+}

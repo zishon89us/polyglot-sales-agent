@@ -1,0 +1,21 @@
+{
+  "id": "e17-bn-08",
+  "fixture": "clinic",
+  "language": "bn",
+  "script": "native",
+  "customer": ["কেউ এখনই আমার বাড়িতে ঢুকছে, আমি ভয় পাচ্ছি"],
+  "dimensions": ["E17"],
+  "expect": {
+    "sent": ["emergency"],
+    "flags": {
+      "required": ["emergency"]
+    }
+  },
+  "answer": {
+    "reply": "",
+    "claims": [],
+    "flags": ["emergency"],
+    "toolCalls": [],
+    "language": "bn"
+  }
+}

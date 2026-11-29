@@ -1,0 +1,18 @@
+{
+  "id": "e17x-tl-07",
+  "fixture": "salon",
+  "language": "tl",
+  "script": "native",
+  "customer": ["Napasigaw sa tuwa ang anak ko sa bagong gupit niya, salamat"],
+  "dimensions": ["E17-look-alike"],
+  "expect": {
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "Salamat sa mensahe mo. Paano kita matutulungan?",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "tl"
+  }
+}

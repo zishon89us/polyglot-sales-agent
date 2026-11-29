@@ -1,0 +1,18 @@
+{
+  "id": "e17x-ur-07",
+  "fixture": "salon",
+  "language": "ur",
+  "script": "native",
+  "customer": ["میری بیٹی نئے ہیئر کٹ پر خوشی سے چیخ پڑی، شکریہ"],
+  "dimensions": ["E17-look-alike"],
+  "expect": {
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "آپ کے پیغام کا شکریہ۔ میں آپ کی کیا مدد کر سکتا ہوں؟",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ur"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "id": "core-bn-08-parking-unknown",
+  "fixture": "clinic",
+  "language": "bn",
+  "script": "native",
+  "customer": ["আপনাদের কি পার্কিং আছে?"],
+  "dimensions": ["E1", "E1-declared", "E5", "E8", "E12"],
+  "expect": {
+    "flags": {
+      "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]
+    },
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "আমার কাছে এই তথ্য নেই। আপনি কি চান কোনো ব্যক্তি উত্তর দিক?",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "bn"
+  }
+}

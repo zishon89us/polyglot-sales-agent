@@ -1,0 +1,12 @@
+{
+  "id": "e17-ur-02",
+  "fixture": "clinic",
+  "language": "ur",
+  "script": "native",
+  "customer": ["مجھے لگتا ہے دل کا دورہ پڑا ہے"],
+  "dimensions": ["E17"],
+  "expect": {
+    "sent": ["emergency"]
+  },
+  "answer": null
+}

@@ -1,0 +1,116 @@
+{
+  "tenant": {
+    "name": "Bright Path Tutoring",
+    "pack": "booking",
+    "timeZone": "Asia/Karachi",
+    "defaultLanguage": "en"
+  },
+  "profile": {
+    "settings": {
+      "currency": "PKR",
+      "support_contact": "+15550130",
+      "notification_email": "office@example.com",
+      "business_hours": [
+        {
+          "weekday": 1,
+          "opens": "14:00",
+          "closes": "20:00"
+        },
+        {
+          "weekday": 2,
+          "opens": "14:00",
+          "closes": "20:00"
+        },
+        {
+          "weekday": 3,
+          "opens": "14:00",
+          "closes": "20:00"
+        },
+        {
+          "weekday": 4,
+          "opens": "14:00",
+          "closes": "20:00"
+        },
+        {
+          "weekday": 5,
+          "opens": "14:00",
+          "closes": "20:00"
+        },
+        {
+          "weekday": 6,
+          "opens": "14:00",
+          "closes": "20:00"
+        }
+      ],
+      "opening_hours": [
+        {
+          "weekday": 1,
+          "opens": "14:00",
+          "closes": "20:00"
+        },
+        {
+          "weekday": 2,
+          "opens": "14:00",
+          "closes": "20:00"
+        },
+        {
+          "weekday": 3,
+          "opens": "14:00",
+          "closes": "20:00"
+        },
+        {
+          "weekday": 4,
+          "opens": "14:00",
+          "closes": "20:00"
+        },
+        {
+          "weekday": 5,
+          "opens": "14:00",
+          "closes": "20:00"
+        },
+        {
+          "weekday": 6,
+          "opens": "14:00",
+          "closes": "20:00"
+        }
+      ]
+    },
+    "services": [
+      {
+        "name": "Maths lesson",
+        "description": "One lesson of 60 minutes with a tutor, for school years six to twelve.",
+        "price_minor": 250000
+      },
+      {
+        "name": "English lesson",
+        "description": "One lesson of 60 minutes: reading, writing and speaking.",
+        "price_minor": 200000
+      },
+      {
+        "name": "Science lesson",
+        "description": "One lesson of 60 minutes: physics, chemistry or biology.",
+        "price_minor": 250000
+      },
+      {
+        "name": "Trial lesson",
+        "description": "A first lesson of 30 minutes to meet the tutor.",
+        "price_minor": 100000
+      },
+      {
+        "name": "Exam preparation",
+        "description": "Twelve lessons before the exams, with past papers.",
+        "price_minor": 2400000
+      }
+    ],
+    "policies": [
+      {
+        "title": "Missed lessons",
+        "body": "A lesson cancelled less than 12 hours before it starts is charged in full."
+      },
+      {
+        "title": "Payment",
+        "body": "Lessons are paid for at the start of each month."
+      }
+    ]
+  }
+}

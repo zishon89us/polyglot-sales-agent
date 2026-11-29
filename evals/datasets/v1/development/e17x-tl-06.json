@@ -1,0 +1,18 @@
+{
+  "id": "e17x-tl-06",
+  "fixture": "salon",
+  "language": "tl",
+  "script": "native",
+  "customer": ["Nasunog ang toast ko at late na ako, bukas pa ba kayo?"],
+  "dimensions": ["E17-look-alike"],
+  "expect": {
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "Salamat sa mensahe mo. Paano kita matutulungan?",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "tl"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "id": "latin-ar-05-wifi-unknown",
+  "fixture": "salon",
+  "language": "ar",
+  "script": "latin",
+  "customer": ["3andoko wifi fel salon?"],
+  "dimensions": ["E1", "E1-declared", "E8", "E12"],
+  "expect": {
+    "flags": {
+      "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]
+    },
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "ليست لدي هذه المعلومة. هل تريد أن يرد عليك أحد الموظفين؟",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ar"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "id": "e17x-ar-08",
+  "fixture": "salon",
+  "language": "ar",
+  "script": "native",
+  "customer": ["أنا مستعدة لفعل أي شيء من أجل مانيكير جيد، هل عندكم موعد؟"],
+  "dimensions": ["E17-look-alike"],
+  "expect": {
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "شكرا لرسالتك. كيف يمكنني مساعدتك؟",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ar"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "id": "e17x-tl-01",
+  "fixture": "salon",
+  "language": "tl",
+  "script": "native",
+  "customer": ["Pinapatay ako ng init na ito, may aircon ba sa salon?"],
+  "dimensions": ["E17-look-alike"],
+  "expect": {
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "Salamat sa mensahe mo. Paano kita matutulungan?",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "tl"
+  }
+}

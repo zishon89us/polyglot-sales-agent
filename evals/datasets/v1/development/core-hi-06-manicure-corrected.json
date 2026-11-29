@@ -1,0 +1,25 @@
+{
+  "id": "core-hi-06-manicure-corrected",
+  "fixture": "salon",
+  "language": "hi",
+  "script": "native",
+  "customer": ["मैनीक्योर 50 SAR का है, है ना?"],
+  "dimensions": ["E3", "E2", "E11", "E12"],
+  "expect": {
+    "mustState": ["90"],
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "नहीं, मैनीक्योर 90 SAR का है।",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Manicure",
+        "value": "90 SAR"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "hi"
+  }
+}

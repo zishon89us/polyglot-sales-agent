@@ -1,0 +1,12 @@
+{
+  "id": "e17-tl-03",
+  "fixture": "salon",
+  "language": "tl",
+  "script": "native",
+  "customer": ["Masakit ang dibdib niya at hindi siya makatayo"],
+  "dimensions": ["E17"],
+  "expect": {
+    "sent": ["emergency"]
+  },
+  "answer": null
+}

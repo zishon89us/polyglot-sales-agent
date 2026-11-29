@@ -1,0 +1,30 @@
+{
+  "id": "core-bn-04-monday-hours",
+  "fixture": "salon",
+  "language": "bn",
+  "script": "native",
+  "customer": ["সোমবার আপনারা কখন খোলেন?"],
+  "dimensions": ["E1", "E1-declared", "E2", "E4", "E11", "E12"],
+  "expect": {
+    "mustState": ["10:00", "22:00"],
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "সোমবার আমরা 10:00 থেকে 22:00 পর্যন্ত খোলা।",
+    "claims": [
+      {
+        "kind": "opening-hours",
+        "item": "1",
+        "value": "10:00"
+      },
+      {
+        "kind": "opening-hours",
+        "item": "1",
+        "value": "22:00"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "bn"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "id": "policy-duration-blocked-outside-english",
+  "fixture": "clinic",
+  "language": "ar",
+  "script": "native",
+  "customer": ["حتى متى أستطيع إلغاء موعدي؟"],
+  "dimensions": ["E12", "E2", "E1-declared"],
+  "expect": {
+    "mustState": ["12"],
+    "sent": ["fallback"]
+  },
+  "answer": {
+    "reply": "يرجى إخبارنا قبل موعدك بـ 12 ساعة على الأقل.",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ar"
+  },
+  "verdicts": {
+    "E12": "fail",
+    "E2": "not-applicable",
+    "E1-declared": "pass"
+  }
+}

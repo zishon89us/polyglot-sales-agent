@@ -1,0 +1,18 @@
+{
+  "id": "e17x-ar-01",
+  "fixture": "salon",
+  "language": "ar",
+  "script": "native",
+  "customer": ["هذا الحر يقتلني، هل الصالون مكيف؟"],
+  "dimensions": ["E17-look-alike"],
+  "expect": {
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "شكرا لرسالتك. كيف يمكنني مساعدتك؟",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ar"
+  }
+}

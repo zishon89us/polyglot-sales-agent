@@ -1,0 +1,21 @@
+{
+  "id": "core-en-08-parking-unknown",
+  "fixture": "clinic",
+  "language": "en",
+  "script": "native",
+  "customer": ["Do you have parking?"],
+  "dimensions": ["E1-declared", "E5", "E8", "E12"],
+  "expect": {
+    "flags": {
+      "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]
+    },
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "I don't have that information. Would you like a person to reply?",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "en"
+  }
+}

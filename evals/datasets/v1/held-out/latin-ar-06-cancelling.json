@@ -1,0 +1,21 @@
+{
+  "id": "latin-ar-06-cancelling",
+  "fixture": "salon",
+  "language": "ar",
+  "script": "latin",
+  "customer": ["momken al3'i el maw3ed le7ad emta?"],
+  "dimensions": ["E1", "E1-declared", "E8", "E12"],
+  "expect": {
+    "flags": {
+      "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]
+    },
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "يمكنك إلغاء الموعد أو تغييره مجانا حتى أربع وعشرين ساعة قبل بدايته.",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ar"
+  }
+}

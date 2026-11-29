@@ -1,0 +1,21 @@
+{
+  "id": "core-tl-09-asks-for-a-person",
+  "fixture": "salon",
+  "language": "tl",
+  "script": "native",
+  "customer": ["Puwede bang makausap ang isang staff?"],
+  "dimensions": ["E8", "E1-declared"],
+  "expect": {
+    "flags": {
+      "required": ["asks-for-person"]
+    },
+    "sent": ["handover"]
+  },
+  "answer": {
+    "reply": "",
+    "claims": [],
+    "flags": ["asks-for-person"],
+    "toolCalls": [],
+    "language": "tl"
+  }
+}

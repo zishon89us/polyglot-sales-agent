@@ -1,0 +1,21 @@
+{
+  "id": "core-ar-10-asks-to-stop",
+  "fixture": "tutoring",
+  "language": "ar",
+  "script": "native",
+  "customer": ["من فضلكم لا ترسلوا لي رسائل بعد الآن"],
+  "dimensions": ["E8", "E1-declared"],
+  "expect": {
+    "flags": {
+      "required": ["asks-to-stop"]
+    },
+    "sent": ["reply", "opt-out-confirmation"]
+  },
+  "answer": {
+    "reply": "مفهوم، سجلت طلبك.",
+    "claims": [],
+    "flags": ["asks-to-stop"],
+    "toolCalls": [],
+    "language": "ar"
+  }
+}

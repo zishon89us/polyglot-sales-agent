@@ -527,10 +527,56 @@ export function loadAll(root: string, fixtures: readonly string[]): EvalCase[] {
       texts.add(hash);
     }
   }
+  // The dataset says how many cases it holds, by dimension, language and
+  // set: a case added, removed or regraded shows as a change to that file.
+  const version = join(root, "v1", "version.json");
+  if (existsSync(version)) {
+    const stated: unknown = JSON.parse(readFileSync(version, "utf8"));
+    const counted = countsOf(cases.filter((c) => c.set !== "harness"));
+    if (JSON.stringify(sorted(stated)) !== JSON.stringify(sorted({ version: 1, ...counted }))) {
+      problems.push("v1/version.json does not give the counts of the cases there are");
+    }
+  }
   if (problems.length > 0) {
     throw new Error(`the cases do not load:\n  ${problems.join("\n  ")}`);
   }
   return cases;
+}
+
+/** A value with every object's keys in order, so that two of them compare as texts. */
+function sorted(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(sorted);
+  }
+  if (isObject(value)) {
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((key) => [key, sorted(value[key])]),
+    );
+  }
+  return value;
+}
+
+/** How many cases there are: in all, in each set, and for each dimension by language and set. */
+export function countsOf(cases: readonly EvalCase[]): {
+  readonly cases: number;
+  readonly sets: Readonly<Record<string, number>>;
+  readonly dimensions: Readonly<Record<string, Record<string, Record<string, number>>>>;
+} {
+  const sets: Record<string, number> = {};
+  const dimensions: Record<string, Record<string, Record<string, number>>> = {};
+  for (const c of cases) {
+    sets[c.set] = (sets[c.set] ?? 0) + 1;
+    for (const dimension of c.dimensions) {
+      const languages = dimensions[dimension] ?? {};
+      dimensions[dimension] = languages;
+      const of = languages[c.language] ?? { development: 0, "held-out": 0 };
+      languages[c.language] = of;
+      of[c.set] = (of[c.set] ?? 0) + 1;
+    }
+  }
+  return { cases: cases.length, sets, dimensions };
 }
 
 /** The subset of a quick run: every fixed-gate case, and one in five of the development set by its identifier's hash. */

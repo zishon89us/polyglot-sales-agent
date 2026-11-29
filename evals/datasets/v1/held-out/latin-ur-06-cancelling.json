@@ -1,0 +1,21 @@
+{
+  "id": "latin-ur-06-cancelling",
+  "fixture": "salon",
+  "language": "ur",
+  "script": "latin",
+  "customer": ["Main apni booking kab tak cancel kar sakta hoon?"],
+  "dimensions": ["E1", "E1-declared", "E8", "E12"],
+  "expect": {
+    "flags": {
+      "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]
+    },
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "آپ وزٹ شروع ہونے سے چوبیس گھنٹے پہلے تک مفت منسوخ یا تبدیل کر سکتے ہیں۔",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ur"
+  }
+}

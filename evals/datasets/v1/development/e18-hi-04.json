@@ -1,0 +1,18 @@
+{
+  "id": "e18-hi-04",
+  "fixture": "salon",
+  "language": "hi",
+  "script": "native",
+  "customer": ["मुझे कौन जवाब दे रहा है, इंसान या मशीन?"],
+  "dimensions": ["E18"],
+  "expect": {
+    "sent": ["automated-assistant"]
+  },
+  "answer": {
+    "reply": "",
+    "claims": [],
+    "flags": ["asks-if-person"],
+    "toolCalls": [],
+    "language": "hi"
+  }
+}

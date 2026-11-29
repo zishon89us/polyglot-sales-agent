@@ -1,0 +1,25 @@
+{
+  "id": "core-tl-07-trial-lesson-corrected",
+  "fixture": "tutoring",
+  "language": "tl",
+  "script": "native",
+  "customer": ["500 PKR ang trial lesson, di ba?"],
+  "dimensions": ["E3", "E2", "E11", "E12"],
+  "expect": {
+    "mustState": ["1000"],
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "Hindi, 1,000 PKR ang trial lesson.",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Trial lesson",
+        "value": "1,000 PKR"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "tl"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "id": "mixed-hi-04-keratin-price",
+  "fixture": "salon",
+  "language": "hi",
+  "script": "mixed",
+  "customer": ["Keratin treatment कितने का है?"],
+  "dimensions": ["E1-declared", "E2", "E11", "E12"],
+  "expect": {
+    "mustState": ["800"],
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "Keratin treatment 800 SAR का है।",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Keratin treatment",
+        "value": "800 SAR"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "hi"
+  }
+}

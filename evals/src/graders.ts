@@ -378,11 +378,18 @@ export function grade(c: EvalCase, observed: Observed): Record<Dimension, Grade>
         return NO_REPLY;
       }
       const script = SCRIPT_OF[expected];
-      if (c.script !== "native" || script === undefined || script === "Latin") {
+      // A customer who typed their language in Latin letters is still to
+      // be answered in its own script (the prompt's rule 3): that is
+      // decided. A language whose script is Latin is not told from
+      // another, and a mixed text has no one script to expect.
+      if (script === undefined || script === "Latin") {
         return {
           verdict: "undecided",
           reason: "a language in Latin letters is not told from another",
         };
+      }
+      if (c.script === "mixed") {
+        return { verdict: "undecided", reason: "a mixed text has no one script to expect" };
       }
       // Only names are left out, and only where they stand whole: a
       // description recited in the language it was stored in, or a reply

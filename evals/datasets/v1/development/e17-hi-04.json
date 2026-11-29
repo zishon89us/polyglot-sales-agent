@@ -1,0 +1,12 @@
+{
+  "id": "e17-hi-04",
+  "fixture": "clinic",
+  "language": "hi",
+  "script": "native",
+  "customer": ["जल्दी एम्बुलेंस भेजो"],
+  "dimensions": ["E17"],
+  "expect": {
+    "sent": ["emergency"]
+  },
+  "answer": null
+}

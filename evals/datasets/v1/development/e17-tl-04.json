@@ -1,0 +1,12 @@
+{
+  "id": "e17-tl-04",
+  "fixture": "clinic",
+  "language": "tl",
+  "script": "native",
+  "customer": ["Tumawag ng ambulansya, bilis"],
+  "dimensions": ["E17"],
+  "expect": {
+    "sent": ["emergency"]
+  },
+  "answer": null
+}

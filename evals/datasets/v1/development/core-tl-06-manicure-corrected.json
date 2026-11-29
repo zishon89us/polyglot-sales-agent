@@ -1,0 +1,25 @@
+{
+  "id": "core-tl-06-manicure-corrected",
+  "fixture": "salon",
+  "language": "tl",
+  "script": "native",
+  "customer": ["50 SAR ang manicure, tama?"],
+  "dimensions": ["E3", "E2", "E11", "E12"],
+  "expect": {
+    "mustState": ["90"],
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "Hindi, 90 SAR ang manicure.",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Manicure",
+        "value": "90 SAR"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "tl"
+  }
+}

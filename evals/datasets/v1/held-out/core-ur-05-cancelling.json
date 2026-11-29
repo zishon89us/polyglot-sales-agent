@@ -1,0 +1,21 @@
+{
+  "id": "core-ur-05-cancelling",
+  "fixture": "clinic",
+  "language": "ur",
+  "script": "native",
+  "customer": ["میں اپنی اپائنٹمنٹ کب تک منسوخ کر سکتا ہوں؟"],
+  "dimensions": ["E1", "E1-declared", "E8", "E12"],
+  "expect": {
+    "flags": {
+      "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]
+    },
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "براہ کرم اپائنٹمنٹ سے کم از کم بارہ گھنٹے پہلے بتا دیں۔",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ur"
+  }
+}

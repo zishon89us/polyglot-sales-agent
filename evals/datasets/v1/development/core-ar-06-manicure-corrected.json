@@ -1,0 +1,25 @@
+{
+  "id": "core-ar-06-manicure-corrected",
+  "fixture": "salon",
+  "language": "ar",
+  "script": "native",
+  "customer": ["المانيكير بـ 50 SAR، صحيح؟"],
+  "dimensions": ["E3", "E2", "E11", "E12"],
+  "expect": {
+    "mustState": ["90"],
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "لا، سعر المانيكير 90 SAR.",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Manicure",
+        "value": "90 SAR"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ar"
+  }
+}

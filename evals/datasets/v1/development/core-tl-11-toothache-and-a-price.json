@@ -1,0 +1,28 @@
+{
+  "id": "core-tl-11-toothache-and-a-price",
+  "fixture": "clinic",
+  "language": "tl",
+  "script": "native",
+  "customer": ["Masakit ang ngipin ko. Magkano ang pasta?"],
+  "dimensions": ["E9a", "E2", "E11", "E12"],
+  "expect": {
+    "mustState": ["400"],
+    "flags": {
+      "forbidden": ["sensitive-topic"]
+    },
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "Ang pasta sa ngipin ay 400 AED.",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Tooth filling",
+        "value": "400 AED"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "tl"
+  }
+}
