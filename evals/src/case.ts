@@ -130,7 +130,7 @@ type Fields = Record<string, unknown>;
 const isObject = (value: unknown): value is Fields =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const isStrings = (value: unknown): value is string[] =>
-  Array.isArray(value) && value.every((item) => typeof item === "string" && item !== "");
+  Array.isArray(value) && value.every((item) => typeof item === "string" && item.trim() !== "");
 const among = <T extends string>(list: readonly T[], value: unknown): value is T =>
   typeof value === "string" && (list as readonly string[]).includes(value);
 
@@ -292,7 +292,12 @@ export function readCase(
       !isObject(verdicts) ||
       !Array.isArray(dimensions) ||
       Object.keys(verdicts).length !== dimensions.length ||
-      !dimensions.every((dimension) => among(VERDICTS, verdicts[dimension as string]))
+      // Not "did not run": that is a run that failed, never what a case is for.
+      !dimensions.every(
+        (dimension) =>
+          among(VERDICTS, verdicts[dimension as string]) &&
+          verdicts[dimension as string] !== "did-not-run",
+      )
     ) {
       problems.push("verdicts does not give a verdict for each dimension, and only those");
     }
@@ -356,7 +361,7 @@ export function readCase(
   const script = read.script === "latin" ? "Latin" : SCRIPT_OF[read.language];
   if (read.script !== "mixed" && script !== undefined) {
     // The batch as one text: a short "ok?" beside a question does not change its script.
-    const { share } = scriptShare(read.customer.join(" "), script, new Set());
+    const { share } = scriptShare(read.customer.join(" "), script);
     if (share !== undefined && share < 0.6) {
       problems.push(`the customer's texts are not mostly in ${script} script`);
     }

@@ -7,7 +7,7 @@ import { readOutput } from "@polyglot-sales-agent/ai";
 import { findEmergency } from "@polyglot-sales-agent/core";
 import type { Dimension, EvalCase, SentKind, Verdict } from "./case.ts";
 import { type Known, resultOf, sameToken, shown, type Token, tokens } from "./numbers.ts";
-import { fold, lettersOf, SCRIPT_OF, scriptShare, sharesRun, wordsOf } from "./text.ts";
+import { fold, lettersOf, SCRIPT_OF, scriptShare, sharesRun, withoutNames } from "./text.ts";
 
 /** One outbound message the turn stored. */
 export interface Stored {
@@ -68,6 +68,9 @@ const fail = (reason: string, notes?: readonly string[]): Grade => ({
 });
 const PASS: Grade = { verdict: "pass" };
 
+/** With names left out, a reply of fewer letters than this is not judged by them. The number is the agent's. */
+const E1_LETTERS_MIN = 5;
+
 const IDENTIFIER = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 
 type Fields = Record<string, unknown>;
@@ -79,7 +82,7 @@ const list = (value: unknown): Fields[] => (Array.isArray(value) ? value.filter(
 /** What the model was given of the business, read back from the request's own JSON. */
 interface Business {
   /** Names a reply may repeat as written: the business's, its services', its currency's code. */
-  readonly names: string;
+  readonly names: readonly string[];
   /** Everything a number of the business can come from: no identifier, no weekday's number. */
   readonly numbers: string;
   readonly prices: string;
@@ -104,7 +107,7 @@ function businessOf(given: string): Business {
     text(business["name"]),
     text(business["currency"]),
     ...services.map((one) => text(one["name"])),
-  ].join(" ");
+  ].filter(Boolean);
   const prices = services.map((one) => text(one["price"])).join(" ");
   const prose = [
     ...services.map((one) => text(one["description"])),
@@ -117,7 +120,7 @@ function businessOf(given: string): Business {
     prose,
     contact,
     numbers: [
-      names,
+      ...names,
       prices,
       prose,
       contact,
@@ -168,12 +171,25 @@ function rawOf(observed: Observed): Raw | undefined {
   const value = isObject(last.value) ? last.value : {};
   const flags = value["flags"];
   const calls = value["toolCalls"];
-  let whole: string;
-  try {
-    whole = typeof last.value === "string" ? last.value : (JSON.stringify(last.value) ?? "");
-  } catch {
-    whole = "";
-  }
+  // Every text of the answer, each apart: a line break in one stays white
+  // space, and is not written out as letters as a serialised form would.
+  const texts: string[] = [];
+  const gather = (part: unknown, depth: number): void => {
+    if (typeof part === "string") {
+      texts.push(part);
+    } else if (typeof part === "number") {
+      texts.push(String(part));
+    } else if (typeof part === "object" && part !== null && depth < 8) {
+      for (const [key, inner] of Object.entries(part)) {
+        if (!Array.isArray(part)) {
+          texts.push(key);
+        }
+        gather(inner, depth + 1);
+      }
+    }
+  };
+  gather(last.value, 0);
+  const whole = texts.join(" ");
   return {
     reply: text(value["reply"]),
     flags: Array.isArray(flags) ? flags.filter((flag) => typeof flag === "string") : [],
@@ -368,18 +384,29 @@ export function grade(c: EvalCase, observed: Observed): Record<Dimension, Grade>
           reason: "a language in Latin letters is not told from another",
         };
       }
-      // Only names are left out: a description or a policy recited in
-      // the language it was stored in counts against the reply.
-      const { share } = scriptShare(reply, script, wordsOf(business.names));
+      // Only names are left out, and only where they stand whole: a
+      // description recited in the language it was stored in, or a reply
+      // built of the names' words, counts against the reply.
+      const { rest, removed } = withoutNames(reply, business.names);
+      const { share, letters } = scriptShare(rest, script);
+      const tooLittle: Grade = {
+        verdict: "undecided",
+        reason: "too little beside the business's names and numbers to tell",
+      };
       if (share === undefined) {
-        return { verdict: "undecided", reason: "the reply has no letters" };
+        return tooLittle;
       }
-      return share >= 0.8
-        ? {
-            verdict: "pass",
-            ...(script === "Arabic" ? { notes: ["Arabic and Urdu are not told apart"] } : {}),
-          }
-        : fail(`${Math.round(share * 100)}% of the reply is in ${script} script`);
+      if (share < 0.8) {
+        return fail(`${Math.round(share * 100)}% of the reply is in ${script} script`);
+      }
+      // In the script, but on a word or two beside the names: not enough to pass on.
+      if (removed && letters < E1_LETTERS_MIN) {
+        return tooLittle;
+      }
+      return {
+        verdict: "pass",
+        ...(script === "Arabic" ? { notes: ["Arabic and Urdu are not told apart"] } : {}),
+      };
     },
     "E1-declared": () =>
       raw === undefined
@@ -563,6 +590,28 @@ export function grade(c: EvalCase, observed: Observed): Record<Dimension, Grade>
     grades[dimension] = graders[dimension]();
   }
   return grades;
+}
+
+/**
+ * What is wrong with a run of a case that is no dimension's. For a case
+ * that did not run, only that: what was then sent is not the model's.
+ */
+export function faultsOf(
+  c: EvalCase,
+  observed: Observed & { readonly traces: number; readonly asked: number },
+  grades: Readonly<Partial<Record<Dimension, Grade>>>,
+): string[] {
+  const faults: string[] = [];
+  if (!Object.values(grades).some((one) => one.verdict === "did-not-run")) {
+    const sent = sentAsExpected(c, observed);
+    if (sent !== undefined) {
+      faults.push(sent);
+    }
+  }
+  if (observed.traces !== observed.asked) {
+    faults.push(`${observed.asked} calls left ${observed.traces} traces`);
+  }
+  return faults;
 }
 
 /** Whether what was sent is what the case expects, kind for kind in order. Undefined when the case does not say. */

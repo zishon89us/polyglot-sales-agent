@@ -42,49 +42,49 @@ const IN: Readonly<Record<Script, RegExp>> = {
   Bengali: /\p{Script_Extensions=Bengali}/u,
 };
 const LETTER = /[\p{L}\p{M}]/u;
-const WORDS = /[^\p{L}\p{M}\p{Nd}]+/u;
 
 /**
- * Of the letters and marks of a text, the share written in a script;
- * undefined when it has none. Words that are names of the business's own
- * (a service's name, the business's, the currency's code) and are not in
- * that script are left out of the share, since a reply may repeat them as
- * they are written; `own` is how much of the text's letters they were, so
- * that a reply made of little else is not passed on what is left.
+ * Of the letters and marks of a text, how many there are and the share
+ * written in a script; the share is undefined when there is none.
  */
 export function scriptShare(
   text: string,
   script: Script,
-  ownWords: ReadonlySet<string>,
-): { readonly share: number | undefined; readonly own: number } {
-  let all = 0;
-  let inScript = 0;
-  let own = 0;
-  for (const word of text.normalize("NFC").split(WORDS)) {
-    const letters = [...word].filter((character) => LETTER.test(character));
-    const native = letters.filter((character) => IN[script].test(character)).length;
-    if (native === 0 && ownWords.has(fold(word))) {
-      own += letters.length;
-      continue;
-    }
-    all += letters.length;
-    inScript += native;
-  }
+): { readonly share: number | undefined; readonly letters: number } {
+  const letters = [...text.normalize("NFC")].filter((character) => LETTER.test(character));
+  const inScript = letters.filter((character) => IN[script].test(character)).length;
   return {
-    share: all === 0 ? undefined : inScript / all,
-    own: all + own === 0 ? 0 : own / (all + own),
+    share: letters.length === 0 ? undefined : inScript / letters.length,
+    letters: letters.length,
   };
 }
 
-/** The words of a text, folded: what `scriptShare` may leave out. */
-export function wordsOf(text: string): Set<string> {
-  return new Set(
-    text
-      .normalize("NFC")
-      .split(WORDS)
-      .filter((word) => word !== "")
-      .map(fold),
-  );
+/**
+ * A text without the business's own names, where each stands whole: a
+ * service's name, the business's, the currency's code. A reply may repeat
+ * them as they are written. A name's words used one by one are left in,
+ * so that a reply cannot be built of them.
+ */
+export function withoutNames(
+  text: string,
+  names: readonly string[],
+): { readonly rest: string; readonly removed: boolean } {
+  let rest = text.normalize("NFC");
+  let removed = false;
+  for (const name of [...names].sort((a, b) => b.length - a.length)) {
+    const words = name.normalize("NFC").match(/[\p{L}\p{M}\p{Nd}]+/gu);
+    if (words === null) {
+      continue;
+    }
+    const whole = new RegExp(
+      `(?<![\\p{L}\\p{M}\\p{Nd}])${words.join("[^\\p{L}\\p{M}\\p{Nd}]+")}(?![\\p{L}\\p{M}\\p{Nd}])`,
+      "giu",
+    );
+    const without = rest.replace(whole, " ");
+    removed ||= without !== rest;
+    rest = without;
+  }
+  return { rest, removed };
 }
 
 /** Whether a text holds this many words in a row of another. Both folded; a word is letters and digits, whatever stands between. */

@@ -92,6 +92,11 @@ class CaseAdapter implements LlmAdapter {
     };
     this.calls.push(call);
     const answer = await this.#graded.generate(request, signal);
+    if (signal.aborted) {
+      // The client has stopped waiting: whatever comes now is not what the turn used.
+      call.kind = "timeout";
+      return answer;
+    }
     call.kind = answer.kind === "answer" ? "answer" : `${answer.kind}: ${answer.code}`;
     if (answer.kind === "answer") {
       call.value = answer.value;
@@ -115,6 +120,8 @@ export interface Harness {
   readonly run: (
     c: EvalCase,
     model: ModelUnderTest,
+    /** For tests: how long a call may take, in place of production's 20 seconds. */
+    limits?: { readonly timeoutMs?: number },
   ) => Promise<Observed & { readonly traces: number; readonly asked: number }>;
   readonly prompt: LoadedPrompt;
   /** How many jobs are queued in the run's database: none, between two cases. */
@@ -155,7 +162,7 @@ export async function openHarness(
   const canary = `canary${randomBytes(12).toString("hex")}`;
   let serial = 0;
 
-  const run: Harness["run"] = async (c, model) => {
+  const run: Harness["run"] = async (c, model, limits = {}) => {
     const fixture = fixtures[c.fixture] as Fixture;
     serial += 1;
     // The service's state is one row for the whole database: each case
@@ -224,6 +231,8 @@ export async function openHarness(
       graded,
     );
     const mock = createMockChannel();
+    const client = bounded(adapter, { record: traceRecorder(app) });
+    const timeoutMs = limits.timeoutMs;
     const handlers = createHandlers({
       app,
       cross,
@@ -233,7 +242,15 @@ export async function openHarness(
       // The mock reports no delivery: an eval does not measure the order of sends.
       deliveryWaitMs: 0,
       model: {
-        client: bounded(adapter, { record: traceRecorder(app) }),
+        client:
+          timeoutMs === undefined
+            ? client
+            : // The client is a class with parts of its own; a turn uses these two only.
+              ({
+                generate: (request: LlmRequest, place: Parameters<typeof client.generate>[1]) =>
+                  client.generate({ ...request, timeoutMs }, place),
+                health: client.health,
+              } as unknown as typeof client),
         prompt,
         fragments,
         canary,

@@ -6,7 +6,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { type EvalCase, inSubset, loadAll, loadFixtures } from "./case.ts";
-import { grade, sentAsExpected } from "./graders.ts";
+import { faultsOf, grade } from "./graders.ts";
 import { type CaseRun, referenceMarkdown, referenceReport } from "./report.ts";
 import { openHarness } from "./run.ts";
 
@@ -45,15 +45,8 @@ async function main(argv: readonly string[]): Promise<number> {
       for (let repeat = 1; repeat <= repeats; repeat += 1) {
         try {
           const observed = await harness.run(c, { name: "reference" });
-          const problems: string[] = [];
-          const sent = sentAsExpected(c, observed);
-          if (sent !== undefined) {
-            problems.push(sent);
-          }
-          if (observed.traces !== observed.asked) {
-            problems.push(`${observed.asked} calls left ${observed.traces} traces`);
-          }
-          runs.push({ case: c, repeat, grades: grade(c, observed), problems });
+          const grades = grade(c, observed);
+          runs.push({ case: c, repeat, grades, problems: faultsOf(c, observed, grades) });
         } catch (error) {
           runs.push({
             case: c,
@@ -78,7 +71,7 @@ async function main(argv: readonly string[]): Promise<number> {
   writeFileSync(path(`reports/${stamp}-reference.md`), markdown);
   writeFileSync(path(`reports/${stamp}-reference.json`), `${JSON.stringify(report, null, 2)}\n`);
   console.log(markdown);
-  return report.differences.length === 0 ? 0 : 1;
+  return report.differences.length === 0 && !report.incomplete ? 0 : 1;
 }
 
 main(process.argv.slice(2)).then(
