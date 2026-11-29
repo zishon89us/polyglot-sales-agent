@@ -969,7 +969,9 @@ M0 Inception met its exit criteria on 2026-11-16; see
   the next health check that succeeds. Recorded in the operator's log
   like every command. **Held, it hands every waiting session of every
   tenant over after fifteen minutes**, to handovers nobody answers
-  before M4; the command says so when it is run. `ops jobs retry` on a
+  before M4; the command says so when it is run. No test drives the
+  whole path from the command through the worker to a tenant's notice:
+  the worker's tests set the hold in the database themselves. `ops jobs retry` on a
   dead health check while another is queued is now refused by a code
   of ours. There was no design note: the design is ADR 0011's and the
   state machines'. A second agent reviewed the code

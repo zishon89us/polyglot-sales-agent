@@ -94,10 +94,12 @@ profile show
 service degraded
             on: puts the whole service into degraded mode and holds it there,
             for every tenant. No model is called: a customer who writes gets
-            the fallback text, and every session that waits is handed over to
-            a person after 15 minutes. A healthy provider does not end it.
+            the fallback text, and every session that waits is handed over
+            after 15 minutes. Until staff can answer handovers (M4), nobody
+            is told of one: those customers get no answer. A healthy provider
+            does not end it.
             off: releases the hold. The service stays degraded until the next
-            health check succeeds; one is made every 30 seconds.
+            health check succeeds; the worker makes one every 30 seconds.
 jobs retry  queues the job again with its retries restored. A job that sends
             messages will not send those that have waited over 15 minutes:
             they are marked as expired.
@@ -396,7 +398,7 @@ export function prepare(argv: readonly string[], readFile: FileReader): Prepared
       (result, output) => {
         if (to === "on") {
           output.out(
-            result.wasHeld
+            result.wasHeld && result.was === "degraded"
               ? "degraded mode was already held: nothing changed"
               : result.was === "degraded"
                 ? "degraded mode is now held: the service was degraded already, and a healthy provider no longer ends it"
@@ -405,16 +407,17 @@ export function prepare(argv: readonly string[], readFile: FileReader): Prepared
           output.out(
             "no model is called; every session that waits is handed over after 15 minutes",
           );
+          output.out("nobody is told of a handover yet (M4): those customers get no answer");
           output.out("to release it: ops service degraded off");
         } else if (!result.wasHeld) {
           output.out(
             result.was === "degraded"
-              ? "degraded mode was not held: nothing changed. The service is degraded because a health check failed, and stays so until one succeeds"
+              ? "degraded mode was not held: nothing changed. The service is degraded, and stays so until a health check succeeds (the worker makes one every 30 seconds)"
               : "degraded mode was not held: nothing changed. The service is normal",
           );
         } else {
           output.out(
-            "the hold is released; the service stays degraded until a health check succeeds (one is made every 30 seconds)",
+            "the hold is released; the service stays degraded until a health check succeeds (the worker makes one every 30 seconds)",
           );
         }
       },

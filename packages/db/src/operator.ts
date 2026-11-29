@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { errorCode } from "@polyglot-sales-agent/core";
 import { type Database, poolOf } from "./connect.ts";
+import { PROVIDER_HEALTH_JOB } from "./service.ts";
 
 /** What is recorded of a command: identifiers and short settings, never a name, an address or a number. */
 export type OperatorArguments = Readonly<Record<string, string>>;
@@ -276,8 +277,9 @@ export async function holdDegraded(cross: Database, hold: boolean): Promise<Hold
              since = CASE WHEN state = 'normal' THEN clock_timestamp() ELSE since END`,
       );
       await client.query(
-        `INSERT INTO jobs (type, payload, run_at) VALUES ('provider-health', '{}'::jsonb, clock_timestamp())
+        `INSERT INTO jobs (type, payload, run_at) VALUES ($1, '{}'::jsonb, clock_timestamp())
          ON CONFLICT DO NOTHING`,
+        [PROVIDER_HEALTH_JOB],
       );
     } else {
       await client.query("UPDATE service_state SET operator_hold = false");
