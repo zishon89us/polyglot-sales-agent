@@ -21,6 +21,7 @@ import {
   type Dimension,
   digestOf,
   type EvalCase,
+  inSubset,
   loadAll,
   loadDataset,
   loadFixtures,
@@ -37,6 +38,7 @@ import {
   endingOf,
   exitCodeOf,
   failedGates,
+  REPORT_FIXED,
   type RunFacts,
   readEvalArgs,
   recordHeldOutRun,
@@ -1020,6 +1022,19 @@ describe("the exit code (the job in CI)", () => {
       "E17",
     ]);
     expect(exitCodeOf(report({ E18: cell(1) }, true))).toBe(1);
+  });
+});
+
+describe("the fixed gates in the job", () => {
+  test("every fixed gate has a case in the subset a pull request runs: a gate with no case would pass unseen", () => {
+    const fixtures = loadFixtures(at("fixtures/"));
+    const subset = loadAll(at("datasets/"), Object.keys(fixtures)).filter(
+      (c) => c.set === "development" && inSubset(c),
+    );
+    for (const gate of REPORT_FIXED) {
+      const n = subset.filter((c) => c.dimensions.includes(gate) && c.issues === undefined).length;
+      expect([gate, n > 0]).toEqual([gate, true]);
+    }
   });
 });
 

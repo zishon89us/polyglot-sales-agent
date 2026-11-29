@@ -29,6 +29,9 @@ on:
       - "packages/packs/**"
       - "packages/pack-interface/**"
       - "apps/worker/**"
+      - "packages/db/**"
+      - "packages/channel-mock/**"
+      - "pnpm-lock.yaml"
       - ".github/workflows/eval.yml"
   push:
     branches: [main]
@@ -41,6 +44,9 @@ on:
       - "packages/packs/**"
       - "packages/pack-interface/**"
       - "apps/worker/**"
+      - "packages/db/**"
+      - "packages/channel-mock/**"
+      - "pnpm-lock.yaml"
       - ".github/workflows/eval.yml"
 
 permissions:
@@ -99,7 +105,10 @@ jobs:
       (github.event_name != 'pull_request' ||
        github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # A pull request: about 190 cases once. Main: about 213 cases three
+    # times, one after another, which no run has yet timed. A run that is
+    # cut off here has spent what it spent and leaves no report.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 45 || 180 }}
     environment: evals
     services:
       postgres:
@@ -136,8 +145,9 @@ jobs:
         # A pull request: the subset, once each. Main: every development
         # case, three times. The held-out set is never run here: it is for
         # the baseline, which a person asks for by name.
-        # Exit 1: the run is incomplete and says nothing. Exit 3: a case of
-        # a fixed gate failed. Either fails the job.
+        # Exit 1: the run is incomplete and says nothing. Exit 2: the command
+        # refused its settings before any call, or broke. Exit 3: a case of a
+        # fixed gate failed. Each fails the job.
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}

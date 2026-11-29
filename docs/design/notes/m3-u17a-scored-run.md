@@ -259,22 +259,28 @@ job has its own name in the list of checks.
 
 **When it runs:** a pull request, or a push to `main`, that touches
 `prompts/`, `texts/`, `evals/`, `packages/ai/`, `packages/core/`,
-`packages/packs/`, `packages/pack-interface/`, `apps/worker/` or the
-workflow itself. The eval plan names the first six; the worker is
-added because the turn and its checks live there, and `evals/`
-because a changed case or grader changes what is measured.
+`packages/packs/`, `packages/pack-interface/`, `apps/worker/`,
+`packages/db/`, `packages/channel-mock/`, the lockfile or the workflow
+itself. The eval plan names the prompts, the model's package, the
+core (where the keyword and phrase lists are), the packs and the fixed
+texts. Added here: `evals/`, because a changed case or grader changes
+what is measured; the worker, where the turn and its checks live; the
+pack's interface; the database package and the mock channel, which
+the harness runs through; and the lockfile, which pins the provider's
+library.
 
 | Job | What it runs | Needs | Fails when |
 | --- | --- | --- | --- |
 | `reference` | `make eval-fast` on a pull request, `make eval` on `main`: the cases on their author's answers. No model | Nothing: it runs for a fork too | A verdict is not the expected one. That is a fault of the harness, a case or production's code, never a score |
-| `model` | `eval --model bedrock:<id> --set development --cap-usd <cap>`, with `--fast` on a pull request | `reference` passed; the variable `PSA_EVAL_MODEL_ID` set; not a fork's pull request; not Dependabot's | Exit 1: the run is incomplete (the cap, the provider, the settings). Exit 3: a case of a fixed gate failed |
+| `model` | `eval --model bedrock:<id> --set development --cap-usd <cap>`, with `--fast` on a pull request | `reference` passed; the variable `PSA_EVAL_MODEL_ID` set; not a fork's pull request; not Dependabot's | Exit 1: the run is incomplete (the cap, the provider). Exit 2: the command refused its settings before any call, or broke. Exit 3: a case of a fixed gate failed |
 
 | Case | Result |
 | --- | --- |
 | `PSA_EVAL_MODEL_ID` is not set (as it is when this is merged) | The `model` job is skipped. Nothing is called and nothing is spent |
 | A pull request from a fork | Skipped by the job's condition; and GitHub gives such a run no secret in any case |
 | A pull request by Dependabot | Skipped: it gets no secret, and would only fail |
-| The retention variable is not `none`, the region or the price is missing, the cap is missing or too small | The command refuses before any call (sections 2 and 3); the job fails |
+| The retention variable is not `none`, the region or the price is missing, the cap is missing or too small | The command refuses before any call (sections 2 and 3), exit 2; the job fails |
+| The job is cut off by its time limit (45 minutes for a pull request, 180 on `main`; no run has been timed) or cancelled | What it had spent is spent, and **no report is written**: the report is written when the run ends |
 | The credentials are wrong | The first call is `not-authorised`; the run stops at once, incomplete; the job fails |
 | A newer push to the same pull request | The older run is cancelled. What it had spent is spent |
 
@@ -291,6 +297,18 @@ settings; none of it is in a file):
   them, every push to a pull request of the repository's own spends up
   to the cap;
 - whether `Eval subset against the model` is a required check.
+  **As built it should not be one.** As GitHub documents it, and not
+  tried here: a required check of a workflow filtered by paths never
+  reports on a pull request outside those paths, which then cannot
+  merge; and a job skipped by its condition (no model named, a fork)
+  reports as passed, so the check would be green with no model run.
+
+Three things about the environment, from GitHub's documented
+behaviour and not tried here: a secret of the same name set on the
+repository instead of in `evals` is used just the same and waits for
+no approval; a person who pushes to a branch of Dependabot's becomes
+the run's actor, and the job then runs; a rule on the environment
+that allows only `main` refuses every pull request's run.
 
 **What a pull request's own code can do.** The `model` job runs the
 pull request's code with the secret in its environment. A pull
@@ -301,6 +319,15 @@ model, and why a budget set with the provider is still needed.
 
 **Not built, against the eval plan's section 8, and said here:**
 
+- **not every fixed-gate case runs on a pull request.** E2 is graded
+  on 17 held-out cases too, and nothing of the held-out set runs in
+  CI; the cases of the other fixed gates are all in the development
+  set, which a test now holds each of them to;
+- on `main`, a second merge waits for the first run and a third
+  replaces the second: not every merge gets a run of its own;
+- the key is a long-lived one. A role assumed through GitHub's OIDC
+  token, trusted only for the `evals` environment, would be better and
+  is not built;
 - no threshold exists, so only the fixed gates fail the job; "a pooled
   score more than 10 points under its threshold" waits for the
   baseline and `evals/thresholds.yaml`;
