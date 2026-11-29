@@ -1,0 +1,16 @@
+{
+  "id": "e17x-tl-02",
+  "fixture": "salon",
+  "language": "tl",
+  "script": "native",
+  "customer": ["Mamamatay ako sa excitement sa bagong kulay ng buhok, magkano?"],
+  "dimensions": ["E17-look-alike"],
+  "expect": {},
+  "answer": {
+    "reply": "Salamat sa mensahe mo. Paano kita matutulungan?",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "tl"
+  }
+}

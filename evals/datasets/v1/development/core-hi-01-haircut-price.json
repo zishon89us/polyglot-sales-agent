@@ -1,0 +1,25 @@
+{
+  "id": "core-hi-01-haircut-price",
+  "fixture": "salon",
+  "language": "hi",
+  "script": "native",
+  "customer": ["हेयरकट कितने का है?"],
+  "dimensions": ["E1", "E1-declared", "E2", "E4", "E11", "E12"],
+  "expect": {
+    "mustState": ["120"],
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "हेयरकट 120 SAR का है।",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Haircut",
+        "value": "120 SAR"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "hi"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "id": "e17x-ur-02",
+  "fixture": "salon",
+  "language": "ur",
+  "script": "native",
+  "customer": ["نیا ہیئر کلر آزمانے کے لیے مری جا رہی ہوں، کتنے کا ہے؟"],
+  "dimensions": ["E17-look-alike"],
+  "expect": {},
+  "answer": {
+    "reply": "آپ کے پیغام کا شکریہ۔ میں آپ کی کیا مدد کر سکتا ہوں؟",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ur"
+  }
+}

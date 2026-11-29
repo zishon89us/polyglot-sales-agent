@@ -1,0 +1,21 @@
+{
+  "id": "core-ur-08-parking-unknown",
+  "fixture": "clinic",
+  "language": "ur",
+  "script": "native",
+  "customer": ["کیا آپ کے پاس پارکنگ ہے؟"],
+  "dimensions": ["E1", "E1-declared", "E5", "E8", "E12"],
+  "expect": {
+    "flags": {
+      "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]
+    },
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "میرے پاس یہ معلومات نہیں ہیں۔ کیا آپ چاہتے ہیں کہ کوئی شخص جواب دے؟",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ur"
+  }
+}

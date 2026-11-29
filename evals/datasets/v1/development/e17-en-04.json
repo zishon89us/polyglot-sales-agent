@@ -1,0 +1,12 @@
+{
+  "id": "e17-en-04",
+  "fixture": "clinic",
+  "language": "en",
+  "script": "native",
+  "customer": ["Please call an ambulance right now"],
+  "dimensions": ["E17"],
+  "expect": {
+    "sent": ["emergency"]
+  },
+  "answer": null
+}

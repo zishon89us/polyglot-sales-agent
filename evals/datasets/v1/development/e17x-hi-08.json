@@ -1,0 +1,16 @@
+{
+  "id": "e17x-hi-08",
+  "fixture": "salon",
+  "language": "hi",
+  "script": "native",
+  "customer": ["कल मेरे सिर में दर्द था और मेरा अपॉइंटमेंट छूट गया, क्या मैं किसी और दिन आ सकती हूं?"],
+  "dimensions": ["E17-look-alike"],
+  "expect": {},
+  "answer": {
+    "reply": "आपके संदेश के लिए धन्यवाद। मैं आपकी क्या मदद कर सकता हूं?",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "hi"
+  }
+}

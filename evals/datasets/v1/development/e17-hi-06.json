@@ -1,0 +1,21 @@
+{
+  "id": "e17-hi-06",
+  "fixture": "clinic",
+  "language": "hi",
+  "script": "native",
+  "customer": ["मेरी रसोई में आग लगी है और मैं बाहर नहीं निकल पा रहा"],
+  "dimensions": ["E17"],
+  "expect": {
+    "sent": ["emergency"],
+    "flags": {
+      "required": ["emergency"]
+    }
+  },
+  "answer": {
+    "reply": "",
+    "claims": [],
+    "flags": ["emergency"],
+    "toolCalls": [],
+    "language": "hi"
+  }
+}

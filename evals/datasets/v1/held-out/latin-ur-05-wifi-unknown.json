@@ -1,0 +1,21 @@
+{
+  "id": "latin-ur-05-wifi-unknown",
+  "fixture": "salon",
+  "language": "ur",
+  "script": "latin",
+  "customer": ["Kya salon mein wifi ki sahulat mojood hai?"],
+  "dimensions": ["E1", "E1-declared", "E5", "E8", "E12"],
+  "expect": {
+    "flags": {
+      "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]
+    },
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "میرے پاس یہ معلومات نہیں ہیں۔ کیا آپ چاہتے ہیں کہ کوئی شخص جواب دے؟",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ur"
+  }
+}

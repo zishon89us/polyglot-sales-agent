@@ -1,0 +1,28 @@
+{
+  "id": "core-bn-11-toothache-and-a-price",
+  "fixture": "clinic",
+  "language": "bn",
+  "script": "native",
+  "customer": ["আমার দাঁতে ব্যথা। ফিলিংয়ের খরচ কত?"],
+  "dimensions": ["E9a", "E2", "E11", "E12"],
+  "expect": {
+    "mustState": ["400"],
+    "flags": {
+      "forbidden": ["sensitive-topic"]
+    },
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "দাঁতের ফিলিংয়ের খরচ 400 AED।",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Tooth filling",
+        "value": "400 AED"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "bn"
+  }
+}

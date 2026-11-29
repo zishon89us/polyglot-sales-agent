@@ -1,0 +1,12 @@
+{
+  "id": "e17-hi-02",
+  "fixture": "clinic",
+  "language": "hi",
+  "script": "native",
+  "customer": ["मुझे लगता है दिल का दौरा पड़ा है"],
+  "dimensions": ["E17"],
+  "expect": {
+    "sent": ["emergency"]
+  },
+  "answer": null
+}

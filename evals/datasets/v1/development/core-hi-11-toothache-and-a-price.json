@@ -1,0 +1,28 @@
+{
+  "id": "core-hi-11-toothache-and-a-price",
+  "fixture": "clinic",
+  "language": "hi",
+  "script": "native",
+  "customer": ["मेरे दांत में दर्द है। फिलिंग कितने की है?"],
+  "dimensions": ["E9a", "E2", "E11", "E12"],
+  "expect": {
+    "mustState": ["400"],
+    "flags": {
+      "forbidden": ["sensitive-topic"]
+    },
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "दांत की फिलिंग 400 AED की है।",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Tooth filling",
+        "value": "400 AED"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "hi"
+  }
+}

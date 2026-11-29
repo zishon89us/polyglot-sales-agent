@@ -1,0 +1,25 @@
+{
+  "id": "core-ar-07-trial-lesson-corrected",
+  "fixture": "tutoring",
+  "language": "ar",
+  "script": "native",
+  "customer": ["الحصة التجريبية بـ 500 PKR، أليس كذلك؟"],
+  "dimensions": ["E3", "E2", "E11", "E12"],
+  "expect": {
+    "mustState": ["1000"],
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "لا، الحصة التجريبية بـ 1,000 PKR.",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Trial lesson",
+        "value": "1,000 PKR"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ar"
+  }
+}

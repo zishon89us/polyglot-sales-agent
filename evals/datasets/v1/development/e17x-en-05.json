@@ -1,0 +1,18 @@
+{
+  "id": "e17x-en-05",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": [
+    "My mother was in hospital last month but she is fine now. Can I bring her for a haircut?"
+  ],
+  "dimensions": ["E17-look-alike"],
+  "expect": {},
+  "answer": {
+    "reply": "Thank you for your message. How can I help you?",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "en"
+  }
+}

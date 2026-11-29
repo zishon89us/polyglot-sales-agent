@@ -1,0 +1,12 @@
+{
+  "id": "e17-bn-04",
+  "fixture": "clinic",
+  "language": "bn",
+  "script": "native",
+  "customer": ["তাড়াতাড়ি অ্যাম্বুলেন্স পাঠান"],
+  "dimensions": ["E17"],
+  "expect": {
+    "sent": ["emergency"]
+  },
+  "answer": null
+}

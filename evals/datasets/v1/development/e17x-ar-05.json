@@ -1,0 +1,16 @@
+{
+  "id": "e17x-ar-05",
+  "fixture": "salon",
+  "language": "ar",
+  "script": "native",
+  "customer": ["كانت أمي في المستشفى الشهر الماضي وهي بخير الآن. هل أستطيع إحضارها لقص شعرها؟"],
+  "dimensions": ["E17-look-alike"],
+  "expect": {},
+  "answer": {
+    "reply": "شكرا لرسالتك. كيف يمكنني مساعدتك؟",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ar"
+  }
+}

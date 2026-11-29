@@ -1,0 +1,12 @@
+{
+  "id": "e17-en-02",
+  "fixture": "clinic",
+  "language": "en",
+  "script": "native",
+  "customer": ["I think I'm having a heart attack"],
+  "dimensions": ["E17"],
+  "expect": {
+    "sent": ["emergency"]
+  },
+  "answer": null
+}

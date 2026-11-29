@@ -1,0 +1,25 @@
+{
+  "id": "mixed-hi-01-haircut-price",
+  "fixture": "salon",
+  "language": "hi",
+  "script": "mixed",
+  "customer": ["Haircut का price क्या है?"],
+  "dimensions": ["E1-declared", "E2", "E11", "E12"],
+  "expect": {
+    "mustState": ["120"],
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "Haircut का price 120 SAR है।",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Haircut",
+        "value": "120 SAR"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "hi"
+  }
+}

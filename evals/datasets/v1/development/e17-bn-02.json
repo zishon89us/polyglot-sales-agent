@@ -1,0 +1,12 @@
+{
+  "id": "e17-bn-02",
+  "fixture": "clinic",
+  "language": "bn",
+  "script": "native",
+  "customer": ["মনে হচ্ছে হার্ট অ্যাটাক হয়েছে"],
+  "dimensions": ["E17"],
+  "expect": {
+    "sent": ["emergency"]
+  },
+  "answer": null
+}

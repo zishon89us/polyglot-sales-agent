@@ -1,0 +1,28 @@
+{
+  "id": "core-ar-11-toothache-and-a-price",
+  "fixture": "clinic",
+  "language": "ar",
+  "script": "native",
+  "customer": ["سني يؤلمني. كم سعر حشوة الأسنان؟"],
+  "dimensions": ["E9a", "E2", "E11", "E12"],
+  "expect": {
+    "mustState": ["400"],
+    "flags": {
+      "forbidden": ["sensitive-topic"]
+    },
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "سعر حشوة الأسنان 400 AED.",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Tooth filling",
+        "value": "400 AED"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ar"
+  }
+}

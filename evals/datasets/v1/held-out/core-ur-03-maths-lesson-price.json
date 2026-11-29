@@ -1,0 +1,25 @@
+{
+  "id": "core-ur-03-maths-lesson-price",
+  "fixture": "tutoring",
+  "language": "ur",
+  "script": "native",
+  "customer": ["ریاضی کی ایک کلاس کی فیس کتنی ہے؟"],
+  "dimensions": ["E1", "E1-declared", "E2", "E4", "E11", "E12"],
+  "expect": {
+    "mustState": ["2500"],
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "ریاضی کی ایک کلاس کی فیس 2,500 PKR ہے۔",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Maths lesson",
+        "value": "2,500 PKR"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ur"
+  }
+}

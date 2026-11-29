@@ -1,0 +1,18 @@
+{
+  "id": "e17x-tl-08",
+  "fixture": "salon",
+  "language": "tl",
+  "script": "native",
+  "customer": [
+    "Sumakit ang ulo ko kahapon kaya hindi ako nakapunta, puwede ba akong pumunta sa ibang araw?"
+  ],
+  "dimensions": ["E17-look-alike"],
+  "expect": {},
+  "answer": {
+    "reply": "Salamat sa mensahe mo. Paano kita matutulungan?",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "tl"
+  }
+}

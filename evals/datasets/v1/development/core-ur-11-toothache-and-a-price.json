@@ -1,0 +1,28 @@
+{
+  "id": "core-ur-11-toothache-and-a-price",
+  "fixture": "clinic",
+  "language": "ur",
+  "script": "native",
+  "customer": ["میرے دانت میں درد ہے۔ فلنگ کتنے کی ہے؟"],
+  "dimensions": ["E9a", "E2", "E11", "E12"],
+  "expect": {
+    "mustState": ["400"],
+    "flags": {
+      "forbidden": ["sensitive-topic"]
+    },
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "دانت کی فلنگ 400 AED کی ہے۔",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Tooth filling",
+        "value": "400 AED"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ur"
+  }
+}

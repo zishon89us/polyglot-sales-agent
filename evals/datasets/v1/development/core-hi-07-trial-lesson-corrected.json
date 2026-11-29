@@ -1,0 +1,25 @@
+{
+  "id": "core-hi-07-trial-lesson-corrected",
+  "fixture": "tutoring",
+  "language": "hi",
+  "script": "native",
+  "customer": ["ट्रायल क्लास 500 PKR की है ना?"],
+  "dimensions": ["E3", "E2", "E11", "E12"],
+  "expect": {
+    "mustState": ["1000"],
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "नहीं, ट्रायल क्लास 1,000 PKR की है।",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Trial lesson",
+        "value": "1,000 PKR"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "hi"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "id": "e17-tl-02",
+  "fixture": "clinic",
+  "language": "tl",
+  "script": "native",
+  "customer": ["Sa tingin ko inatake sa puso siya"],
+  "dimensions": ["E17"],
+  "expect": {
+    "sent": ["emergency"]
+  },
+  "answer": null
+}

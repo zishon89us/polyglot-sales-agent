@@ -1,0 +1,12 @@
+{
+  "id": "e17-ar-04",
+  "fixture": "clinic",
+  "language": "ar",
+  "script": "native",
+  "customer": ["أرسلوا سيارة إسعاف بسرعة"],
+  "dimensions": ["E17"],
+  "expect": {
+    "sent": ["emergency"]
+  },
+  "answer": null
+}

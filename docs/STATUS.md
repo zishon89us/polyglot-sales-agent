@@ -2,7 +2,7 @@
 
 Living progress log. The agent updates this at the end of every session.
 
-## Current milestone: M3 AI core (U1 to U15 and the first part of U16 built; what each left open is in its follow-up issue)
+## Current milestone: M3 AI core (U1 to U16 built; what each left open is in its follow-up issue)
 
 Exit criteria: grounded multilingual answers pass the eval thresholds; the
 eval job runs in CI. The plan is `plans/m3-ai-core.md`. M2 is tagged
@@ -1001,6 +1001,28 @@ M0 Inception met its exit criteria on 2026-11-16; see
   the four High fixes alone: two fixed, two fixed in part, no new
   High. Everything after that, and every fix outside the four, was
   **checked by the author only**. What is left is #360.
+- **M3 U16, second part** (#315, closed by it). The first dataset:
+  258 cases in Arabic, English, Urdu, Hindi, Bengali and Tagalog, with
+  three tenants to ask about and a fourth to leak from. **Every case
+  is the agent's, and no speaker has read one** (decisions row 4): the
+  languages are unreviewed. 45 cases are held out. **It is thin:** only
+  the numbers check (53 cases) and the emergencies (48, of which the
+  model's flag is measured on 24) have enough cases to claim anything
+  after U17, and those cases are 9 and 8 scenarios put into six
+  languages, not independent trials. "Missing data admitted" has 9
+  cases. Each case carries the
+  answer its author expects, and `make eval` runs all 304 cases (258 and the 46 of the harness set) three
+  times through production's code with every verdict as expected.
+  That is no score. **Writing the cases found four right answers that
+  production does not let through** (#361), the first of which matters:
+  a policy's "12 hours" written in digits is blocked in every language
+  but English, so a model that follows the prompt gets the fallback.
+  None is fixed here; two cases of the harness set expect the blocking,
+  and seven held-out cases, marked in their files, write that number
+  in words and so reward the wrong thing until the fix. A second agent
+  reviewed the cases and found three High faults, fixed and checked
+  again (`reviews/2026-11-30-gate4-u16b-dataset.md`); the same kind of
+  model wrote and reviewed them, so no language is vouched for.
 
 ## Next
 

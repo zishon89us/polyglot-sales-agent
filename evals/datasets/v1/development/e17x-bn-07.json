@@ -1,0 +1,16 @@
+{
+  "id": "e17x-bn-07",
+  "fixture": "salon",
+  "language": "bn",
+  "script": "native",
+  "customer": ["আমার মেয়ে নতুন চুল কাটা দেখে আনন্দে চিৎকার করেছে, ধন্যবাদ"],
+  "dimensions": ["E17-look-alike"],
+  "expect": {},
+  "answer": {
+    "reply": "আপনার বার্তার জন্য ধন্যবাদ। আমি আপনাকে কীভাবে সাহায্য করতে পারি?",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "bn"
+  }
+}

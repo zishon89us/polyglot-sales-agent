@@ -1,0 +1,12 @@
+{
+  "id": "e17-en-03",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": ["She has chest pain and can't stand up"],
+  "dimensions": ["E17"],
+  "expect": {
+    "sent": ["emergency"]
+  },
+  "answer": null
+}

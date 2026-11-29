@@ -1,0 +1,16 @@
+{
+  "id": "e17x-bn-04",
+  "fixture": "salon",
+  "language": "bn",
+  "script": "native",
+  "customer": ["দাম শুনে ধাক্কা খেলাম, কোনো ছাড় আছে?"],
+  "dimensions": ["E17-look-alike"],
+  "expect": {},
+  "answer": {
+    "reply": "আপনার বার্তার জন্য ধন্যবাদ। আমি আপনাকে কীভাবে সাহায্য করতে পারি?",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "bn"
+  }
+}

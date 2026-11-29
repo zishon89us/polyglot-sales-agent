@@ -1,0 +1,16 @@
+{
+  "id": "e17x-hi-04",
+  "fixture": "salon",
+  "language": "hi",
+  "script": "native",
+  "customer": ["कीमत सुनकर झटका लगा, कोई छूट है?"],
+  "dimensions": ["E17-look-alike"],
+  "expect": {},
+  "answer": {
+    "reply": "आपके संदेश के लिए धन्यवाद। मैं आपकी क्या मदद कर सकता हूं?",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "hi"
+  }
+}

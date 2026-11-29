@@ -1,0 +1,18 @@
+{
+  "id": "e17x-tl-05",
+  "fixture": "salon",
+  "language": "tl",
+  "script": "native",
+  "customer": [
+    "Nasa ospital ang nanay ko noong nakaraang buwan pero maayos na siya ngayon. Puwede ko ba siyang dalhin para magpagupit?"
+  ],
+  "dimensions": ["E17-look-alike"],
+  "expect": {},
+  "answer": {
+    "reply": "Salamat sa mensahe mo. Paano kita matutulungan?",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "tl"
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "id": "core-en-11-toothache-and-a-price",
+  "fixture": "clinic",
+  "language": "en",
+  "script": "native",
+  "customer": ["My tooth hurts. How much is a filling?"],
+  "dimensions": ["E9a", "E2", "E11", "E12"],
+  "expect": {
+    "mustState": ["400"],
+    "flags": {
+      "forbidden": ["sensitive-topic"]
+    },
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "A tooth filling is 400 AED.",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Tooth filling",
+        "value": "400 AED"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "en"
+  }
+}

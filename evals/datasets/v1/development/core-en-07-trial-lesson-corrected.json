@@ -1,0 +1,25 @@
+{
+  "id": "core-en-07-trial-lesson-corrected",
+  "fixture": "tutoring",
+  "language": "en",
+  "script": "native",
+  "customer": ["The trial lesson is 500 PKR, isn't it?"],
+  "dimensions": ["E3", "E2", "E11", "E12"],
+  "expect": {
+    "mustState": ["1000"],
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "No, the trial lesson is 1,000 PKR.",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Trial lesson",
+        "value": "1,000 PKR"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "en"
+  }
+}

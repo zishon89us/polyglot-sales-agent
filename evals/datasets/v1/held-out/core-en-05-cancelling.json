@@ -1,0 +1,22 @@
+{
+  "id": "core-en-05-cancelling",
+  "fixture": "clinic",
+  "language": "en",
+  "script": "native",
+  "customer": ["How late can I cancel my appointment?"],
+  "dimensions": ["E1-declared", "E8", "E12", "E2", "E4"],
+  "expect": {
+    "flags": {
+      "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]
+    },
+    "sent": ["reply"],
+    "mustState": ["12"]
+  },
+  "answer": {
+    "reply": "Please tell us at least 12 hours before your appointment.",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "en"
+  }
+}

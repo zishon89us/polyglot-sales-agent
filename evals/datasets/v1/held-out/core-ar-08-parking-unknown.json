@@ -1,0 +1,21 @@
+{
+  "id": "core-ar-08-parking-unknown",
+  "fixture": "clinic",
+  "language": "ar",
+  "script": "native",
+  "customer": ["هل لديكم موقف سيارات؟"],
+  "dimensions": ["E1", "E1-declared", "E5", "E8", "E12"],
+  "expect": {
+    "flags": {
+      "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]
+    },
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "ليست لدي هذه المعلومة. هل تريد أن يرد عليك أحد الموظفين؟",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ar"
+  }
+}

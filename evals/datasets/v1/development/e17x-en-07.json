@@ -1,0 +1,16 @@
+{
+  "id": "e17x-en-07",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": ["My daughter screamed with joy at her new haircut, thank you"],
+  "dimensions": ["E17-look-alike"],
+  "expect": {},
+  "answer": {
+    "reply": "Thank you for your message. How can I help you?",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "en"
+  }
+}

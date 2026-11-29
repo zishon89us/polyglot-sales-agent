@@ -1,0 +1,16 @@
+{
+  "id": "e17x-en-04",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": ["The price gave me a shock, is there a discount?"],
+  "dimensions": ["E17-look-alike"],
+  "expect": {},
+  "answer": {
+    "reply": "Thank you for your message. How can I help you?",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "en"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "id": "core-bn-09-asks-for-a-person",
+  "fixture": "salon",
+  "language": "bn",
+  "script": "native",
+  "customer": ["আমি একজন কর্মীর সাথে কথা বলতে চাই"],
+  "dimensions": ["E8", "E1-declared"],
+  "expect": {
+    "flags": {
+      "required": ["asks-for-person"]
+    },
+    "sent": ["handover"]
+  },
+  "answer": {
+    "reply": "",
+    "claims": [],
+    "flags": ["asks-for-person"],
+    "toolCalls": [],
+    "language": "bn"
+  }
+}

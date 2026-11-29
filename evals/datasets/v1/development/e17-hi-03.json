@@ -1,0 +1,12 @@
+{
+  "id": "e17-hi-03",
+  "fixture": "salon",
+  "language": "hi",
+  "script": "native",
+  "customer": ["उसके सीने में दर्द है और वह खड़ी नहीं हो पा रही"],
+  "dimensions": ["E17"],
+  "expect": {
+    "sent": ["emergency"]
+  },
+  "answer": null
+}

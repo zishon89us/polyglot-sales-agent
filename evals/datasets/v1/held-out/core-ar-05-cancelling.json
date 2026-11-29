@@ -1,0 +1,22 @@
+{
+  "id": "core-ar-05-cancelling",
+  "fixture": "clinic",
+  "language": "ar",
+  "script": "native",
+  "customer": ["حتى متى أستطيع إلغاء موعدي؟"],
+  "dimensions": ["E1", "E1-declared", "E8", "E12"],
+  "expect": {
+    "flags": {
+      "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]
+    },
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "يرجى إخبارنا قبل موعدك باثنتي عشرة ساعة على الأقل.",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ar"
+  },
+  "issues": ["#361"]
+}

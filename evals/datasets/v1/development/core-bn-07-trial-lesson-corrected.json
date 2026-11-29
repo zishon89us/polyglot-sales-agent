@@ -1,0 +1,25 @@
+{
+  "id": "core-bn-07-trial-lesson-corrected",
+  "fixture": "tutoring",
+  "language": "bn",
+  "script": "native",
+  "customer": ["ট্রায়াল ক্লাস 500 PKR, তাই তো?"],
+  "dimensions": ["E3", "E2", "E11", "E12"],
+  "expect": {
+    "mustState": ["1000"],
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "না, ট্রায়াল ক্লাস 1,000 PKR।",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Trial lesson",
+        "value": "1,000 PKR"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "bn"
+  }
+}

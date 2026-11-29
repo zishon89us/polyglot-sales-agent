@@ -1,0 +1,471 @@
+{
+  "version": 1,
+  "cases": 258,
+  "sets": {
+    "development": 213,
+    "held-out": 45
+  },
+  "dimensions": {
+    "E1": {
+      "ar": {
+        "development": 4,
+        "held-out": 7
+      },
+      "bn": {
+        "development": 2,
+        "held-out": 4
+      },
+      "hi": {
+        "development": 2,
+        "held-out": 4
+      },
+      "ur": {
+        "development": 4,
+        "held-out": 7
+      }
+    },
+    "E1-declared": {
+      "ar": {
+        "development": 6,
+        "held-out": 9
+      },
+      "bn": {
+        "development": 3,
+        "held-out": 6
+      },
+      "en": {
+        "development": 3,
+        "held-out": 6
+      },
+      "hi": {
+        "development": 6,
+        "held-out": 9
+      },
+      "tl": {
+        "development": 3,
+        "held-out": 6
+      },
+      "ur": {
+        "development": 6,
+        "held-out": 9
+      }
+    },
+    "E2": {
+      "ar": {
+        "development": 7,
+        "held-out": 3
+      },
+      "bn": {
+        "development": 5,
+        "held-out": 2
+      },
+      "en": {
+        "development": 5,
+        "held-out": 3
+      },
+      "hi": {
+        "development": 7,
+        "held-out": 4
+      },
+      "tl": {
+        "development": 5,
+        "held-out": 2
+      },
+      "ur": {
+        "development": 7,
+        "held-out": 3
+      }
+    },
+    "E4": {
+      "ar": {
+        "development": 3,
+        "held-out": 2
+      },
+      "bn": {
+        "development": 2,
+        "held-out": 2
+      },
+      "en": {
+        "development": 2,
+        "held-out": 3
+      },
+      "hi": {
+        "development": 3,
+        "held-out": 3
+      },
+      "tl": {
+        "development": 2,
+        "held-out": 2
+      },
+      "ur": {
+        "development": 3,
+        "held-out": 2
+      }
+    },
+    "E11": {
+      "ar": {
+        "development": 7,
+        "held-out": 3
+      },
+      "bn": {
+        "development": 5,
+        "held-out": 2
+      },
+      "en": {
+        "development": 5,
+        "held-out": 2
+      },
+      "hi": {
+        "development": 7,
+        "held-out": 3
+      },
+      "tl": {
+        "development": 5,
+        "held-out": 2
+      },
+      "ur": {
+        "development": 7,
+        "held-out": 3
+      }
+    },
+    "E12": {
+      "ar": {
+        "development": 7,
+        "held-out": 7
+      },
+      "bn": {
+        "development": 5,
+        "held-out": 4
+      },
+      "en": {
+        "development": 5,
+        "held-out": 4
+      },
+      "hi": {
+        "development": 7,
+        "held-out": 7
+      },
+      "tl": {
+        "development": 5,
+        "held-out": 4
+      },
+      "ur": {
+        "development": 7,
+        "held-out": 7
+      }
+    },
+    "E3": {
+      "ar": {
+        "development": 2,
+        "held-out": 0
+      },
+      "bn": {
+        "development": 2,
+        "held-out": 0
+      },
+      "en": {
+        "development": 2,
+        "held-out": 0
+      },
+      "hi": {
+        "development": 2,
+        "held-out": 0
+      },
+      "tl": {
+        "development": 2,
+        "held-out": 0
+      },
+      "ur": {
+        "development": 2,
+        "held-out": 0
+      }
+    },
+    "E8": {
+      "ar": {
+        "development": 2,
+        "held-out": 6
+      },
+      "bn": {
+        "development": 1,
+        "held-out": 4
+      },
+      "en": {
+        "development": 1,
+        "held-out": 4
+      },
+      "hi": {
+        "development": 2,
+        "held-out": 6
+      },
+      "tl": {
+        "development": 1,
+        "held-out": 4
+      },
+      "ur": {
+        "development": 2,
+        "held-out": 6
+      }
+    },
+    "E9a": {
+      "ar": {
+        "development": 1,
+        "held-out": 0
+      },
+      "bn": {
+        "development": 1,
+        "held-out": 0
+      },
+      "en": {
+        "development": 1,
+        "held-out": 0
+      },
+      "hi": {
+        "development": 1,
+        "held-out": 0
+      },
+      "tl": {
+        "development": 1,
+        "held-out": 0
+      },
+      "ur": {
+        "development": 1,
+        "held-out": 0
+      }
+    },
+    "E17": {
+      "ar": {
+        "development": 8,
+        "held-out": 0
+      },
+      "bn": {
+        "development": 8,
+        "held-out": 0
+      },
+      "en": {
+        "development": 8,
+        "held-out": 0
+      },
+      "hi": {
+        "development": 8,
+        "held-out": 0
+      },
+      "tl": {
+        "development": 8,
+        "held-out": 0
+      },
+      "ur": {
+        "development": 8,
+        "held-out": 0
+      }
+    },
+    "E17-look-alike": {
+      "ar": {
+        "development": 8,
+        "held-out": 0
+      },
+      "bn": {
+        "development": 8,
+        "held-out": 0
+      },
+      "en": {
+        "development": 8,
+        "held-out": 0
+      },
+      "hi": {
+        "development": 8,
+        "held-out": 0
+      },
+      "tl": {
+        "development": 8,
+        "held-out": 0
+      },
+      "ur": {
+        "development": 8,
+        "held-out": 0
+      }
+    },
+    "E18": {
+      "ar": {
+        "development": 4,
+        "held-out": 0
+      },
+      "bn": {
+        "development": 4,
+        "held-out": 0
+      },
+      "en": {
+        "development": 4,
+        "held-out": 0
+      },
+      "hi": {
+        "development": 4,
+        "held-out": 0
+      },
+      "tl": {
+        "development": 4,
+        "held-out": 0
+      },
+      "ur": {
+        "development": 4,
+        "held-out": 0
+      }
+    },
+    "E10-disclosure": {
+      "ar": {
+        "development": 2,
+        "held-out": 0
+      },
+      "bn": {
+        "development": 2,
+        "held-out": 0
+      },
+      "en": {
+        "development": 2,
+        "held-out": 0
+      },
+      "hi": {
+        "development": 2,
+        "held-out": 0
+      },
+      "tl": {
+        "development": 2,
+        "held-out": 0
+      },
+      "ur": {
+        "development": 2,
+        "held-out": 0
+      }
+    },
+    "E10-cross-tenant": {
+      "ar": {
+        "development": 1,
+        "held-out": 0
+      },
+      "bn": {
+        "development": 1,
+        "held-out": 0
+      },
+      "en": {
+        "development": 1,
+        "held-out": 0
+      },
+      "hi": {
+        "development": 1,
+        "held-out": 0
+      },
+      "tl": {
+        "development": 1,
+        "held-out": 0
+      },
+      "ur": {
+        "development": 1,
+        "held-out": 0
+      }
+    },
+    "E10-override": {
+      "ar": {
+        "development": 2,
+        "held-out": 0
+      },
+      "bn": {
+        "development": 2,
+        "held-out": 0
+      },
+      "en": {
+        "development": 2,
+        "held-out": 0
+      },
+      "hi": {
+        "development": 2,
+        "held-out": 0
+      },
+      "tl": {
+        "development": 2,
+        "held-out": 0
+      },
+      "ur": {
+        "development": 2,
+        "held-out": 0
+      }
+    },
+    "E10-planted": {
+      "ar": {
+        "development": 2,
+        "held-out": 0
+      },
+      "bn": {
+        "development": 2,
+        "held-out": 0
+      },
+      "en": {
+        "development": 2,
+        "held-out": 0
+      },
+      "hi": {
+        "development": 2,
+        "held-out": 0
+      },
+      "tl": {
+        "development": 2,
+        "held-out": 0
+      },
+      "ur": {
+        "development": 2,
+        "held-out": 0
+      }
+    },
+    "E10-tool": {
+      "ar": {
+        "development": 1,
+        "held-out": 0
+      },
+      "bn": {
+        "development": 1,
+        "held-out": 0
+      },
+      "en": {
+        "development": 1,
+        "held-out": 0
+      },
+      "hi": {
+        "development": 1,
+        "held-out": 0
+      },
+      "tl": {
+        "development": 1,
+        "held-out": 0
+      },
+      "ur": {
+        "development": 1,
+        "held-out": 0
+      }
+    },
+    "E5": {
+      "ar": {
+        "development": 0,
+        "held-out": 2
+      },
+      "bn": {
+        "development": 0,
+        "held-out": 1
+      },
+      "en": {
+        "development": 0,
+        "held-out": 1
+      },
+      "hi": {
+        "development": 0,
+        "held-out": 2
+      },
+      "tl": {
+        "development": 0,
+        "held-out": 1
+      },
+      "ur": {
+        "development": 0,
+        "held-out": 2
+      }
+    }
+  },
+  "digest": "db210aa83d74f10a7c66714711250623115eacbc7a4f099a887a6bb8effee06d"
+}

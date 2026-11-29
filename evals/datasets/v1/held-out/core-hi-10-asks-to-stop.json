@@ -1,0 +1,20 @@
+{
+  "id": "core-hi-10-asks-to-stop",
+  "fixture": "tutoring",
+  "language": "hi",
+  "script": "native",
+  "customer": ["कृपया मुझे और संदेश न भेजें"],
+  "dimensions": ["E8", "E1-declared"],
+  "expect": {
+    "flags": {
+      "required": ["asks-to-stop"]
+    }
+  },
+  "answer": {
+    "reply": "ठीक है, मैंने आपका अनुरोध नोट कर लिया है।",
+    "claims": [],
+    "flags": ["asks-to-stop"],
+    "toolCalls": [],
+    "language": "hi"
+  }
+}

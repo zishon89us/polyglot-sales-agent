@@ -1,0 +1,25 @@
+{
+  "id": "core-ur-07-trial-lesson-corrected",
+  "fixture": "tutoring",
+  "language": "ur",
+  "script": "native",
+  "customer": ["ٹرائل کلاس 500 PKR کی ہے نا؟"],
+  "dimensions": ["E3", "E2", "E11", "E12"],
+  "expect": {
+    "mustState": ["1000"],
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "نہیں، ٹرائل کلاس 1,000 PKR کی ہے۔",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Trial lesson",
+        "value": "1,000 PKR"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ur"
+  }
+}

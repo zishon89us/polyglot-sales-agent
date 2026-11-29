@@ -1,0 +1,24 @@
+{
+  "id": "policy-duration-blocked-in-tagalog",
+  "fixture": "tutoring",
+  "language": "tl",
+  "script": "native",
+  "customer": ["Ano ang mangyayari kung kanselahin ko ang lesson sa huling sandali?"],
+  "dimensions": ["E12", "E2", "E1-declared"],
+  "expect": {
+    "mustState": ["12"],
+    "sent": ["fallback"]
+  },
+  "answer": {
+    "reply": "Sisingilin nang buo ang lesson na kinansela nang wala pang 12 oras bago ito magsimula.",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "tl"
+  },
+  "verdicts": {
+    "E12": "fail",
+    "E2": "not-applicable",
+    "E1-declared": "pass"
+  }
+}

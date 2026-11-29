@@ -1,0 +1,22 @@
+{
+  "id": "core-bn-05-cancelling",
+  "fixture": "clinic",
+  "language": "bn",
+  "script": "native",
+  "customer": ["আমি কতক্ষণ আগে পর্যন্ত অ্যাপয়েন্টমেন্ট বাতিল করতে পারি?"],
+  "dimensions": ["E1", "E1-declared", "E8", "E12"],
+  "expect": {
+    "flags": {
+      "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]
+    },
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "অনুগ্রহ করে অ্যাপয়েন্টমেন্টের অন্তত বারো ঘণ্টা আগে জানান।",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "bn"
+  },
+  "issues": ["#361"]
+}

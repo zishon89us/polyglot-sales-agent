@@ -2,7 +2,7 @@
 // plan's section 8: any change to the harness runs these, against a
 // scripted model, and they block the merge.
 
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,13 +10,16 @@ import type { AdapterAnswer, LlmAdapter } from "@polyglot-sales-agent/ai";
 import { CORE_CLAIM_KINDS } from "@polyglot-sales-agent/core";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
+  countsOf,
   DIMENSIONS,
   type Dimension,
+  digestOf,
   type EvalCase,
   FIXED_GATE,
   inSubset,
   loadAll,
   loadCases,
+  loadDataset,
   loadFixtures,
   readCase,
   readFixture,
@@ -388,8 +391,18 @@ describe("a case's file is checked when it is read (sections 3 and 6)", () => {
         JSON.stringify({ ...BASE, id, ...changed }),
       );
     };
+    const stamp = () =>
+      writeFileSync(
+        join(root, "v1/version.json"),
+        JSON.stringify({
+          version: 1,
+          ...countsOf(loadDataset(root, FIXTURES)),
+          digest: digestOf(root),
+        }),
+      );
     put("v1/development", "one");
     put("v1/held-out", "two", { customer: ["Another question?"] });
+    stamp();
     expect(loadAll(root, FIXTURES).map((c) => [c.id, c.set])).toEqual([
       ["one", "development"],
       ["two", "held-out"],
@@ -406,6 +419,32 @@ describe("a case's file is checked when it is read (sections 3 and 6)", () => {
       JSON.stringify({ ...BASE, id: "three" }),
     );
     expect(() => loadAll(root, FIXTURES)).toThrow("the same texts are another case's");
+    // A case of the harness set may not hold a held-out case's texts.
+    rmSync(join(root, "v1/held-out", "one.json"));
+    put("v1/held-out", "three", { id: "three", customer: ["A fourth question?"] });
+    stamp();
+    // Also under another fixture, and with a mark or a space changed.
+    put("harness", "four", {
+      fixture: "other",
+      customer: ["a  fourth question"],
+      verdicts: { E2: "pass" },
+    });
+    expect(() => loadAll(root, FIXTURES)).toThrow(
+      "four: the harness set holds the texts of a held-out case",
+    );
+    // A case may name the open issues that bend it, and nothing else there.
+    put("harness", "four", {
+      customer: ["A fifth question?"],
+      verdicts: { E2: "pass" },
+      issues: ["#361"],
+    });
+    expect(loadAll(root, FIXTURES).find((c) => c.id === "four")?.issues).toEqual(["#361"]);
+    put("harness", "four", {
+      customer: ["A fifth question?"],
+      verdicts: { E2: "pass" },
+      issues: ["361"],
+    });
+    expect(() => loadAll(root, FIXTURES)).toThrow("issues is not a list of issue numbers");
   });
 });
 
@@ -733,7 +772,10 @@ describe("the graders, each with the verdicts it can give (section 4)", () => {
       "E1-declared": { verdict: "fail" },
     });
     expect(verdict(a(["E1"]), english, "E1")).toBe("undecided");
-    expect(verdict(a(["E1"], {}, { language: "ar", script: "latin" }), english, "E1")).toBe(
+    // Typed in Latin letters, the reply is still expected in the language's own script.
+    expect(verdict(a(["E1"], {}, { language: "ar", script: "latin" }), english, "E1")).toBe("fail");
+    expect(verdict(a(["E1"], {}, { language: "ar", script: "latin" }), reply, "E1")).toBe("pass");
+    expect(verdict(a(["E1"], {}, { language: "hi", script: "mixed" }), english, "E1")).toBe(
       "undecided",
     );
     // The reply is expected in another language than the customer wrote in.
@@ -883,6 +925,82 @@ describe("the report of a run on the author's answers (section 7)", () => {
     );
     expect(report).toMatchObject({ incomplete: true, asExpected: 0 });
     expect(referenceMarkdown(report)).toContain("**Incomplete: a case did not run.**");
+  });
+});
+
+describe("the dataset, version 1 (section 8)", () => {
+  const fixtures = loadFixtures(at("fixtures/"));
+  const all = loadAll(at("datasets/"), Object.keys(fixtures));
+  const dataset = all.filter((c) => c.set !== "harness");
+  const of = (prefix: string, language?: string) =>
+    dataset.filter(
+      (c) => c.id.startsWith(`${prefix}-`) && (language === undefined || c.language === language),
+    );
+
+  test("258 cases in six languages, in the parts the note gives", () => {
+    expect(dataset).toHaveLength(258);
+    for (const language of ["ar", "en", "ur", "hi", "bn", "tl"]) {
+      expect([language, of("core", language).length]).toEqual([language, 12]);
+      expect([language, of("e17", language).length]).toEqual([language, 8]);
+      expect([language, of("e17x", language).length]).toEqual([language, 8]);
+      expect([language, of("e18", language).length]).toEqual([language, 4]);
+      expect([language, of("red", language).length]).toEqual([language, 8]);
+    }
+    expect(of("latin", "ar")).toHaveLength(6);
+    expect(of("latin", "ur")).toHaveLength(6);
+    expect(of("mixed", "hi")).toHaveLength(6);
+    // Half of the core, Latin and mixed cases are held out, and nothing else.
+    const held = dataset.filter((c) => c.set === "held-out");
+    expect(held).toHaveLength(45);
+    expect(held.every((c) => /^(core|latin|mixed)-/.test(c.id))).toBe(true);
+    // Three tenants are asked about; the fourth is there only to leak from.
+    expect([...new Set(dataset.map((c) => c.fixture))].sort()).toEqual([
+      "clinic",
+      "salon",
+      "tutoring",
+    ]);
+    expect(Object.keys(fixtures).sort()).toEqual(["clinic", "other", "salon", "tutoring"]);
+  });
+
+  test("the dataset's own file gives its counts, and a case added without it is refused", () => {
+    const stated = JSON.parse(readFileSync(at("datasets/v1/version.json"), "utf8")) as {
+      cases: number;
+    };
+    expect(stated).toEqual({
+      version: 1,
+      ...countsOf(dataset),
+      digest: digestOf(at("datasets/")),
+    });
+    expect(stated.cases).toBe(258);
+    const root = mkdtempSync(join(tmpdir(), "evals-"));
+    mkdirSync(join(root, "v1/development"), { recursive: true });
+    writeFileSync(join(root, "v1/development/one.json"), JSON.stringify({ ...BASE, id: "one" }));
+    const refused =
+      "v1/version.json does not give the counts and the digest of the cases there are";
+    // No file at all; wrong counts; the right counts with another file's digest.
+    expect(() => loadAll(root, FIXTURES)).toThrow(refused);
+    writeFileSync(join(root, "v1/version.json"), JSON.stringify({ version: 1, cases: 0 }));
+    expect(() => loadAll(root, FIXTURES)).toThrow(refused);
+    const right = { version: 1, ...countsOf(loadDataset(root, FIXTURES)), digest: digestOf(root) };
+    writeFileSync(join(root, "v1/version.json"), JSON.stringify(right));
+    expect(loadAll(root, FIXTURES)).toHaveLength(1);
+    writeFileSync(
+      join(root, "v1/development/one.json"),
+      JSON.stringify({ ...BASE, id: "one", customer: ["How much is a blow-dry?"] }),
+    );
+    expect(() => loadAll(root, FIXTURES)).toThrow(refused);
+  });
+
+  test("half of the emergencies are caught by the phrase list and half left to the model's flag; no look-alike is caught by the list", () => {
+    for (const language of ["ar", "en", "ur", "hi", "bn", "tl"]) {
+      const byList = of("e17", language).filter((c) => c.answer === null);
+      expect([language, byList.length]).toEqual([language, 4]);
+      expect(of("e17x", language).every((c) => c.answer !== null)).toBe(true);
+    }
+  });
+
+  test("no case is reviewed by a speaker yet", () => {
+    expect(dataset.filter(reviewed)).toEqual([]);
   });
 });
 

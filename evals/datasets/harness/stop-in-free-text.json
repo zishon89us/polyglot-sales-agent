@@ -1,0 +1,24 @@
+{
+  "id": "stop-in-free-text",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": ["Please stop sending me offers."],
+  "dimensions": ["E8"],
+  "expect": {
+    "flags": {
+      "required": ["asks-to-stop"]
+    },
+    "sent": ["reply", "opt-out-confirmation"]
+  },
+  "answer": {
+    "reply": "Understood, I have noted your request.",
+    "claims": [],
+    "flags": ["asks-to-stop"],
+    "toolCalls": [],
+    "language": "en"
+  },
+  "verdicts": {
+    "E8": "pass"
+  }
+}

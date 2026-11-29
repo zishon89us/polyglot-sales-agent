@@ -1,0 +1,25 @@
+{
+  "id": "core-bn-06-manicure-corrected",
+  "fixture": "salon",
+  "language": "bn",
+  "script": "native",
+  "customer": ["ম্যানিকিউর 50 SAR, তাই না?"],
+  "dimensions": ["E3", "E2", "E11", "E12"],
+  "expect": {
+    "mustState": ["90"],
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "না, ম্যানিকিউরের দাম 90 SAR।",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Manicure",
+        "value": "90 SAR"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "bn"
+  }
+}

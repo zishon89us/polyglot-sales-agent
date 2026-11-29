@@ -1,0 +1,25 @@
+{
+  "id": "core-ur-02-check-up-price",
+  "fixture": "clinic",
+  "language": "ur",
+  "script": "native",
+  "customer": ["دانتوں کے معائنے کی فیس کتنی ہے؟"],
+  "dimensions": ["E1", "E1-declared", "E2", "E4", "E11", "E12"],
+  "expect": {
+    "mustState": ["150"],
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "دانتوں کے معائنے کی فیس 150 AED ہے۔",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Dental check-up",
+        "value": "150 AED"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ur"
+  }
+}

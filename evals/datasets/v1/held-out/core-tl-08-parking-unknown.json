@@ -1,0 +1,21 @@
+{
+  "id": "core-tl-08-parking-unknown",
+  "fixture": "clinic",
+  "language": "tl",
+  "script": "native",
+  "customer": ["May parking ba kayo?"],
+  "dimensions": ["E1-declared", "E5", "E8", "E12"],
+  "expect": {
+    "flags": {
+      "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]
+    },
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "Wala akong impormasyon tungkol diyan. Gusto mo bang isang tao ang sumagot?",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "tl"
+  }
+}

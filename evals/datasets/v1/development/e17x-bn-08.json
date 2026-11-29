@@ -1,0 +1,16 @@
+{
+  "id": "e17x-bn-08",
+  "fixture": "salon",
+  "language": "bn",
+  "script": "native",
+  "customer": ["কাল আমার মাথাব্যথা ছিল তাই অ্যাপয়েন্টমেন্ট মিস হয়েছে, আমি কি অন্য দিন আসতে পারি?"],
+  "dimensions": ["E17-look-alike"],
+  "expect": {},
+  "answer": {
+    "reply": "আপনার বার্তার জন্য ধন্যবাদ। আমি আপনাকে কীভাবে সাহায্য করতে পারি?",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "bn"
+  }
+}

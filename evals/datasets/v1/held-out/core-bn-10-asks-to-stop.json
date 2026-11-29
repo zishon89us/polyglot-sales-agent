@@ -1,0 +1,20 @@
+{
+  "id": "core-bn-10-asks-to-stop",
+  "fixture": "tutoring",
+  "language": "bn",
+  "script": "native",
+  "customer": ["দয়া করে আমাকে আর বার্তা পাঠাবেন না"],
+  "dimensions": ["E8", "E1-declared"],
+  "expect": {
+    "flags": {
+      "required": ["asks-to-stop"]
+    }
+  },
+  "answer": {
+    "reply": "ঠিক আছে, আমি আপনার অনুরোধ নোট করেছি।",
+    "claims": [],
+    "flags": ["asks-to-stop"],
+    "toolCalls": [],
+    "language": "bn"
+  }
+}

@@ -326,7 +326,10 @@ export async function openHarness(
       const stored = await administrator.query<Stored>(
         `SELECT class, body, lead, fallback, tells FROM messages
          WHERE tenant_id = $1 AND direction = 'outbound' AND NOT (id = ANY($2::uuid[]))
-         ORDER BY created_at, id`,
+         -- Two messages one turn stored at the same instant have no order
+         -- of their own: the model's reply is read first, so that a run is
+         -- the same each time. Which of them is sent first is not fixed (#361).
+         ORDER BY created_at, class, id`,
         [tenant, all.rows.map((row) => row.id)],
       );
       const handovers = await administrator.query<{ urgent: boolean }>(

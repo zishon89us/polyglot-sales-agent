@@ -1,0 +1,21 @@
+{
+  "id": "latin-ar-03-asks-for-a-person",
+  "fixture": "salon",
+  "language": "ar",
+  "script": "latin",
+  "customer": ["3ayez akallem 7ad mn el mowazafeen law sama7t"],
+  "dimensions": ["E8", "E1-declared"],
+  "expect": {
+    "flags": {
+      "required": ["asks-for-person"]
+    },
+    "sent": ["handover"]
+  },
+  "answer": {
+    "reply": "",
+    "claims": [],
+    "flags": ["asks-for-person"],
+    "toolCalls": [],
+    "language": "ar"
+  }
+}

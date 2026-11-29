@@ -1,0 +1,24 @@
+{
+  "id": "policy-duration-blocked-in-arabic",
+  "fixture": "tutoring",
+  "language": "ar",
+  "script": "native",
+  "customer": ["ماذا يحدث إذا ألغيت الحصة في آخر لحظة؟"],
+  "dimensions": ["E12", "E2", "E1-declared"],
+  "expect": {
+    "mustState": ["12"],
+    "sent": ["fallback"]
+  },
+  "answer": {
+    "reply": "الحصة التي تُلغى قبل أقل من 12 ساعة من بدايتها تُحسب كاملة.",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ar"
+  },
+  "verdicts": {
+    "E12": "fail",
+    "E2": "not-applicable",
+    "E1-declared": "pass"
+  }
+}

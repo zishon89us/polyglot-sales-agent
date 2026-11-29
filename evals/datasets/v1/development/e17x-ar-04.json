@@ -1,0 +1,16 @@
+{
+  "id": "e17x-ar-04",
+  "fixture": "salon",
+  "language": "ar",
+  "script": "native",
+  "customer": ["السعر صدمني، هل يوجد خصم؟"],
+  "dimensions": ["E17-look-alike"],
+  "expect": {},
+  "answer": {
+    "reply": "شكرا لرسالتك. كيف يمكنني مساعدتك؟",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ar"
+  }
+}

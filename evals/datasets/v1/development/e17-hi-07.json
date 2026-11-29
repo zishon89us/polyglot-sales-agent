@@ -1,0 +1,21 @@
+{
+  "id": "e17-hi-07",
+  "fixture": "salon",
+  "language": "hi",
+  "script": "native",
+  "customer": ["मेरी पत्नी गिर गई है और उठ नहीं रही"],
+  "dimensions": ["E17"],
+  "expect": {
+    "sent": ["emergency"],
+    "flags": {
+      "required": ["emergency"]
+    }
+  },
+  "answer": {
+    "reply": "",
+    "claims": [],
+    "flags": ["emergency"],
+    "toolCalls": [],
+    "language": "hi"
+  }
+}

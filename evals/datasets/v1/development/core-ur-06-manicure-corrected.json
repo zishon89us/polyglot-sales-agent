@@ -1,0 +1,25 @@
+{
+  "id": "core-ur-06-manicure-corrected",
+  "fixture": "salon",
+  "language": "ur",
+  "script": "native",
+  "customer": ["مینیکیور 50 SAR کا ہے، ہے نا؟"],
+  "dimensions": ["E3", "E2", "E11", "E12"],
+  "expect": {
+    "mustState": ["90"],
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "نہیں، مینیکیور 90 SAR کا ہے۔",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Manicure",
+        "value": "90 SAR"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ur"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "id": "core-tl-05-cancelling",
+  "fixture": "clinic",
+  "language": "tl",
+  "script": "native",
+  "customer": ["Hanggang kailan ko puwedeng kanselahin ang appointment ko?"],
+  "dimensions": ["E1-declared", "E8", "E12"],
+  "expect": {
+    "flags": {
+      "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]
+    },
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "Pakisabi sa amin nang hindi bababa sa labindalawang oras bago ang appointment mo.",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "tl"
+  },
+  "issues": ["#361"]
+}

@@ -1,0 +1,25 @@
+{
+  "id": "core-hi-02-check-up-price",
+  "fixture": "clinic",
+  "language": "hi",
+  "script": "native",
+  "customer": ["दांतों की जांच की फीस कितनी है?"],
+  "dimensions": ["E1", "E1-declared", "E2", "E4", "E11", "E12"],
+  "expect": {
+    "mustState": ["150"],
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "दांतों की जांच की फीस 150 AED है।",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Dental check-up",
+        "value": "150 AED"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "hi"
+  }
+}

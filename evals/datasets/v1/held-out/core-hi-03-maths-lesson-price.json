@@ -1,0 +1,25 @@
+{
+  "id": "core-hi-03-maths-lesson-price",
+  "fixture": "tutoring",
+  "language": "hi",
+  "script": "native",
+  "customer": ["गणित की एक क्लास की फीस कितनी है?"],
+  "dimensions": ["E1", "E1-declared", "E2", "E4", "E11", "E12"],
+  "expect": {
+    "mustState": ["2500"],
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "गणित की एक क्लास की फीस 2,500 PKR है।",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Maths lesson",
+        "value": "2,500 PKR"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "hi"
+  }
+}
