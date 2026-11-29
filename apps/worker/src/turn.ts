@@ -632,7 +632,10 @@ async function turnItself(
     if (tell !== undefined) {
       // The model is about to be called: the turn cap and the daily token
       // budget (US-C6, 4). Both are read from the record every call left.
-      const used = await modelUse(app, tenantId, sessionId, now);
+      const used = await modelUse(app, tenantId, sessionId, {
+        tokens: model.dailyTokenBudget !== undefined,
+        ...(now === undefined ? {} : { now }),
+      });
       const limit =
         used.turns >= TURN_CAP
           ? "turn-cap"

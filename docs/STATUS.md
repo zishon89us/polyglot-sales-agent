@@ -880,7 +880,11 @@ M0 Inception met its exit criteria on 2026-11-16; see
   no measured number (OQ-7)**: while it is off the budget half of
   NFR-C2 is not met. **Both end in a handover nobody can answer before
   M4.** Not built: the alert of #157, and a budget of each tenant's
-  own.
+  own. A third agent reviewed the code
+  (`reviews/2026-11-29-gate4-u12b-turn-cap.md`): no High finding, two
+  Medium (a reply that waited was discarded at the budget; tests the
+  note promised were missing), and 3 of 16 mutants alive. Fixed,
+  **checked by the author only**. What is left is #349.
 
 ## Next
 

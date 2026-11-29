@@ -39,7 +39,9 @@ unless an operator sets it. Decisions row 55.
   conversation of the tenant, each of at most 5 calls.
 - **A call that failed with no count recorded adds nothing to the
   budget**, though the provider may charge for it. The cap counts its
-  turn.
+  turn: so a provider's outage uses the cap up with turns that
+  answered nothing, and a thirtieth turn that fails is not tried
+  again.
 - **The alert of #157** (new contacts or bookings in an hour above a
   number the owner can see) is not built: there is nobody to alert and
   nothing the owner can see before M4. #157 stays open.
@@ -66,7 +68,7 @@ read (13) and the tap alone (11).
 | C4 | After C2, 24 hours pass, the handover is detached and the customer writes in the same session | C2 again, and told again: the count is the session's and is never set back. A new session starts at 0 |
 | C5 | A batch that cannot be read, a keyword, an emergency, at 30 | Each as its own unit says: none calls the model, so the cap is not looked at |
 | C6 | A turn whose reply was discarded for a newer message, failed at the channel, or was never stored | Counted: the model was called. A batch answered twice, after a discard, is two turns |
-| C7 | A reply of the thirtieth turn still waits to be sent when the customer writes again | **It is not discarded**, by the new turn or by the handover: it is sent, and the handover's text after it. Below the cap such a reply is discarded and the batch answered again, as U2 built it |
+| C7 | A reply of the thirtieth turn still waits to be sent when the customer writes text again | **It is not discarded**, by the new turn or by the handover at the limit: it is sent, and the handover's text after it. Below the cap such a reply is discarded and the batch answered again, as U2 built it. **A tap on the person button alone, or an emergency phrase, hands over as it always does, and the reply that waits is then discarded** (#349) |
 | C8 | The worker has no fixed texts (a test of an earlier unit) | The cap is not looked at: nothing could be told |
 
 ## 3. The daily token budget
@@ -88,7 +90,7 @@ Looked at in the same place as the cap, after it.
 | --- | --- | --- |
 | B1 | No budget is set | Nothing |
 | B2 | Spent today is less than the budget | Nothing: the model is called |
-| B3 | Spent today is the budget or more | The session is handed over with the reason `limit`; the handover text; no model. The log: `limit-reached`, `token-budget`, a warning |
+| B3 | Spent today is the budget or more | The session is handed over with the reason `limit`; the handover text; no model. A reply that still waits is sent first, as in C7. The log: `limit-reached`, `token-budget`, a warning |
 | B4 | The tenant's day ends | The next turn finds nothing spent: the model is called again. Sessions handed over in B3 stay handed over until they are detached (24 hours) or end |
 | B5 | Another tenant's calls | Not counted: each tenant's own |
 | B6 | Both the cap and the budget are reached | One handover, the reason `limit` once; the log says `turn-cap` |

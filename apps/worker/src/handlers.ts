@@ -163,7 +163,13 @@ export function createHandlers(options: HandlerOptions): Record<string, JobHandl
   return {
     async [PROCESS_CONVERSATION_JOB](job) {
       const { tenantId, conversationId } = ids(job);
-      const turn = await beginTurn(options.app, tenantId, conversationId, options.clock?.());
+      const turn = await beginTurn(
+        options.app,
+        tenantId,
+        conversationId,
+        options.clock?.(),
+        options.model.dailyTokenBudget,
+      );
       if (turn.kind === "busy") {
         return { deferMs: BUSY_WAIT_MS };
       }

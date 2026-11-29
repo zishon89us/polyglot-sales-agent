@@ -61,8 +61,9 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): W
     environmentProblem = (error as Error).message;
   }
   const prices = readModelPrices(env["PSA_MODEL_PRICES"]);
-  // Optional. Anything but a whole number above zero is refused: a budget
-  // that reads as none, or as nothing, must not start quietly.
+  // Optional: not set, or set to nothing, is no budget. Anything else but
+  // a whole number above zero is refused, so that a mistyped budget does
+  // not start as none.
   const budgetText = env["PSA_DAILY_TOKEN_BUDGET"]?.trim() ?? "";
   const budgetValid = /^[1-9][0-9]{0,14}$/.test(budgetText);
   const budget = budgetText === "" || !budgetValid ? undefined : Number(budgetText);

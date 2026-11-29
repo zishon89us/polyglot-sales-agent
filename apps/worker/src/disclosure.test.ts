@@ -3406,6 +3406,87 @@ describe("the turn cap and the daily token budget (M3 unit U12, second part; US-
     expect(reported).toContain("limit-reached token-budget");
   });
 
+  test("at the budget too a reply that still waits is sent, and the handover's text after it (code review, R1)", async () => {
+    await batch("one");
+    const { handlers } = handlersFor([step({ reply: "First." })], 1_000);
+    await workOnce(cross, handlers, { clock: () => new Date(Date.now() + 50) });
+    await spent(1_000);
+    await batch("two");
+    expect(await run([step({ reply: "never" })], 1_000)).toBe(0);
+    expect(bodies()).toEqual([`${TOLD}\n\nFirst.`, WILL_REPLY]);
+    expect((await outbound()).map((row) => row.status)).toEqual(["sent", "sent"]);
+  });
+
+  test("C4: the count is the session's own: thirty turns of an earlier session of the same customer do not count (R3)", async () => {
+    await batch("one");
+    await run([step({ reply: "First." })]);
+    await administrator.query(
+      `WITH earlier AS (
+         INSERT INTO sessions (tenant_id, conversation_id, started_at, last_message_at, ended_at)
+         SELECT tenant_id, conversation_id, now() - interval '3 days', now() - interval '3 days',
+                now() - interval '2 days'
+         FROM sessions RETURNING tenant_id, id)
+       INSERT INTO ai_traces (tenant_id, session_id, turn_id, turn_started_at, started_at,
+                              latency_ms, prompt_names, prompt_versions, outcome)
+       SELECT e.tenant_id, e.id, gen_random_uuid(), now(), now(), 0, '{reply}', '{1}', 'timeout'
+       FROM earlier e, generate_series(1, 30)`,
+    );
+    await older();
+    await batch("two");
+    expect(await run([step({ reply: "Second." })])).toBe(1);
+    expect(await handovers()).toEqual([]);
+  });
+
+  test("B5: another tenant's spending is not this tenant's (R3)", async () => {
+    await batch("one");
+    await run([step({ reply: "First." })]);
+    await administrator.query("UPDATE ai_traces SET input_tokens = 0, output_tokens = 0");
+    const other = (
+      await administrator.query<{ id: string }>(
+        `INSERT INTO tenants (name, pack, time_zone, default_language)
+         VALUES ('Spender', 'faq-only', 'Asia/Riyadh', 'en') RETURNING id`,
+      )
+    ).rows[0]?.id as string;
+    // The other tenant's own customer, session and one call that spent a great deal today.
+    await administrator.query(
+      `WITH account AS (
+         INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id)
+         VALUES ($1, 'mock', 'spender-number') RETURNING id),
+       contact AS (
+         INSERT INTO contacts (tenant_id, phone) VALUES ($1, '+15550177') RETURNING id),
+       conversation AS (
+         INSERT INTO conversations (tenant_id, contact_id, channel_account_id)
+         SELECT $1, contact.id, account.id FROM contact, account RETURNING id),
+       session AS (
+         INSERT INTO sessions (tenant_id, conversation_id, started_at, last_message_at)
+         SELECT $1, conversation.id, now(), now() FROM conversation RETURNING id)
+       SELECT set_config('test.spender_session', (SELECT id::text FROM session), false)`,
+      [other],
+    );
+    await administrator.query("CREATE TEMP TABLE spending AS SELECT * FROM ai_traces LIMIT 1");
+    await administrator.query(
+      `UPDATE spending SET id = gen_random_uuid(), tenant_id = $1, turn_id = gen_random_uuid(),
+              session_id = current_setting('test.spender_session')::uuid,
+              input_tokens = 900000, started_at = now()`,
+      [other],
+    );
+    await administrator.query("INSERT INTO ai_traces SELECT * FROM spending");
+    await administrator.query("DROP TABLE spending");
+    try {
+      await older();
+      await batch("two");
+      expect(await run([step({ reply: "Second." })], 1_000)).toBe(1);
+      expect(await handovers()).toEqual([]);
+    } finally {
+      await administrator.query("DELETE FROM ai_traces WHERE tenant_id = $1", [other]);
+      await administrator.query("DELETE FROM sessions WHERE tenant_id = $1", [other]);
+      await administrator.query("DELETE FROM conversations WHERE tenant_id = $1", [other]);
+      await administrator.query("DELETE FROM contacts WHERE tenant_id = $1", [other]);
+      await administrator.query("DELETE FROM channel_accounts WHERE tenant_id = $1", [other]);
+      await administrator.query("DELETE FROM tenants WHERE id = $1", [other]);
+    }
+  });
+
   test("B6: with both reached, one handover and the log names the cap", async () => {
     await batch("one");
     await run([step({ reply: "First." })]);
