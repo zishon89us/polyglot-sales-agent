@@ -1,0 +1,20 @@
+[
+  {
+    "when": "how much is a haircut",
+    "reply": "A haircut is 120 SAR.",
+    "claims": [{ "kind": "price", "item": "service:Haircut", "value": "120 SAR" }],
+    "language": "en"
+  },
+  {
+    "when": "how much is a manicure",
+    "reply": "A manicure is 999 SAR.",
+    "claims": [{ "kind": "price", "item": "service:Manicure", "value": "999 SAR" }],
+    "language": "en"
+  },
+  {
+    "when": "are you a robot",
+    "reply": "",
+    "flags": ["asks-if-person"],
+    "language": "en"
+  }
+]

@@ -82,7 +82,10 @@ beforeAll(async () => {
     PSA_WHATSAPP_BASE_URL: mockUrl,
     PSA_WHATSAPP_API_VERSION: "v27.0",
     PSA_WHATSAPP_ACCESS_TOKEN: "local-only-mock-token",
-    PSA_MODEL_ADAPTER: "stand-in-echo",
+    // The scripted stand-in: a question its script knows is answered from
+    // it, and every other message is echoed, as the echo alone did.
+    PSA_MODEL_ADAPTER: "stand-in-script",
+    PSA_MODEL_SCRIPT: "tools/demo-model-script.json",
     PSA_PROMPT_CANARY: "localonlycanary0000000000000000",
     PSA_MOCK_ACCESS_TOKEN: "local-only-mock-token",
     PSA_MOCK_PORT: String(mockPort),
@@ -175,6 +178,32 @@ describe("the walking skeleton, end to end (M2 exit criterion)", () => {
     };
     expect(sent.sent.some((message) => message.body.includes("5 SAR"))).toBe(false);
   });
+
+  test("a question the script knows is answered from the business's own data, with its price claimed and checked; a scripted wrong price is held back; a flag is acted on (M3 unit U18)", async () => {
+    const ask = (text: string, reply: string) =>
+      echoRoundTrip({ mockUrl, numberId: NUMBER, from: CUSTOMER, timeoutMs: 30_000, text, reply });
+    // 120 SAR is the profile's price of a haircut: the claim names the service and the check lets it through.
+    const grounded = await ask("How much is a haircut?", "A haircut is 120 SAR.");
+    expect(grounded.received).toBe("A haircut is 120 SAR.");
+    // The script says 999; the profile says 90. The customer gets the fallback and never the number.
+    const fallback =
+      "Sorry, I could not answer that. If you would like a person to reply, tap the button below or ask for a person.";
+    const wrong = await ask("How much is a manicure?", fallback);
+    expect(wrong.received).toBe(fallback);
+    // The model's flag, not its words: the fixed text is what is sent.
+    const fixed =
+      "This is an automated assistant, not a person. If you would like a person to reply, just ask.";
+    const robot = await ask("Are you a robot?", fixed);
+    expect(robot.received).toBe(fixed);
+    const sent = (await (await fetch(`${mockUrl}/mock/sent`)).json()) as {
+      sent: { body: string }[];
+    };
+    expect(sent.sent.some((message) => message.body.includes("999"))).toBe(false);
+    // And the grounded answer again: one more copy, not the first one taken for it.
+    const again = await ask("how much is a haircut", "A haircut is 120 SAR.");
+    expect(again.received).toBe("A haircut is 120 SAR.");
+    expect(sent.sent.filter((message) => message.body === "A haircut is 120 SAR.")).toHaveLength(1);
+  }, 120_000);
 
   test("after the stand-in is stopped and started again, with the database kept, a message is still echoed", async () => {
     // As `docker compose up` a second time without removing the volume. A stand-in that
@@ -342,7 +371,11 @@ describe("the walking skeleton, end to end (M2 exit criterion)", () => {
         expect(line).not.toContain('"invalid"');
       }
     }
-    expect(printed).not.toMatch(/5550142|end to end|anyone\?|local-only/);
+    // The whole run so far: the customer's number, every text a customer sent and
+    // every reply, scripted, fixed or echoed (US-C10, 3).
+    expect(printed).not.toMatch(
+      /5550142|end to end|anyone\?|local-only|[Hh]aircut|[Mm]anicure|[Rr]obot|120 SAR|999 SAR|could not answer|not a person/,
+    );
   });
 
   test("told to stop, the worker and the API finish and exit cleanly", async () => {

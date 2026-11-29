@@ -21,8 +21,11 @@ x-settings: &settings
   PSA_WHATSAPP_BASE_URL: http://mock:4010
   PSA_WHATSAPP_API_VERSION: v27.0
   PSA_WHATSAPP_ACCESS_TOKEN: local-only-mock-token
-  # The stand-in for the model: it calls nothing and answers "Echo: ...".
-  PSA_MODEL_ADAPTER: stand-in-echo
+  # The stand-in for the model: it calls nothing. It answers the questions
+  # its script knows from that script, each claim checked against the
+  # business's data like a model's, and "Echo: ..." to everything else.
+  PSA_MODEL_ADAPTER: stand-in-script
+  PSA_MODEL_SCRIPT: tools/demo-model-script.json
   PSA_PROMPT_CANARY: localonlycanary0000000000000000
 
 services:

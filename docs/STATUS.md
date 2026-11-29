@@ -1045,6 +1045,16 @@ M0 Inception met its exit criteria on 2026-11-16; see
   threshold exists. The held-out set is not run in CI, a failed run on
   `main` opens no issue, and no comment is posted: the note says what
   of the eval plan's section 8 that leaves unbuilt.
+- **M3 U18, first part** (#317, not closed by it). The end-to-end test
+  and `docker compose up` now run a **scripted stand-in** for the model
+  (`stand-in-script`, a file of rules; refused in production like the
+  echo): a price question is answered from the tenant's own data with
+  its claim checked on the way out, a scripted wrong price gets the
+  fallback, a flag gets the fixed text, and everything else is echoed
+  as before. The scan of what the API and the worker printed covers
+  those texts too. **It shows the path, not a model:** the answers are
+  written in a file. The rest of U18 (README, the retro, the tag) waits
+  for U17's baseline, which waits for the maintainer (#365).
 
 ## Next
 

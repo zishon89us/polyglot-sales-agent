@@ -1431,11 +1431,31 @@ describe("settings", () => {
     expect(() => readConfig(without)).toThrow(
       "worker: PSA_PROMPT_CANARY is not set; PSA_MODEL_ADAPTER is not set",
     );
-    for (const adapter of ["Bedrock", "Stand-In-Echo", "echo", "openai"]) {
+    for (const adapter of ["Bedrock", "Stand-In-Echo", "echo", "openai", "stand-in"]) {
       expect(() => readConfig({ ...complete, PSA_MODEL_ADAPTER: adapter })).toThrow(
-        "worker: PSA_MODEL_ADAPTER must be set to stand-in-echo or bedrock",
+        "worker: PSA_MODEL_ADAPTER must be set to stand-in-echo, stand-in-script or bedrock",
       );
     }
+    // The scripted stand-in needs its file named; with it, the file's name is kept (M3 unit U18).
+    for (const script of [undefined, "", "  "]) {
+      expect(() =>
+        readConfig({ ...complete, PSA_MODEL_ADAPTER: "stand-in-script", PSA_MODEL_SCRIPT: script }),
+      ).toThrow("worker: PSA_MODEL_SCRIPT must be set to the file the scripted stand-in reads");
+    }
+    expect(
+      readConfig({
+        ...complete,
+        PSA_MODEL_ADAPTER: "stand-in-script",
+        PSA_MODEL_SCRIPT: " tools/demo-model-script.json ",
+      }),
+    ).toMatchObject({
+      modelAdapter: "stand-in-script",
+      modelScript: "tools/demo-model-script.json",
+    });
+    // The echo does not take a script it was not asked for.
+    expect(
+      Object.hasOwn(readConfig({ ...complete, PSA_MODEL_SCRIPT: "a-file.json" }), "modelScript"),
+    ).toBe(false);
     for (const canary of [
       "short",
       "has a space in it 123",
@@ -1619,6 +1639,16 @@ describe("settings", () => {
     // refused on its own account (design note M3 U7, A2).
     expect(() => readConfig(real)).toThrow(
       "worker: will not start in production: PSA_MODEL_ADAPTER names a stand-in for the model, which must never answer a customer; notices to staff are only written to the log, so nobody would be told of an emergency; the worker sends with one channel credential for every tenant, which is for development only",
+    );
+    // The scripted stand-in is a stand-in too, and refused in the same words.
+    expect(() =>
+      readConfig({
+        ...real,
+        PSA_MODEL_ADAPTER: "stand-in-script",
+        PSA_MODEL_SCRIPT: "tools/demo-model-script.json",
+      }),
+    ).toThrow(
+      "PSA_MODEL_ADAPTER names a stand-in for the model, which must never answer a customer",
     );
     expect(
       (() => {
