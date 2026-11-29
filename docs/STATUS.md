@@ -2,7 +2,7 @@
 
 Living progress log. The agent updates this at the end of every session.
 
-## Current milestone: M3 AI core (U1 to U13 built; what each left open is in its follow-up issue)
+## Current milestone: M3 AI core (U1 to U14 built; what each left open is in its follow-up issue)
 
 Exit criteria: grounded multilingual answers pass the eval thresholds; the
 eval job runs in CI. The plan is `plans/m3-ai-core.md`. M2 is tagged
@@ -899,6 +899,17 @@ M0 Inception met its exit criteria on 2026-11-16; see
   those seconds), **accepted and said in the note, not changed**; two
   Medium; 5 of 11 mutants alive. The fixes are **checked by the author
   only**. What is left is #351.
+- **M3 U14** (#313). The adapter for Amazon Bedrock
+  (`packages/ai/src/adapters/bedrock.ts`) and its settings.
+  **No call was made to the service and nothing was spent:** its tests
+  answer with what AWS's pages, read on 2026-11-29 and listed in
+  ADR 0010, say the service answers, written by hand. What the service
+  really does is not known (#352). The worker calls it only when set to
+  (`PSA_MODEL_ADAPTER=bedrock`); development and CI stay on the
+  stand-in, which production refuses. The data retention mode turned
+  out to be the AWS account's, not a request's: the worker's setting
+  only says what the operator set (decisions row 56). One new
+  dependency, AWS's own library, recorded in ADR 0010.
 
 ## Next
 

@@ -2,13 +2,15 @@
   "name": "@polyglot-sales-agent/ai",
   "version": "0.0.0",
   "private": true,
-  "description": "The model client of ADR 0005: its types, the check of what a model answers, the time bound, a scripted adapter for tests, and the prompt loader. No provider yet.",
+  "description": "The model client of ADR 0005: its types, the check of what a model answers, the time bound, a scripted adapter for tests, the prompt loader, and the adapter for Amazon Bedrock, which alone imports a provider's library.",
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./bedrock": "./src/adapters/bedrock.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "3.1179.0",
     "@polyglot-sales-agent/core": "workspace:*",
     "yaml": "2.9.1"
   }

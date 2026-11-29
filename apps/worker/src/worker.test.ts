@@ -1426,14 +1426,14 @@ describe("settings", () => {
     });
   });
 
-  test("the model's adapter and the prompt's canary are required, and only the stand-in is known (design note M3 U7, A1)", () => {
+  test("the model's adapter and the prompt's canary are required, and the adapter is one of the two there are (design note M3 U7, A1; M3 unit U14)", () => {
     const { PSA_MODEL_ADAPTER: _adapter, PSA_PROMPT_CANARY: _canary, ...without } = complete;
     expect(() => readConfig(without)).toThrow(
       "worker: PSA_PROMPT_CANARY is not set; PSA_MODEL_ADAPTER is not set",
     );
-    for (const adapter of ["bedrock", "Stand-In-Echo", "echo"]) {
+    for (const adapter of ["Bedrock", "Stand-In-Echo", "echo", "openai"]) {
       expect(() => readConfig({ ...complete, PSA_MODEL_ADAPTER: adapter })).toThrow(
-        "worker: PSA_MODEL_ADAPTER must be set to stand-in-echo",
+        "worker: PSA_MODEL_ADAPTER must be set to stand-in-echo or bedrock",
       );
     }
     for (const canary of [
@@ -1495,6 +1495,101 @@ describe("settings", () => {
       "worker: PSA_ENV must be set to development or production; PSA_DB_CROSS_URL is not set; PSA_WHATSAPP_APP_SECRET is not set; PSA_WHATSAPP_BASE_URL is not set; PSA_WHATSAPP_API_VERSION is not set; PSA_WHATSAPP_ACCESS_TOKEN is not set",
     );
     expect(attempt).not.toThrow("secret");
+  });
+
+  describe("the settings for Amazon Bedrock (M3 unit U14; ADR 0010)", () => {
+    const bedrock = {
+      ...complete,
+      PSA_MODEL_ADAPTER: "bedrock",
+      PSA_BEDROCK_REGION: "us-east-1",
+      PSA_BEDROCK_MODEL_ID: "us.example-model-v1:0",
+      PSA_BEDROCK_RETENTION: "none",
+    };
+
+    test("with its three settings the adapter is Bedrock, with the region and the model; without it they are not read", () => {
+      const config = readConfig(bedrock);
+      expect(config.modelAdapter).toBe("bedrock");
+      expect(config.bedrock).toEqual({ region: "us-east-1", modelId: "us.example-model-v1:0" });
+      const standIn = readConfig({ ...bedrock, PSA_MODEL_ADAPTER: "stand-in-echo" });
+      expect(standIn.modelAdapter).toBe("stand-in-echo");
+      expect(standIn.bedrock).toBeUndefined();
+      // An inference profile's ARN is an identifier too.
+      expect(
+        readConfig({
+          ...bedrock,
+          PSA_BEDROCK_MODEL_ID:
+            "arn:aws:bedrock:us-east-1:000000000000:inference-profile/us.example-model-v1:0",
+        }).bedrock?.modelId,
+      ).toContain("inference-profile/us.");
+    });
+
+    test("each is required, and each is refused when it is not what it must be", () => {
+      const {
+        PSA_BEDROCK_REGION: _r,
+        PSA_BEDROCK_MODEL_ID: _m,
+        PSA_BEDROCK_RETENTION: _t,
+        ...none
+      } = bedrock;
+      expect(() => readConfig(none)).toThrow(
+        "worker: PSA_BEDROCK_REGION must be an AWS region, for example us-east-1; PSA_BEDROCK_MODEL_ID must be a model's or an inference profile's identifier; PSA_BEDROCK_RETENTION must be none: the data retention mode set on the AWS account, which this program does not set or check",
+      );
+      for (const region of ["US-EAST-1", "us-east", "virginia", "us east 1", "us-east-1; rm"]) {
+        expect(() => readConfig({ ...bedrock, PSA_BEDROCK_REGION: region })).toThrow(
+          "PSA_BEDROCK_REGION must be an AWS region",
+        );
+      }
+      for (const region of ["eu-central-1", "ap-southeast-2", "us-gov-west-1", "me-central-1"]) {
+        expect(readConfig({ ...bedrock, PSA_BEDROCK_REGION: region }).bedrock?.region).toBe(region);
+      }
+      for (const model of ["has a space", "", "x".repeat(201), "line\nbreak"]) {
+        expect(() => readConfig({ ...bedrock, PSA_BEDROCK_MODEL_ID: model })).toThrow(
+          "PSA_BEDROCK_MODEL_ID must be a model's or an inference profile's identifier",
+        );
+      }
+      for (const mode of ["default", "aws_review", "provider_data_share", "inherit", "None", ""]) {
+        expect(() => readConfig({ ...bedrock, PSA_BEDROCK_RETENTION: mode })).toThrow(
+          "PSA_BEDROCK_RETENTION must be none",
+        );
+      }
+    });
+
+    test("a global inference profile is refused: it may route a call anywhere (ADR 0010)", () => {
+      for (const model of [
+        "global.example-model-v1:0",
+        "arn:aws:bedrock:us-east-1:000000000000:inference-profile/global.example-model-v1:0",
+      ]) {
+        expect(() => readConfig({ ...bedrock, PSA_BEDROCK_MODEL_ID: model })).toThrow(
+          "PSA_BEDROCK_MODEL_ID must not be a global inference profile, which may route a call anywhere",
+        );
+      }
+    });
+
+    test("in production Bedrock is not the stand-in, and the worker is still refused for its other two reasons", () => {
+      const real = {
+        PSA_ENV: "production",
+        PSA_DB_APP_URL: "postgres://psa_app:Zx81@db.internal/psa",
+        PSA_DB_CROSS_URL: "postgres://psa_cross:Qw90@db.internal/psa",
+        PSA_WHATSAPP_APP_SECRET: "c0ffee",
+        PSA_WHATSAPP_BASE_URL: "https://graph.facebook.com",
+        PSA_WHATSAPP_API_VERSION: "v27.0",
+        PSA_WHATSAPP_ACCESS_TOKEN: "a-real-one",
+        PSA_PROMPT_CANARY: "Rk3v9QmT2xLp8WzA",
+        PSA_MODEL_ADAPTER: "bedrock",
+        PSA_BEDROCK_REGION: "us-east-1",
+        PSA_BEDROCK_MODEL_ID: "us.example-model-v1:0",
+        PSA_BEDROCK_RETENTION: "none",
+      };
+      expect(
+        (() => {
+          try {
+            readConfig(real);
+            return undefined;
+          } catch (error) {
+            return (error as { reasons?: string[] }).reasons;
+          }
+        })(),
+      ).toEqual(["logging-notice-writer", "shared-channel-credential"]);
+    });
   });
 
   test("in production no worker starts yet: it has one credential for every tenant (#165, #290)", () => {

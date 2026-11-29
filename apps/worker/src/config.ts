@@ -1,7 +1,7 @@
 // The worker's settings, read from the environment once, at start.
 // Everything that is wrong is reported together, by name and never by value.
 
-import { STAND_IN_ECHO } from "@polyglot-sales-agent/ai";
+import { BEDROCK, STAND_IN_ECHO } from "@polyglot-sales-agent/ai";
 import {
   type DeploymentFacts,
   type Environment,
@@ -29,10 +29,12 @@ export interface WorkerConfig {
    */
   readonly modelPrices: ModelPrices;
   /**
-   * Which adapter the turn calls. The one value this version knows is a
-   * stand-in that calls nothing, for development; production refuses it.
+   * Which adapter the turn calls: a stand-in that calls nothing, for
+   * development, which production refuses; or Amazon Bedrock.
    */
-  readonly modelAdapter: typeof STAND_IN_ECHO;
+  readonly modelAdapter: typeof STAND_IN_ECHO | typeof BEDROCK;
+  /** Where Bedrock is called and which model is asked for; set exactly when the adapter is Bedrock. */
+  readonly bedrock?: { readonly region: string; readonly modelId: string };
   /** The text the prompt carries so that a reply that repeats it can be stopped. */
   readonly promptCanary: string;
   /**
@@ -67,7 +69,7 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): W
   const budgetText = env["PSA_DAILY_TOKEN_BUDGET"]?.trim() ?? "";
   const budgetValid = /^[1-9][0-9]{0,14}$/.test(budgetText);
   const budget = budgetText === "" || !budgetValid ? undefined : Number(budgetText);
-  const config: WorkerConfig = {
+  const read: WorkerConfig = {
     environment,
     appDatabaseUrl: need("PSA_DB_APP_URL"),
     crossDatabaseUrl: need("PSA_DB_CROSS_URL"),
@@ -84,12 +86,37 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): W
     ...(budget === undefined ? {} : { dailyTokenBudget: budget }),
   };
   const adapter = need("PSA_MODEL_ADAPTER");
+  let bedrock: WorkerConfig["bedrock"];
   const problems = missing.map((name) => `${name} is not set`);
-  if (adapter !== "" && adapter !== STAND_IN_ECHO) {
-    problems.push(
-      `PSA_MODEL_ADAPTER must be set to ${STAND_IN_ECHO}: no other model can be called yet`,
-    );
+  if (adapter !== "" && adapter !== STAND_IN_ECHO && adapter !== BEDROCK) {
+    problems.push(`PSA_MODEL_ADAPTER must be set to ${STAND_IN_ECHO} or ${BEDROCK}`);
   }
+  if (adapter === BEDROCK) {
+    const region = (env["PSA_BEDROCK_REGION"] ?? "").trim();
+    const modelId = (env["PSA_BEDROCK_MODEL_ID"] ?? "").trim();
+    const retention = (env["PSA_BEDROCK_RETENTION"] ?? "").trim();
+    if (!/^[a-z]{2}(-[a-z]+){1,3}-[0-9]$/.test(region)) {
+      problems.push("PSA_BEDROCK_REGION must be an AWS region, for example us-east-1");
+    }
+    if (!/^[A-Za-z0-9][A-Za-z0-9.:/_-]{0,199}$/.test(modelId)) {
+      problems.push("PSA_BEDROCK_MODEL_ID must be a model's or an inference profile's identifier");
+    } else if (/(^|\/)global\./.test(modelId)) {
+      // ADR 0010: a call stays in one geography.
+      problems.push(
+        "PSA_BEDROCK_MODEL_ID must not be a global inference profile, which may route a call anywhere",
+      );
+    }
+    if (retention !== "none") {
+      // The mode is the AWS account's, set there for the region. This says
+      // what the operator has set; nothing here sets or reads it.
+      problems.push(
+        "PSA_BEDROCK_RETENTION must be none: the data retention mode set on the AWS account, which this program does not set or check",
+      );
+    }
+    bedrock = { region, modelId };
+  }
+  const config: WorkerConfig =
+    bedrock === undefined ? read : { ...read, modelAdapter: BEDROCK, bedrock };
   if (config.promptCanary !== "" && !/^[A-Za-z0-9]{16,64}$/.test(config.promptCanary)) {
     problems.push("PSA_PROMPT_CANARY must be 16 to 64 letters and digits");
   }
