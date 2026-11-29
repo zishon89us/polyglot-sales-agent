@@ -142,6 +142,7 @@ const settled = (): Date => new Date(Date.now() - BATCH_MAX_MS - 1_000);
 const failed: string[] = [];
 const handlersFor = (channel: Channel): Record<string, JobHandler> =>
   createHandlers({
+    deliveryWaitMs: 0,
     app,
     channels: { mock: channel },
     accessToken: MOCK_ACCESS_TOKEN,
@@ -437,6 +438,7 @@ describe("several messages in a row get one answer (US-C11; design note, section
   /** Runs every due job with the queue and the handlers both at `when`. */
   async function workAt(when: Date): Promise<string[]> {
     const handlers = createHandlers({
+      deliveryWaitMs: 0,
       app,
       channels: { mock },
       accessToken: MOCK_ACCESS_TOKEN,
@@ -813,7 +815,13 @@ describe("the send policy when the channel answers", () => {
 
   test("a conversation on a channel this worker does not have: failed, with nothing sent", async () => {
     await arrives("hello");
-    const handlers = createHandlers({ app, channels: {}, accessToken: MOCK_ACCESS_TOKEN, model });
+    const handlers = createHandlers({
+      deliveryWaitMs: 0,
+      app,
+      channels: {},
+      accessToken: MOCK_ACCESS_TOKEN,
+      model,
+    });
     await workOnce(cross, handlers);
     await workOnce(cross, handlers);
     expect(await outbound()).toMatchObject([{ status: "failed", error_code: "no-channel" }]);

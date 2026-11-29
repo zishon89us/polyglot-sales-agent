@@ -401,7 +401,7 @@ Sending:
 | Event | Effect |
 | --- | --- |
 | Previous message in the conversation is `delivered`, or 10 seconds have passed since it was `sent` | The next `held` message may go |
-| As built in M2 (#290) | The next message goes when the one before it is `sent` or `failed`; the delivery wait is not built |
+| As built in M3 unit U13 (`notes/m3-u13-delivery-order.md`) | The next message waits while the newest message of ours in the conversation is `sent` and was accepted less than 10 seconds ago; a report of `delivered`, `read` or `failed` queues a send at once. A message that failed, was discarded or was never accepted holds nothing back (#139). There is no `held` state: a message that waits stays `pending` |
 | Send call accepted | → `sent` |
 | Send call refused, and the channel says it can be retried | Retry: 3 calls in total, waits of 2 and 8 seconds, then → `failed` |
 | Send call ends with an unknown outcome: a timeout, a broken connection, a fault on the channel's side, or a worker that stopped | An assistant reply, a system reply or a staff message is called for once more, and after a second unknown outcome → `failed` with `unconfirmed`. A service notice or a business-initiated message → `failed` with `unconfirmed` at once |

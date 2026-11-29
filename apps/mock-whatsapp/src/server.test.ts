@@ -612,3 +612,36 @@ channelContract("whatsapp, against mock-whatsapp over HTTP", async () => {
     })(),
   };
 });
+
+describe("the mock reports delivery by itself (M3 unit U13)", () => {
+  test("a moment after it accepts a message it posts a signed report that the product reads as delivered, for that message", async () => {
+    const { received, webhookUrl } = await product(SECRET);
+    const { channel } = await mock({ webhookUrl, deliveredAfterMs: 10 });
+    const result = await channel.sendText(FROM, CUSTOMER, "hello");
+    expect(result.accepted).toBe(true);
+    await expect.poll(() => received.length, { timeout: 5_000, interval: 20 }).toBe(1);
+    expect(received[0]).toEqual([
+      {
+        receivingNumberId: FROM.receivingNumberId,
+        events: [
+          expect.objectContaining({
+            kind: "status",
+            status: "delivered",
+            channelMessageId: result.accepted ? result.channelMessageId : "",
+            errorCode: null,
+          }),
+        ],
+      },
+    ]);
+  });
+
+  test("none is posted when it is told not to, or has no webhook address", async () => {
+    const { received, webhookUrl } = await product(SECRET);
+    const off = await mock({ webhookUrl, deliveredAfterMs: null });
+    await off.channel.sendText(FROM, CUSTOMER, "hello");
+    const none = await mock({ deliveredAfterMs: 10 });
+    await none.channel.sendText(FROM, CUSTOMER, "hello");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(received).toEqual([]);
+  });
+});

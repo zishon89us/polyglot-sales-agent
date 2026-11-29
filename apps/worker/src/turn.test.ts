@@ -293,6 +293,7 @@ function scripted(script: FakeStep[], tools: Record<string, TurnTool> = {}) {
     tools,
   };
   const handlers = createHandlers({
+    deliveryWaitMs: 0,
     app,
     channels: {},
     accessToken: MOCK_ACCESS_TOKEN,
@@ -532,6 +533,7 @@ describe("a turn (sections 6 to 8)", () => {
     await arrives("hello");
     const { adapter, model } = scripted([]);
     const handlers = createHandlers({
+      deliveryWaitMs: 0,
       app,
       channels: {},
       accessToken: MOCK_ACCESS_TOKEN,
@@ -554,6 +556,7 @@ describe("a turn (sections 6 to 8)", () => {
     const { adapter, model } = scripted([{ kind: "answer", value: REPLY }]);
     const fragment = { ...PROMPT, name: "faq-only", text: "The pack's own words.\n" };
     const handlers = createHandlers({
+      deliveryWaitMs: 0,
       app,
       channels: {},
       accessToken: MOCK_ACCESS_TOKEN,
@@ -603,6 +606,7 @@ describe("a turn (sections 6 to 8)", () => {
     const adapter = new FakeLlmAdapter([{ kind: "answer", value: REPLY }]);
     const { model } = scripted([]);
     const handlers = createHandlers({
+      deliveryWaitMs: 0,
       app,
       channels: {},
       accessToken: MOCK_ACCESS_TOKEN,
@@ -655,6 +659,7 @@ describe("a turn (sections 6 to 8)", () => {
       { record: traceRecorder(app) },
     );
     const handlers = createHandlers({
+      deliveryWaitMs: 0,
       app,
       channels: {},
       accessToken: MOCK_ACCESS_TOKEN,

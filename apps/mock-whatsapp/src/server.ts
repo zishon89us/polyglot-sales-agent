@@ -25,6 +25,12 @@ export interface MockOptions {
   readonly accessToken: string;
   /** Where webhooks go: the product's `/webhooks/whatsapp`. Without it, none can be sent. */
   readonly webhookUrl?: string;
+  /**
+   * How long after it accepts a message the mock reports it delivered, by
+   * a webhook as Meta sends one. 200 ms when left out; null for no report.
+   * None is sent without a webhook address.
+   */
+  readonly deliveredAfterMs?: number | null;
   /** For tests. */
   readonly fetch?: typeof fetch;
   /** For tests. Seconds since 1970. */
@@ -97,6 +103,41 @@ function inboundParts(kind: InboundKind): Record<string, unknown> {
       sha256: "MOCKSHA256",
       id: "100000000000009",
     },
+  };
+}
+
+/** A report that a message of the business's was delivered, as Meta would post it. */
+export function deliveredPayload(input: {
+  phoneNumberId: string;
+  id: string;
+  /** Digits, without the plus, when the message was addressed by number. */
+  to: string | null;
+  timestamp: number;
+}): unknown {
+  return {
+    object: "whatsapp_business_account",
+    entry: [
+      {
+        id: "100000000000001",
+        changes: [
+          {
+            value: {
+              messaging_product: "whatsapp",
+              metadata: { display_phone_number: "15550100", phone_number_id: input.phoneNumberId },
+              statuses: [
+                {
+                  id: input.id,
+                  status: "delivered",
+                  timestamp: String(input.timestamp),
+                  ...(input.to === null ? {} : { recipient_id: input.to }),
+                },
+              ],
+            },
+            field: "messages",
+          },
+        ],
+      },
+    ],
   };
 }
 
@@ -234,6 +275,44 @@ export function createMockWhatsApp(options: MockOptions): FastifyInstance {
   let inbound = 0;
   const now = options.now ?? (() => Math.floor(Date.now() / 1000));
 
+  /** Reports a message delivered, a moment after it was accepted. A report that cannot be posted is dropped. */
+  const reports = new Set<ReturnType<typeof setTimeout>>();
+  function reportDelivered(id: string, phoneNumberId: string, to: string | null): void {
+    const after = options.deliveredAfterMs === undefined ? 200 : options.deliveredAfterMs;
+    const webhookUrl = options.webhookUrl;
+    if (after === null || webhookUrl === undefined) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      reports.delete(timer);
+      const rawBody = Buffer.from(
+        JSON.stringify(
+          deliveredPayload({
+            phoneNumberId,
+            id,
+            to: to === null ? null : to.replace(/^\+/, ""),
+            timestamp: now(),
+          }),
+        ),
+      );
+      void (options.fetch ?? fetch)(webhookUrl, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          [SIGNATURE_HEADER]: sign(rawBody, options.appSecret),
+        },
+        body: rawBody,
+      }).catch(() => undefined);
+    }, after);
+    timer.unref();
+    reports.add(timer);
+  }
+  app.addHook("onClose", async () => {
+    for (const timer of reports) {
+      clearTimeout(timer);
+    }
+  });
+
   app.get("/", async (_request, reply) => reply.type("text/html; charset=utf-8").send(TEST_PAGE));
 
   // The Cloud API's messages endpoint.
@@ -294,6 +373,7 @@ export function createMockWhatsApp(options: MockOptions): FastifyInstance {
         body: text,
         buttons,
       });
+      reportDelivered(id, request.params.phoneNumberId, typeof to === "string" ? to : null);
       return reply.code(200).send({
         messaging_product: "whatsapp",
         contacts:

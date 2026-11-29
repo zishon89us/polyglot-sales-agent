@@ -12,7 +12,12 @@
 // policy still holds (architecture, "Sending a message once").
 
 import { type Channel, checkButtonMessage } from "@polyglot-sales-agent/channel";
-import { composeMessage, type FixedTextSet, JOB_MAX_DEFER_MS } from "@polyglot-sales-agent/core";
+import {
+  composeMessage,
+  DELIVERY_WAIT_MS,
+  type FixedTextSet,
+  JOB_MAX_DEFER_MS,
+} from "@polyglot-sales-agent/core";
 import {
   beginTurn,
   type CallResult,
@@ -89,6 +94,12 @@ export interface HandlerOptions {
   /** The model, the prompt and the packs a turn answers with. */
   readonly model: TurnModel;
   readonly report?: SendReport;
+  /**
+   * How long the next message of a conversation waits for the one before
+   * it to be reported delivered. Left out: the product's ten seconds. A
+   * test that is not about the order sets 0.
+   */
+  readonly deliveryWaitMs?: number;
   /** Takes the notices to staff. Left out: the writer that only writes the log. */
   readonly notices?: NoticeWriter;
   /**
@@ -269,6 +280,7 @@ export function createHandlers(options: HandlerOptions): Record<string, JobHandl
           texts === undefined
             ? undefined
             : (given) => texts.pick(given.preferred, given.tenantDefault).texts.disclosure,
+          options.deliveryWaitMs ?? DELIVERY_WAIT_MS,
         );
         for (const code of next.ended ?? []) {
           options.report?.("send-failed", code);

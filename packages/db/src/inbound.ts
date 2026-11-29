@@ -12,6 +12,8 @@ import { type Tx, withTenant } from "./tenant.ts";
 
 /** The job that makes a worker look at a conversation. */
 export const PROCESS_CONVERSATION_JOB = "process-conversation";
+/** Sends what waits in one conversation. Named here, where a receipt queues one; the sender is in outbound.ts. */
+export const SEND_MESSAGES_JOB = "send-messages";
 
 export interface IncomingMessage {
   readonly channelMessageId: string;
@@ -334,6 +336,28 @@ export function storeInbound(
         );
         if (kept.rowCount > 0) {
           await tx.query("DELETE FROM early_receipts WHERE created_at < now() - interval '1 day'");
+        }
+      }
+      if (moved.rowCount > 0 && status.status !== "sent") {
+        // The channel has reported on a message of ours. If its
+        // conversation has one that waits, it need wait no longer for this
+        // one's delivery: a send job, now (US-C18, 6).
+        const waits = await tx.query<{ conversation_id: string }>(
+          `SELECT DISTINCT m.conversation_id FROM messages m
+           WHERE m.channel_message_id = $1 AND m.direction = 'outbound' AND m.tenant_id = $2
+             AND EXISTS (SELECT 1 FROM messages next
+                         WHERE next.conversation_id = m.conversation_id
+                           AND next.status = 'pending')`,
+          [status.channelMessageId, tenantId],
+        );
+        for (const row of waits.rows) {
+          await enqueueJob(tx, {
+            type: SEND_MESSAGES_JOB,
+            tenantId,
+            subjectId: row.conversation_id,
+            payload: { conversationId: row.conversation_id },
+            ...(now === undefined ? {} : { runAt: now }),
+          });
         }
       }
       if (status.status === "failed" && moved.rowCount > 0) {
