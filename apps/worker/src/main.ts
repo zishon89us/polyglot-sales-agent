@@ -131,11 +131,14 @@ try {
     try {
       text = readFileSync(config.modelScript, "utf8");
     } catch {
-      throw new Error("worker: PSA_MODEL_SCRIPT names a file that could not be read");
+      throw startFailure(
+        "worker: PSA_MODEL_SCRIPT names a file that could not be read",
+        "settings",
+      );
     }
     const script = readStandInScript(text);
     if (!script.ok) {
-      throw new Error(`worker: PSA_MODEL_SCRIPT ${script.problem}`);
+      throw startFailure(`worker: PSA_MODEL_SCRIPT ${script.problem}`, "settings");
     }
     adapter = standInScript(script.rules);
   } else {

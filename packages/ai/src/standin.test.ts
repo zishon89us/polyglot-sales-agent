@@ -84,6 +84,19 @@ describe("what the scripted stand-in answers", () => {
     });
   });
 
+  test("a question a rule knows that was asked before the assistant's last reply is not the latest: it is not answered again", () => {
+    const later = {
+      system: "s",
+      messages: [
+        { role: "data", text: JSON.stringify(business) },
+        { role: "customer", text: "how much is a haircut" },
+        { role: "assistant", text: "A haircut is 120 SAR." },
+        { role: "customer", text: "thanks" },
+      ],
+    } as unknown as LlmRequest;
+    expect(standInAnswer(RULES, later)).toMatchObject({ reply: "Echo: thanks", claims: [] });
+  });
+
   test("the business's data is read unmarked too", () => {
     const plain = {
       system: "s",

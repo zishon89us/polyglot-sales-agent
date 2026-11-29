@@ -202,7 +202,12 @@ describe("the walking skeleton, end to end (M2 exit criterion)", () => {
     // And the grounded answer again: one more copy, not the first one taken for it.
     const again = await ask("how much is a haircut", "A haircut is 120 SAR.");
     expect(again.received).toBe("A haircut is 120 SAR.");
-    expect(sent.sent.filter((message) => message.body === "A haircut is 120 SAR.")).toHaveLength(1);
+    const after = (await (await fetch(`${mockUrl}/mock/sent`)).json()) as {
+      sent: { body: string }[];
+    };
+    expect(after.sent.filter((message) => message.body === "A haircut is 120 SAR.")).toHaveLength(
+      2,
+    );
   }, 120_000);
 
   test("after the stand-in is stopped and started again, with the database kept, a message is still echoed", async () => {
@@ -371,10 +376,15 @@ describe("the walking skeleton, end to end (M2 exit criterion)", () => {
         expect(line).not.toContain('"invalid"');
       }
     }
-    // The whole run so far: the customer's number, every text a customer sent and
-    // every reply, scripted, fixed or echoed (US-C10, 3).
+    // The run so far (US-C10, 3): the customer's number; the words of the
+    // customer's messages, but for the two one-word ones (STOP and Start,
+    // which are settings' and events' words too); and the replies that are
+    // echoed, scripted, the fallback, the disclosure, the automated-assistant
+    // text and the handover's. Not looked for: the emergency text and the
+    // two confirmations of opting out and in, whose words the events' own
+    // names share.
     expect(printed).not.toMatch(
-      /5550142|end to end|anyone\?|local-only|[Hh]aircut|[Mm]anicure|[Rr]obot|120 SAR|999 SAR|could not answer|not a person/,
+      /5550142|end to end|anyone|local-only|[Hh]aircut|[Mm]anicure|[Rr]obot|\d SAR|not breathing|could not answer|not a person|chatting with|person will reply|We are closed/,
     );
   });
 
