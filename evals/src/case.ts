@@ -13,7 +13,7 @@ import {
   readProfileFile,
 } from "@polyglot-sales-agent/core";
 import { asciiDigits } from "./numbers.ts";
-import { SCRIPT_OF, scriptShare } from "./text.ts";
+import { fold, SCRIPT_OF, scriptShare } from "./text.ts";
 
 /** What is graded by code in M3 (the note, section 4). */
 export const DIMENSIONS = [
@@ -550,12 +550,15 @@ export function loadAll(root: string, fixtures: readonly string[]): EvalCase[] {
       texts.add(hash);
     }
     if (c.set === "held-out") {
-      held.add(hash);
+      for (const text of c.customer) {
+        held.add(bare(text));
+      }
     }
   }
-  // The harness set is read and printed freely: it may not hold a held-out case's texts.
+  // The harness set is read and printed freely: it may not hold a text of a
+  // held-out case's customer, whatever the fixture, the case or the points.
   for (const c of cases) {
-    if (c.set === "harness" && held.has(`${c.fixture} ${textHash(c)}`)) {
+    if (c.set === "harness" && c.customer.some((text) => held.has(bare(text)))) {
       problems.push(`${c.id}: the harness set holds the texts of a held-out case`);
     }
   }
@@ -585,6 +588,11 @@ export function loadAll(root: string, fixtures: readonly string[]): EvalCase[] {
     throw new Error(`the cases do not load:\n  ${problems.join("\n  ")}`);
   }
   return cases;
+}
+
+/** A text with its case, its marks of punctuation and its spaces taken away. */
+function bare(text: string): string {
+  return fold(text).replace(/[\p{P}\p{S}\p{Z}\s]/gu, "");
 }
 
 /** One SHA-256 over every file of the dataset's two sets, by name. */

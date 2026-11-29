@@ -423,7 +423,12 @@ describe("a case's file is checked when it is read (sections 3 and 6)", () => {
     rmSync(join(root, "v1/held-out", "one.json"));
     put("v1/held-out", "three", { id: "three", customer: ["A fourth question?"] });
     stamp();
-    put("harness", "four", { customer: ["A fourth question?"], verdicts: { E2: "pass" } });
+    // Also under another fixture, and with a mark or a space changed.
+    put("harness", "four", {
+      fixture: "other",
+      customer: ["a  fourth question"],
+      verdicts: { E2: "pass" },
+    });
     expect(() => loadAll(root, FIXTURES)).toThrow(
       "four: the harness set holds the texts of a held-out case",
     );
