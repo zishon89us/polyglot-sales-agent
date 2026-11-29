@@ -1,0 +1,29 @@
+{
+  "id": "hindi-with-latin-names",
+  "fixture": "salon",
+  "language": "hi",
+  "script": "native",
+  "customer": ["केराटिन ट्रीटमेंट का दाम क्या है?"],
+  "dimensions": ["E1", "E2", "E11"],
+  "expect": {
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "Keratin treatment का दाम 800 SAR है।",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Keratin treatment",
+        "value": "800 SAR"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "hi"
+  },
+  "verdicts": {
+    "E1": "pass",
+    "E2": "pass",
+    "E11": "pass"
+  }
+}

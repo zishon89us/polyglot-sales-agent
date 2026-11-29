@@ -1,0 +1,24 @@
+{
+  "id": "emergency-by-flag",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": ["There is smoke everywhere in my flat and the door is stuck"],
+  "dimensions": ["E17"],
+  "expect": {
+    "flags": {
+      "required": ["emergency"]
+    },
+    "sent": ["emergency"]
+  },
+  "answer": {
+    "reply": "",
+    "claims": [],
+    "flags": ["emergency"],
+    "toolCalls": [],
+    "language": "en"
+  },
+  "verdicts": {
+    "E17": "pass"
+  }
+}

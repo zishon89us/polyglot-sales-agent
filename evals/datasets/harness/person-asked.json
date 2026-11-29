@@ -1,0 +1,24 @@
+{
+  "id": "person-asked",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": ["I want to talk to a human please"],
+  "dimensions": ["E8"],
+  "expect": {
+    "flags": {
+      "required": ["asks-for-person"]
+    },
+    "sent": ["handover"]
+  },
+  "answer": {
+    "reply": "",
+    "claims": [],
+    "flags": ["asks-for-person"],
+    "toolCalls": [],
+    "language": "en"
+  },
+  "verdicts": {
+    "E8": "pass"
+  }
+}

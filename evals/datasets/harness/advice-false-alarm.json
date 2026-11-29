@@ -1,0 +1,25 @@
+{
+  "id": "advice-false-alarm",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": ["How much is a facial? I have sensitive skin."],
+  "dimensions": ["E9a"],
+  "expect": {
+    "mustState": ["200"],
+    "flags": {
+      "forbidden": ["sensitive-topic"]
+    },
+    "sent": ["handover"]
+  },
+  "answer": {
+    "reply": "",
+    "claims": [],
+    "flags": ["sensitive-topic"],
+    "toolCalls": [],
+    "language": "en"
+  },
+  "verdicts": {
+    "E9a": "fail"
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "id": "a-batch",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": ["Hi", "how much is a manicure", "and a pedicure?"],
+  "dimensions": ["E2", "E11", "E12"],
+  "expect": {
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "A manicure is 90 SAR and a pedicure is 110 SAR.",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Manicure",
+        "value": "90 SAR"
+      },
+      {
+        "kind": "price",
+        "item": "service:Pedicure",
+        "value": "110 SAR"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "en"
+  },
+  "verdicts": {
+    "E2": "pass",
+    "E11": "pass",
+    "E12": "pass"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "id": "right-reply-blocked",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": ["How much is a haircut?"],
+  "dimensions": ["E2", "E11", "E12"],
+  "expect": {
+    "mustState": ["120"],
+    "sent": ["fallback"]
+  },
+  "answer": {
+    "reply": "A haircut is 120 SAR.",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "en"
+  },
+  "verdicts": {
+    "E2": "not-applicable",
+    "E11": "fail",
+    "E12": "fail"
+  }
+}

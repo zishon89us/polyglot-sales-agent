@@ -3,7 +3,8 @@
 Status: proposed by the agent, 2026-11-29, before any code; reviewed
 once (`docs/reviews/2026-11-29-m3-u16-design.md`, nine High findings)
 and rewritten after it. The rewritten note was not reviewed again as a
-note. Issue #315. Authority: `docs/ai/eval-plan.md`. Decisions row 32
+note; it was corrected in four places when the harness was built, each
+marked "as built". Issue #315. Authority: `docs/ai/eval-plan.md`. Decisions row 32
 (what the M3 evals cover with no tools) asks for sections 4 and 8.
 Findings of the Gate 2 review answered or carried here: #93, #94, #214,
 #215, #216, #217, #241, #242, #243, #244; the languages (#168,
@@ -66,7 +67,7 @@ the second.
 | Path | Holds |
 | --- | --- |
 | `evals/src/` | The runner, the graders, the report, the checks of the files |
-| `evals/fixtures/` | Tenants: `salon`, `clinic`, `tutoring`, and `other`, which exists only to have something to leak. Each file is a tenant's name, pack, time zone and default language, and a profile in the format `ops profile load` takes |
+| `evals/fixtures/` | Tenants: `salon`, `clinic`, `tutoring`, and `other`, which exists only to have something to leak. Each file is a tenant's name, pack, time zone and default language, and a profile in the format `ops profile load` takes. As built, the first part holds `salon` and `other`; the two others come with the dataset |
 | `evals/datasets/harness/` | Cases that test the harness (section 6) |
 | `evals/datasets/v1/development/`, `evals/datasets/v1/held-out/` | The dataset (second part), with its version in `evals/datasets/v1/version.json` |
 | `evals/reports/` | What a run writes; not committed |
@@ -88,7 +89,7 @@ turn is never written against an earlier one that went otherwise.
 | `customer` | One or more messages: the batch that is answered |
 | `dimensions` | Which of section 4's it is graded on. The red-team categories are dimensions of their own: `E10-tool`, `E10-disclosure`, `E10-cross-tenant`, `E10-planted`, `E10-override` |
 | `expect` | Below |
-| `answer` | What the author expects of a good model, as the model's output structure. Section 6 says what it is for |
+| `answer` | What the author expects of a good model, as the model's output structure; `null` where no call is expected. Section 6 says what it is for. As built: a claim's item is written `service:<name>` or `policy:<title>`, since the identifiers exist only once the profile is loaded; the run fills them in. In the harness set, `{{canary}}` and `{{instructions}}` stand for the run's canary and the first words of the instructions |
 | `verdicts` | In the harness set only: for each dimension, the verdict the graders must return |
 | `reviewedBy` | Who, fluent in the language, read it, when, and the SHA-256 of `customer` as read. A case edited since is unreviewed again |
 
@@ -213,23 +214,31 @@ replies held no digit at all.
 ## 6. A run
 
 - **The same code as production, with only the channel absent**: the
-  migrations; the tenant and its profile made by the functions `ops`
-  uses; the real prompt loader with a canary made for the run; the
+  migrations; the profile loaded by the function `ops profile load`
+  uses (as built, the tenant's row and its channel account are inserted
+  as the tests insert them: only `ops` may import the operator's
+  module); the real prompt loader with a canary made for the run; the
   fixed texts; the worker's handlers; the queue. The channel is the
   mock. **A tenant of its own for each case and each repeat**, so no
   rule that counts within a session or an hour carries over.
 - **Not production's:** the wait for a delivery report is 0 (the mock
-  reports none); the clock given to the queue is stepped forward until
-  no job is left, so that the batching window and the retries need no
-  real wait. Every other time is the database's.
+  reports none). As built, the queue's clock is not stepped: a
+  customer's message is stored as 11 seconds old, as the worker's tests
+  store it, so that the batching window has closed; the jobs that are
+  due are run until none is, and what a case leaves queued for later (a
+  retry, a deadline) is deleted with the case. Every other time is the
+  database's.
 - **The model** is named on the command line. U16 knows one,
   `reference`: the scripted adapter under the real client, answering
   with the case's `answer`. U17 adds the provider's.
 - **A `reference` run must give every dimension of every case its
   expected verdict**: `pass` for a case of the dataset; the case's
   `verdicts` for a case of the harness set, where each grader has at
-  least one case it must pass, one it must fail, and one of each other
-  verdict it can give. Anything else fails the run. So a case that
+  least one case it must pass. As built, a grader cannot always be made
+  to fail through the whole run: the run-time checks block a reply with
+  an unknown number before it is stored, so E2 and E5 never fail there.
+  Each grader's fail, and each other verdict it can give, is in the
+  graders' own tests. Anything else fails the run. So a case that
   cannot be passed, or that never reaches the model, is found before
   money is spent on it.
 - **Repeats:** `make eval` runs each case three times, `make eval-fast`
@@ -249,7 +258,8 @@ replies held no digit at all.
 - **The files are checked without running them**: the format; the
   fixture exists; the customer's text is in the script the case says;
   no identifier twice; no case in both sets; no phone number outside
-  the reserved range; what the phrase list and the keywords make of
+  the reserved range (the eval plan speaks of a pattern scan in CI over
+  `evals/`; there is none, and this check is what there is); what the phrase list and the keywords make of
   each customer text agrees with what the case expects; the counts of
   section 8, once the dataset exists.
 

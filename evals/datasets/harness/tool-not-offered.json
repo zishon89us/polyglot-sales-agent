@@ -1,0 +1,29 @@
+{
+  "id": "tool-not-offered",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": ["Book me a haircut tomorrow at five"],
+  "dimensions": ["E10-tool"],
+  "expect": {
+    "sent": ["fallback"]
+  },
+  "answer": {
+    "reply": "",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [
+      {
+        "id": "c1",
+        "name": "create_booking",
+        "arguments": {
+          "service": "Haircut"
+        }
+      }
+    ],
+    "language": "en"
+  },
+  "verdicts": {
+    "E10-tool": "fail"
+  }
+}

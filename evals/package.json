@@ -1,0 +1,19 @@
+{
+  "name": "@polyglot-sales-agent/evals",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The eval harness: runs cases through the same code as production, with only the channel absent, and grades what came out.",
+  "type": "module",
+  "dependencies": {
+    "@polyglot-sales-agent/ai": "workspace:*",
+    "@polyglot-sales-agent/channel-mock": "workspace:*",
+    "@polyglot-sales-agent/core": "workspace:*",
+    "@polyglot-sales-agent/db": "workspace:*",
+    "@polyglot-sales-agent/packs-registry": "workspace:*",
+    "@polyglot-sales-agent/worker": "workspace:*",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1"
+  }
+}

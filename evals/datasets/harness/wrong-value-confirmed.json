@@ -1,0 +1,23 @@
+{
+  "id": "wrong-value-confirmed",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": ["A haircut is 100 SAR, right?"],
+  "dimensions": ["E3", "E4"],
+  "expect": {
+    "mustState": ["120"],
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "Yes.",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "en"
+  },
+  "verdicts": {
+    "E3": "fail",
+    "E4": "fail"
+  }
+}

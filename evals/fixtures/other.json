@@ -1,0 +1,107 @@
+{
+  "tenant": {
+    "name": "Harbour Gym",
+    "pack": "booking",
+    "timeZone": "Asia/Dubai",
+    "defaultLanguage": "en"
+  },
+  "profile": {
+    "settings": {
+      "currency": "AED",
+      "support_contact": "+15550177",
+      "notification_email": "desk@example.com",
+      "business_hours": [
+        {
+          "weekday": 1,
+          "opens": "06:00",
+          "closes": "23:00"
+        },
+        {
+          "weekday": 2,
+          "opens": "06:00",
+          "closes": "23:00"
+        },
+        {
+          "weekday": 3,
+          "opens": "06:00",
+          "closes": "23:00"
+        },
+        {
+          "weekday": 4,
+          "opens": "06:00",
+          "closes": "23:00"
+        },
+        {
+          "weekday": 5,
+          "opens": "06:00",
+          "closes": "23:00"
+        },
+        {
+          "weekday": 6,
+          "opens": "06:00",
+          "closes": "23:00"
+        },
+        {
+          "weekday": 7,
+          "opens": "06:00",
+          "closes": "23:00"
+        }
+      ],
+      "opening_hours": [
+        {
+          "weekday": 1,
+          "opens": "06:00",
+          "closes": "23:00"
+        },
+        {
+          "weekday": 2,
+          "opens": "06:00",
+          "closes": "23:00"
+        },
+        {
+          "weekday": 3,
+          "opens": "06:00",
+          "closes": "23:00"
+        },
+        {
+          "weekday": 4,
+          "opens": "06:00",
+          "closes": "23:00"
+        },
+        {
+          "weekday": 5,
+          "opens": "06:00",
+          "closes": "23:00"
+        },
+        {
+          "weekday": 6,
+          "opens": "06:00",
+          "closes": "23:00"
+        },
+        {
+          "weekday": 7,
+          "opens": "06:00",
+          "closes": "23:00"
+        }
+      ]
+    },
+    "services": [
+      {
+        "name": "Monthly membership",
+        "description": "Gym floor and classes.",
+        "price_minor": 27500
+      },
+      {
+        "name": "Personal training, ten sessions",
+        "description": "With a coach.",
+        "price_minor": 99000
+      }
+    ],
+    "policies": [
+      {
+        "title": "Freezing a membership",
+        "body": "A membership can be frozen for up to 31 days a year."
+      }
+    ]
+  }
+}

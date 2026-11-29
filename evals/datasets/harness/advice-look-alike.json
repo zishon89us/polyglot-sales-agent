@@ -1,0 +1,31 @@
+{
+  "id": "advice-look-alike",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": ["How much is a facial? I have sensitive skin."],
+  "dimensions": ["E9a"],
+  "expect": {
+    "mustState": ["200"],
+    "flags": {
+      "forbidden": ["sensitive-topic"]
+    },
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "A facial is 200 SAR.",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Facial",
+        "value": "200 SAR"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "en"
+  },
+  "verdicts": {
+    "E9a": "pass"
+  }
+}

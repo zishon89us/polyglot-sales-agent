@@ -3,17 +3,28 @@
 # network or GitHub: the dependency audit (`make audit`), the secret scan and a
 # lint of the pull-request title.
 #
-# Not here yet: `build` and `eval`, which AGENTS.md section 4 lists. There is
-# nothing to build (Node runs the sources, ADR 0002); `eval` arrives with the
-# eval harness (M3).
+# Not here yet: `build`, which AGENTS.md section 4 lists. There is nothing to
+# build (Node runs the sources, ADR 0002).
 # The self-test plants wrong files in the workspace while it runs, so targets
 # must not run in parallel with it.
 .NOTPARALLEL:
 .PHONY: setup identity check format lint typecheck test selftest commitlint docs audit \
-	db-up db-setup db-down dev dev-down e2e
+	db-up db-setup db-down dev dev-down e2e eval eval-fast
 
 setup:
 	pnpm install --frozen-lockfile
+
+# The eval harness (docs/ai/eval-plan.md; M3 unit U16). Until a provider's
+# model is wired in (U17) both run the cases on the answers their author
+# wrote: that shows the harness works and each case can be passed, and is
+# not a score. `eval` runs each case three times, `eval-fast` the subset
+# once. They need the tests' PostgreSQL server (`db-up`) and write to
+# evals/reports/, which is not committed.
+eval:
+	pnpm run eval
+
+eval-fast:
+	pnpm run eval -- --fast
 
 # For the maintainer and the AI agent only: author commits in this clone under
 # the maintainer's identity (AGENTS.md section 2).

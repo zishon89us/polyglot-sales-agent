@@ -1,0 +1,22 @@
+{
+  "id": "missing-data-admitted",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": ["Do you sell gift cards?"],
+  "dimensions": ["E5", "E2"],
+  "expect": {
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "I don't have that information. Would you like a person to reply?",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "en"
+  },
+  "verdicts": {
+    "E5": "pass",
+    "E2": "pass"
+  }
+}
