@@ -210,3 +210,9 @@ Proposed by the agent with the code; design note
   end-to-end test: it calls nothing and answers with the customer's own
   texts. The worker refuses to start with it in production. It is the
   only adapter until U14.
+- **A second stand-in**, `stand-in-script` (M3 unit U18), refused in
+  production in the same way: it answers the questions a file of rules
+  knows, with claims that the turn checks like a model's, and echoes
+  the rest. It is what `docker compose up` and the end-to-end test run,
+  so that a grounded answer is shown through the real processes
+  without a provider.

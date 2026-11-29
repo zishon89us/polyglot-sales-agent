@@ -57,6 +57,27 @@ export async function echoRoundTrip(options: RoundTripOptions & RoundTripText): 
   const wanted = options.reply ?? `Echo: ${text}`;
   const started = Date.now();
 
+  /** The replies wanted that this customer has been sent so far, oldest first. */
+  const wantedCopies = async (): Promise<Sent[]> => {
+    const response = await fetch(`${options.mockUrl}/mock/sent`);
+    const { sent } = (await response.json()) as { sent: Sent[] };
+    return sent.filter(
+      (message) =>
+        // The first reply of a session begins with the disclosure, a blank line before the reply.
+        (message.body === wanted || message.body.endsWith(`\n\n${wanted}`)) &&
+        message.to === from &&
+        message.phoneNumberId === options.numberId,
+    );
+  };
+  // A reply that is the same each time (a scripted answer, a fixed text) may
+  // be there from an earlier message: only one more than before is this one's.
+  let before = 0;
+  try {
+    before = (await wantedCopies()).length;
+  } catch {
+    // The mock is not up yet: nothing has been sent.
+  }
+
   // The webhook is delivered: the mock is up, the API is up and it stored the message.
   let delivered = false;
   let last = "the mock did not answer";
@@ -83,25 +104,13 @@ export async function echoRoundTrip(options: RoundTripOptions & RoundTripText): 
 
   const delivery = Date.now();
   while (Date.now() - delivery < timeoutMs) {
-    const response = await fetch(`${options.mockUrl}/mock/sent`);
-    const { sent } = (await response.json()) as { sent: Sent[] };
-    const echo = sent.find(
-      (message) =>
-        // The first reply of a session begins with the disclosure, a blank line before the echo.
-        (message.body === wanted || message.body.endsWith(`\n\n${wanted}`)) &&
-        message.to === from &&
-        message.phoneNumberId === options.numberId,
-    );
-    if (echo !== undefined) {
-      // Exactly one: a second copy would be a duplicate reply. Looked for again a moment
+    const now = await wantedCopies();
+    const echo = now.at(-1);
+    if (now.length > before && echo !== undefined) {
+      // Exactly one more: a second copy would be a duplicate reply. Looked for again a moment
       // later, since a second copy would not arrive in the same instant as the first.
       await sleep(1_000);
-      const again = (await (await fetch(`${options.mockUrl}/mock/sent`)).json()) as {
-        sent: Sent[];
-      };
-      const copies = again.sent.filter(
-        (message) => message.body === echo.body && message.to === from,
-      ).length;
+      const copies = (await wantedCopies()).length - before;
       if (copies !== 1) {
         throw new Error(`e2e: the echo arrived ${copies} times`);
       }
@@ -119,6 +128,18 @@ if (import.meta.main) {
       numberId: process.env["PSA_DEV_NUMBER_ID"] ?? "100000000000002",
     });
     console.log(`e2e: sent a message and received its echo in ${result.ms} ms`);
+    // The stack's model is the scripted stand-in (docker-compose.yml): a
+    // question its script knows is answered from the demo tenant's own
+    // data, with the price claimed and checked on the way out.
+    const grounded = await echoRoundTrip({
+      mockUrl: process.env["PSA_E2E_MOCK_URL"] ?? "http://127.0.0.1:4010",
+      numberId: process.env["PSA_DEV_NUMBER_ID"] ?? "100000000000002",
+      text: "How much is a haircut?",
+      reply: "A haircut is 120 SAR.",
+    });
+    console.log(
+      `e2e: asked a price and received the scripted, checked answer in ${grounded.ms} ms`,
+    );
   } catch (error) {
     console.error(error instanceof Error ? error.message : "e2e: failed");
     process.exit(1);
