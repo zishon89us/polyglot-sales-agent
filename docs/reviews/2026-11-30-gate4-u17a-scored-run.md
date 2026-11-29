@@ -98,3 +98,68 @@ Not judged by the reviewer and not checked by the author either:
 whether degraded mode, once entered in a scored run, ends as the note
 says (a run in which it does not would stop incomplete); real token
 sizes against the 20,000 assumed. Both wait for the first real call.
+
+## The narrow review of the High fix
+
+A second independent agent, with the same limits, checked only R1 as
+fixed in commit `fix(evals): cost a call only from a trace of the
+model under test`. Its report, unedited:
+
+VERDICT: R1 holds for the three reported cases, but the name `scripted` leaves two holes (N1 Medium, N2 Low-Medium).
+
+WHAT HOLDS
+- Tally (run.ts): `calls` is incremented before the graded adapter is asked and never taken back. `before` exchanges do not touch it, and phrase-list cases that make no call add nothing.
+- `spent()`: `uncosted = max(0, calls − traces with model = $1 and a cost)`.
+  - Timeouts and provider errors leave traces with no model (bounded.ts `traced`), so they are charged.
+  - Invalid-output answers carry model and usage, so they are costed from the trace.
+  - A no-usage answer becomes an `outcome = 'fault'` trace, which is charged and stops the run.
+  - A name stored as `other`, or any other name, counts in `foreign_traces`.
+  - Reference runs in the same harness only inflate `uncosted`, which is the safe direction.
+- score.ts: `countBroken` runs after `harness.run` and before `runs.push`, so the offending run is not kept. `ended()` re-reads `spent`, so the charge survives the stop. `scoreReport` puts `run.stopped` first, giving `score: false`, and `costMicros` uses `countedMicros`.
+- The run-level retry loop charges each failed attempt: the timeout test shows 9 calls, 9 uncosted.
+
+NEW FINDINGS
+N1 (Medium): a graded answer under the name `scripted` is kept and scored.
+- `foreign_traces` excludes `FAKE_MODEL` for the whole table, so it cannot tell a `before` exchange from a graded call.
+- Probe: model under test `MODEL`, adapter answering with model `scripted` on e18-en-01 and e18-en-02. Result: `stopped` undefined, 2 runs kept, `foreignTraces: 0`, `uncosted: 2`, and `scoreReport` gave `score: true, incomplete: false`.
+- The cost is charged, so this is not uncounted spend, but it is the R1 class "answer under another model's name reaches a score".
+- Not reachable via Bedrock unless the adapter reports that name.
+- Proposal: have `CaseAdapter` count the `before` calls it answered, and treat as broken any excess of `scripted` traces over that count. Alternatively, CaseAdapter can check the graded `answer.model` against the model's name and flag the Tally.
+
+N2 (Low-Medium): `costed` can exceed the real costed calls when the model under test is itself named `scripted`.
+- Probe: prices `{scripted: PRICE}`, model name `scripted`, case `after-an-earlier-exchange`, adapter always returning `provider-error: unavailable`. Result: `calls: 9, uncosted: 6`. The three `before` traces (cost 0, not null) hid three uncosted calls behind the `max(0, …)`.
+- The worker's model-id pattern (apps/worker/src/config.ts:101) admits `scripted`; I read the pattern but did not run `readEvalArgs` with it.
+- Proposal: refuse `modelId === FAKE_MODEL` in `readEvalArgs` and in `runScored`. Also make `costed > calls` a `countBroken` reason instead of clamping it silently.
+
+No other High or Medium fault found in the fix.
+
+MUTANTS (all killed)
+- M1, `uncosted` always 0: killed, 5 tests fail, including all three target tests.
+- M2, post-run `countBroken` removed: killed, 3 tests fail (another model's name, no token counts, adapter fault). The timeout test does not depend on this check.
+- M3, `foreignTraces` condition disabled: killed, 2 tests fail (the unit test at line 218 and "another model's name").
+
+The three tests pin the fix as written. None covers N1 or N2.
+
+WHAT I RAN
+- `git show HEAD`, and read run.ts, score.ts, bounded.ts `traced` and fake.ts.
+- Two temporary probe tests appended to score.test.ts, then removed.
+- `pnpm exec vitest run evals/src/score.test.ts` for each of the 3 mutants and for the baseline: 37 of 37 pass on the baseline.
+- `git status` is clean. No network, no eval CLI.
+
+COULD NOT JUDGE
+- Whether the real Bedrock adapter echoes the configured model id or the provider's reported one; this decides how reachable N1 is in production.
+- Whether the bounded client's in-turn retries leave one trace per adapter try. The timeout test (9 calls, 9 uncosted) suggests that any mismatch errs towards overcharging.
+- cli.ts wiring and the rest of the commit (report wording, `scoredCommand`), which were out of scope.
+
+### Author's response to the narrow review
+
+Both fixed, **checked by the author only**.
+
+| Finding | Response |
+| --- | --- |
+| N1 | Fixed. The harness itself compares the name each graded answer comes under with the model's that was asked for, where a graded call is known from an earlier exchange's; one that differs stops the run and is not kept. The test of another model's name now runs with `scripted` too |
+| N2 | Fixed by refusal: a scored run's model cannot have the script's name, in the command and in `runScored`. `costed` over the calls is still clamped; with that name refused, no trace of the model under test exists that the harness did not count |
+
+The first open question the reviewer leaves: the Bedrock adapter
+answers under the identifier it was configured with (`bedrock.ts`,
+`model: modelId`), not one the provider reports.

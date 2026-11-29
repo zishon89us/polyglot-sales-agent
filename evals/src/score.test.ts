@@ -108,6 +108,12 @@ describe("what the command is asked for (section 2)", () => {
     expect(refused(["--baseline"], {})).toContain("--baseline is for a provider's model");
     expect(refused(["--model", "gpt"])).toBe("a model that is not known: gpt");
     expect(refused(["--model", "bedrock:"])).toBe("a model that is not known: bedrock:");
+    expect(
+      refused(["--model", "bedrock:scripted", "--set", "development", "--cap-usd", "5"], {
+        ...ENV,
+        PSA_MODEL_PRICES: JSON.stringify({ scripted: PRICE }),
+      }),
+    ).toBe("a model that is not known: bedrock:scripted");
     expect(refused(["--model"])).toBe("--model needs one value, once");
     expect(refused(["--model", "reference", "--model", "reference"])).toBe(
       "--model needs one value, once",
@@ -186,6 +192,7 @@ const spent = (changed: Partial<Spent> = {}): Spent => ({
   modelTracesWithoutCost: 0,
   foreignTraces: 0,
   faultTraces: 0,
+  misnamed: 0,
   calls: 0,
   uncosted: 0,
   ...changed,
@@ -225,6 +232,7 @@ describe("the cap (section 3)", () => {
     );
     expect(countBroken(spent())).toBeUndefined();
     expect(countBroken(spent({ foreignTraces: 1 }))).toContain("another model's name");
+    expect(countBroken(spent({ misnamed: 1 }))).toContain("another model's name");
     expect(countBroken(spent({ faultTraces: 1 }))).toContain("the adapter itself was at fault");
     expect(stopsBeforeRun(spent({ foreignTraces: 1 }), PRICE, 1_000_000_000)).toContain(
       "another model's name",
@@ -903,7 +911,8 @@ describe("what makes the count wrong stops the run (section 3)", () => {
   }, 30_000);
 
   test("an answer under another model's name is not kept, and its call is charged", async () => {
-    for (const name of ["another-model", "bad name!"]) {
+    // The third is the script's own name, which the traces cannot tell from an earlier exchange's.
+    for (const name of ["another-model", "bad name!", "scripted"]) {
       const harness = await open();
       try {
         const { adapter, state } = scripted([answer(["asks-if-person"], "I am automated.", name)]);
@@ -915,13 +924,36 @@ describe("what makes the count wrong stops the run (section 3)", () => {
         expect(run.runs).toEqual([]);
         expect(state.calls).toBe(1);
         // No trace of the model asked for holds a cost: the call is charged.
-        expect(run.spent).toMatchObject({ calls: 1, uncosted: 1, foreignTraces: 1 });
+        expect(run.spent).toMatchObject({
+          calls: 1,
+          uncosted: 1,
+          misnamed: 1,
+          foreignTraces: name === "scripted" ? 0 : 1,
+        });
         expect(scoreReport(run, { ...FACTS, cases: 2, repeats: 1 }).score).toBe(false);
       } finally {
         await harness.close();
       }
     }
-  }, 60_000);
+  }, 90_000);
+
+  test("a model with the script's own name is refused: its traces could not be told from the script's", async () => {
+    await expect(
+      runScored({
+        harness: {
+          run: async () => {
+            throw new Error("not reached");
+          },
+          spent: async () => spent(),
+        },
+        cases: [named("e18-en-01")],
+        model: { name: "scripted", adapter: scripted([answer([])]).adapter },
+        repeats: 1,
+        capMicros: 1_000_000_000,
+        price: PRICE,
+      }),
+    ).rejects.toThrow("cannot have the script's own name");
+  });
 
   test("an answer the adapter gave without its token counts is the adapter's fault: not the model's failure, and no score", async () => {
     const harness = await open();
@@ -961,7 +993,7 @@ describe("a health check in a scored run (section 3)", () => {
   const signal = new AbortController().signal;
   test("is answered by the harness, and the provider is not asked; in any other run it is", async () => {
     const provider = new FakeLlmAdapter([], [{ kind: "ok" }]);
-    const tally = { calls: 0 };
+    const tally = { calls: 0, misnamed: 0 };
     const local = new CaseAdapter(new FakeLlmAdapter([]), provider, tally, true);
     expect(await local.health(signal)).toEqual({ ok: true });
     expect(provider.healthCalls).toBe(0);

@@ -5,7 +5,7 @@
 
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { LlmAdapter } from "@polyglot-sales-agent/ai";
+import { FAKE_MODEL, type LlmAdapter } from "@polyglot-sales-agent/ai";
 import {
   MODEL_OUTPUT_TOKENS_MAX,
   type ModelPrice,
@@ -132,7 +132,8 @@ export function readEvalArgs(
     return { kind: "reference", fast };
   }
   const modelId = /^bedrock:(.+)$/.exec(model)?.[1];
-  if (modelId === undefined) {
+  // The script's own name: its traces could not be told from the model's.
+  if (modelId === undefined || modelId === FAKE_MODEL) {
     return refuse(`a model that is not known: ${model}`);
   }
   const set = valued["--set"];
@@ -233,7 +234,7 @@ export function countBroken(spent: Spent): string | undefined {
   if (spent.modelTracesWithoutCost > 0) {
     return "a call the model answered has no cost on its trace: the count is not whole";
   }
-  if (spent.foreignTraces > 0) {
+  if (spent.foreignTraces > 0 || spent.misnamed > 0) {
     return "a call was answered under another model's name than the one asked for";
   }
   if (spent.faultTraces > 0) {
@@ -286,6 +287,9 @@ export async function runScored(options: {
   readonly limits?: { readonly timeoutMs?: number };
 }): Promise<ScoredRun> {
   const { harness, model, price, capMicros } = options;
+  if (model.name === FAKE_MODEL) {
+    throw new Error("a scored run's model cannot have the script's own name");
+  }
   const waits = options.retryWaitsMs ?? RUN_RETRY_WAITS_MS;
   const runs: CaseRun[] = [];
   const ended = async (stopped?: string): Promise<ScoredRun> => ({

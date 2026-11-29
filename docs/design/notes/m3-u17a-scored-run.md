@@ -31,7 +31,7 @@ key.
 | --- | --- |
 | `--model` left out, or `reference` | As in U16: the author's answers, all sets, the report that is not a score. `--set`, `--cap-usd` and `--baseline` are refused with it |
 | `--model bedrock:<id>` | A scored run. The harness set is **not** run: its expected verdicts are for the author's answers |
-| `--model` anything else | Refused |
+| `--model` anything else, or `bedrock:scripted` (the name of the script that answers the earlier exchanges) | Refused |
 | A scored run without `--set` | Refused: which set is spent on is never a default. The two sets are never pooled, so there is no `all` |
 | `--set held-out` without `--baseline` | Refused. The held-out set is for the baseline of the model already chosen on the development set (eval plan, section 7) |
 | `--set held-out --baseline` | Runs, and first appends a line (date, model, dataset digest) to `evals/baseline/held-out-runs.jsonl`, a file that is committed: every use of the held-out set is on record. The line is written before anything is opened, so a run that then fails to start is recorded as a use all the same |
@@ -94,7 +94,7 @@ tries), each at the charge above.
 | Counted so far plus the dearest possible run is at most the cap | The run starts |
 | It would pass the cap | **The whole run stops**, incomplete, exit 1, no rates |
 | A trace whose model is the one under test has no cost | Stops at once, incomplete: the count is no longer whole |
-| A trace names a model that is neither the one under test nor the script of the earlier exchanges | Stops, incomplete: the answer is not the model's that was asked for |
+| A trace names a model that is neither the one under test nor the script of the earlier exchanges, or the harness saw a graded answer come under another name than the one asked for (the script's own included) | Stops, incomplete: the answer is not the model's that was asked for |
 | A trace says the adapter itself was at fault (it threw, or answered without its token counts) | Stops, incomplete: that is not the model's failure |
 
 The last three rows are asked after a run too, before its verdicts

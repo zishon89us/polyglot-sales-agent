@@ -74,13 +74,22 @@ export class CaseAdapter implements LlmAdapter {
   readonly #graded: LlmAdapter;
   readonly #tally: Tally;
   readonly #localHealth: boolean;
+  readonly #named: string | undefined;
   #gradedTurn = false;
 
-  constructor(before: LlmAdapter, graded: LlmAdapter, tally: Tally, localHealth: boolean) {
+  constructor(
+    before: LlmAdapter,
+    graded: LlmAdapter,
+    tally: Tally,
+    localHealth: boolean,
+    /** The name the model under test must answer under; left out for the reference answers. */
+    named?: string,
+  ) {
     this.#before = before;
     this.#graded = graded;
     this.#tally = tally;
     this.#localHealth = localHealth;
+    this.#named = named;
   }
 
   beginGradedTurn(): void {
@@ -106,6 +115,11 @@ export class CaseAdapter implements LlmAdapter {
     // left a counted cost is read from the traces, not decided here.
     this.#tally.calls += 1;
     const answer = await this.#graded.generate(request, signal);
+    // Seen here, where the graded call is known from an earlier exchange's:
+    // the traces cannot tell a script's answer from an answer under its name.
+    if (this.#named !== undefined && answer.kind === "answer" && answer.model !== this.#named) {
+      this.#tally.misnamed += 1;
+    }
     if (signal.aborted) {
       // The client has stopped waiting: whatever comes now is not what the turn used.
       call.kind = "timeout";
@@ -137,6 +151,8 @@ const said = (reply: string, claims: unknown, language: string): FakeStep => ({
 /** The calls of the graded turns that were handed to the model under test, over a whole run. */
 export interface Tally {
   calls: number;
+  /** Answers of a graded call that came under another name than the model's that was asked for. */
+  misnamed: number;
 }
 
 /** What a run has cost so far, as its own database's traces estimate it. */
@@ -153,6 +169,8 @@ export interface Spent {
   readonly foreignTraces: number;
   /** Traces of a call in which the adapter itself was at fault. */
   readonly faultTraces: number;
+  /** Graded calls answered under another name than the model's: seen by the harness itself. */
+  readonly misnamed: number;
   /** The calls of the graded turns handed to the model under test. */
   readonly calls: number;
   /** Those of them with no trace of the named model that holds a cost: a timeout, a failure, a fault. */
@@ -187,7 +205,7 @@ export async function openHarness(
     readonly localHealth?: boolean;
   } = {},
 ): Promise<Harness> {
-  const tally: Tally = { calls: 0 };
+  const tally: Tally = { calls: 0, misnamed: 0 };
   const database: TestDatabase = await createTestDatabase({ migrate: true });
   const appPool = new pg.Pool({ connectionString: database.url(APP_ROLE), max: 4 });
   const crossPool = new pg.Pool({ connectionString: database.url(CROSS_ROLE), max: 2 });
@@ -284,6 +302,7 @@ export async function openHarness(
       graded,
       tally,
       options.localHealth === true,
+      "adapter" in model ? model.name : undefined,
     );
     const mock = createMockChannel();
     const client = bounded(adapter, {
@@ -464,6 +483,7 @@ export async function openHarness(
         modelTracesWithoutCost: Number(row["without"]),
         foreignTraces: Number(row["foreign_traces"]),
         faultTraces: Number(row["faults"]),
+        misnamed: tally.misnamed,
         calls: tally.calls,
         // A call is costed only if a trace of the named model holds its cost.
         uncosted: Math.max(0, tally.calls - Number(row["costed"])),
