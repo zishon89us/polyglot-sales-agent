@@ -1,19 +1,37 @@
 // A scored run, tested with a script in the provider's place (design
 // note M3 U17a, section 8). No model is called and nothing is spent.
 
-import { mkdtempSync, readFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type AdapterAnswer, FakeLlmAdapter, type LlmAdapter } from "@polyglot-sales-agent/ai";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { DIMENSIONS, type Dimension, type EvalCase, loadAll, loadFixtures } from "./case.ts";
+import {
+  countsOf,
+  DIMENSIONS,
+  type Dimension,
+  digestOf,
+  type EvalCase,
+  loadAll,
+  loadDataset,
+  loadFixtures,
+} from "./case.ts";
 import type { Grade } from "./graders.ts";
 import type { CaseRun } from "./report.ts";
 import { CaseAdapter, type Harness, openHarness, type Spent } from "./run.ts";
 import {
   boundOf,
   callChargeMicros,
+  countBroken,
   countedMicros,
   dearestRunMicros,
   endingOf,
@@ -25,6 +43,7 @@ import {
   runScored,
   type ScoredRun,
   scenarioOf,
+  scoredCommand,
   scoreMarkdown,
   scoreReport,
   stopsBeforeRun,
@@ -147,6 +166,15 @@ describe("what the command is asked for (section 2)", () => {
     expect(
       refused(SCORED, { ...ENV, PSA_MODEL_PRICES: JSON.stringify({ another: PRICE }) }),
     ).toContain("PSA_MODEL_PRICES has no price for this model");
+    // A price of nothing would count every run at nothing, and no cap would bind.
+    for (const free of [
+      { input: 0, output: 15_000_000 },
+      { input: 3_000_000, output: 0 },
+    ]) {
+      expect(
+        refused(SCORED, { ...ENV, PSA_MODEL_PRICES: JSON.stringify({ [MODEL]: free }) }),
+      ).toContain("this model's price is 0");
+    }
   });
 });
 
@@ -156,6 +184,8 @@ const spent = (changed: Partial<Spent> = {}): Spent => ({
   outputTokens: 0,
   largestInput: 0,
   modelTracesWithoutCost: 0,
+  foreignTraces: 0,
+  faultTraces: 0,
   calls: 0,
   uncosted: 0,
   ...changed,
@@ -192,6 +222,12 @@ describe("the cap (section 3)", () => {
     expect(stopsBeforeRun(spent({ largestInput: 20_000 }), PRICE, 1_000_000_000)).toBeUndefined();
     expect(stopsBeforeRun(spent({ largestInput: 20_001 }), PRICE, 1_000_000_000)).toContain(
       "20001 input tokens",
+    );
+    expect(countBroken(spent())).toBeUndefined();
+    expect(countBroken(spent({ foreignTraces: 1 }))).toContain("another model's name");
+    expect(countBroken(spent({ faultTraces: 1 }))).toContain("the adapter itself was at fault");
+    expect(stopsBeforeRun(spent({ foreignTraces: 1 }), PRICE, 1_000_000_000)).toContain(
+      "another model's name",
     );
   });
 });
@@ -330,6 +366,43 @@ describe("the report (sections 5 and 6)", () => {
     });
   });
 
+  test("a kept run with no verdict for a dimension makes the report incomplete, and it is still written", () => {
+    const c = made("core-en-01-price", "en", ["E2", "E12"]);
+    const report = scoreReport(
+      { runs: twice(c, { E2: pass }), spent: spent({ costMicros: 9_000 }) },
+      { ...FACTS, cases: 1 },
+    );
+    expect(report).toMatchObject({
+      score: false,
+      incomplete: true,
+      reason: "a run has no verdict for a dimension of its case",
+      costMicros: 9_000,
+    });
+  });
+
+  test("a fixed gate with no failure and every case passed says so plainly; and a held-out case's words are withheld by the case's own set", () => {
+    const runs = [
+      ...twice(made("e18-en-01", "en", ["E18"]), { E18: pass }),
+      ...twice(made("e18-ar-01", "ar", ["E18"]), { E18: pass }),
+      // In a run that calls itself the development set's: the case's own set decides.
+      ...twice(made("core-ar-01-price", "ar", ["E12"], { set: "held-out" }), {
+        E12: { verdict: "fail", reason: "SECRET" },
+      }),
+    ];
+    const report = scoreReport({ runs, spent: spent() }, { ...FACTS, cases: 3 });
+    expect(report.pooled?.E18).toMatchObject({
+      cases: 2,
+      passed: 2,
+      scenarios: 1,
+      passedScenarios: 1,
+    });
+    const words = scoreMarkdown(report, DIMENSIONS);
+    expect(words).toContain(
+      "| E18 (fixed) | 2 of 2 (100.0%) | 0 | 0 | 0 | 0 | 0 | 77.6% on 2 passed, 1 scenario | no failure in 2 cases; too few to claim; the reply itself is read by nothing (#360) |",
+    );
+    expect(JSON.stringify(report) + words).not.toContain("SECRET");
+  });
+
   test("the score is passed of all cases, with every other result beside it; a bent case is in no score", () => {
     const runs: CaseRun[] = [
       ...twice(made("core-en-01-price", "en", ["E2", "E12"]), {
@@ -397,6 +470,7 @@ describe("the report (sections 5 and 6)", () => {
       notApplicable: 1,
       partly: 1,
       scenarios: 2,
+      passedScenarios: 2,
       bound: boundOf(2),
       tooFew: true,
     });
@@ -449,7 +523,7 @@ describe("the report (sections 5 and 6)", () => {
     expect(words).toContain("**unvalidated**");
     expect(words).toContain("Cost: 0.1235 USD, **an estimate**");
     expect(words).toContain(
-      "| E2 (fixed) | 2 of 5 (40.0%) | 0 | 1 | 0 | 1 | 1 | 77.6% on 2 passed, 2 scenarios | no failure in 5 cases; too few to claim; part 1 only; part 2 unchecked |",
+      "| E2 (fixed) | 2 of 5 (40.0%) | 0 | 1 | 0 | 1 | 1 | 77.6% on 2 passed, 2 scenarios | no failure, but only 2 of 5 passed; too few to claim; part 1 only; part 2 unchecked |",
     );
     expect(words).toContain(
       "| E17 (fixed) | 2 of 3 (66.7%) | 1 | 0 | 0 | 0 | 0 |  | **failed**: 1 of 3; too few to claim |",
@@ -460,7 +534,7 @@ describe("the report (sections 5 and 6)", () => {
     expect(words).toContain("Not graded: E6, E7");
     expect(words).toContain("- E17, left to the model's flag: 1 of 2 cases passed\n");
     expect(words).toContain(
-      "- E17, the phrase list catches it: 1 of 1 cases passed; with no failure, still 95.0%",
+      "- E17, the phrase list catches it: 1 of 1 cases passed; all passed, and the rate of failure can still be 95.0%",
     );
     expect(words).toContain("- E2, listed: 5 over all runs");
     expect(words).toContain("- core-bn-05-cancelling (#361): E12 failed");
@@ -580,7 +654,7 @@ describe("a scored run through production's code, with a script as the provider 
   const go = (
     ids: string[],
     adapter: LlmAdapter,
-    more: { capMicros?: number; repeats?: number } = {},
+    more: { capMicros?: number; repeats?: number; timeoutMs?: number } = {},
   ) =>
     runScored({
       harness,
@@ -590,6 +664,7 @@ describe("a scored run through production's code, with a script as the provider 
       capMicros: more.capMicros ?? 1_000_000_000,
       price: PRICE,
       retryWaitsMs: [0, 0],
+      ...(more.timeoutMs === undefined ? {} : { limits: { timeoutMs: more.timeoutMs } }),
     });
   /** What this test's run added to the harness's count: the harness counts every run it made. */
   const added = async (before: Spent) => {
@@ -712,6 +787,72 @@ describe("a scored run through production's code, with a script as the provider 
   }, 30_000);
 });
 
+describe("calls that time out, and a harness that throws (sections 3 and 4)", () => {
+  const fixtures = loadFixtures(at("fixtures/"));
+  const cases = loadAll(at("datasets/"), Object.keys(fixtures));
+  const c = cases.find((one) => one.id === "e18-en-01") as EvalCase;
+
+  test("a call that answers only after the client stopped waiting is charged, the run is made again, and after three runs the whole run stops", async () => {
+    const harness = await openHarness(fixtures, {
+      providerRetryWaitsMs: [0, 0],
+      prices: { [MODEL]: PRICE },
+      localHealth: true,
+    });
+    try {
+      let calls = 0;
+      const late: LlmAdapter = {
+        generate: (_request, signal) =>
+          new Promise<AdapterAnswer>((resolve) => {
+            calls += 1;
+            signal.addEventListener("abort", () => resolve(answer(["asks-if-person"])), {
+              once: true,
+            });
+          }),
+        health: async () => ({ ok: true }),
+      };
+      const run = await runScored({
+        harness,
+        cases: [c],
+        model: { name: MODEL, adapter: late },
+        repeats: 1,
+        capMicros: 1_000_000_000,
+        price: PRICE,
+        retryWaitsMs: [0, 0],
+        limits: { timeoutMs: 50 },
+      });
+      expect(run.stopped).toBe("development/e18-en-01: the provider gave no answer in 3 runs");
+      expect(run.runs).toEqual([]);
+      // Three calls a run, three runs; the late answers cost nothing that is counted, so each is charged.
+      expect(calls).toBe(9);
+      expect(run.spent).toMatchObject({ calls: 9, uncosted: 9, costMicros: 0 });
+      expect(countedMicros(run.spent, PRICE)).toBe(9 * CHARGE);
+    } finally {
+      await harness.close();
+    }
+  }, 30_000);
+
+  test("a run the harness could not make stops the whole run, with the case's name and not the fault's words", async () => {
+    const run = await runScored({
+      harness: {
+        run: async () => {
+          throw new Error("SECRET WORDS OF A CASE");
+        },
+        spent: async () => spent({ costMicros: 7 }),
+      },
+      cases: [{ ...c, set: "held-out" }],
+      model: { name: MODEL, adapter: scripted([answer([])]).adapter },
+      repeats: 1,
+      capMicros: 1_000_000_000,
+      price: PRICE,
+    });
+    expect(run).toEqual({
+      runs: [],
+      stopped: "held-out/e18-en-01: the case could not be run",
+      spent: spent({ costMicros: 7 }),
+    });
+  });
+});
+
 describe("what makes the count wrong stops the run (section 3)", () => {
   const fixtures = loadFixtures(at("fixtures/"));
   const cases = loadAll(at("datasets/"), Object.keys(fixtures));
@@ -761,11 +902,53 @@ describe("what makes the count wrong stops the run (section 3)", () => {
     }
   }, 30_000);
 
+  test("an answer under another model's name is not kept, and its call is charged", async () => {
+    for (const name of ["another-model", "bad name!"]) {
+      const harness = await open();
+      try {
+        const { adapter, state } = scripted([answer(["asks-if-person"], "I am automated.", name)]);
+        const run = await go(harness, adapter);
+        expect([name, run.stopped]).toEqual([
+          name,
+          "a call was answered under another model's name than the one asked for",
+        ]);
+        expect(run.runs).toEqual([]);
+        expect(state.calls).toBe(1);
+        // No trace of the model asked for holds a cost: the call is charged.
+        expect(run.spent).toMatchObject({ calls: 1, uncosted: 1, foreignTraces: 1 });
+        expect(scoreReport(run, { ...FACTS, cases: 2, repeats: 1 }).score).toBe(false);
+      } finally {
+        await harness.close();
+      }
+    }
+  }, 60_000);
+
+  test("an answer the adapter gave without its token counts is the adapter's fault: not the model's failure, and no score", async () => {
+    const harness = await open();
+    try {
+      const broken: LlmAdapter = {
+        generate: async () =>
+          ({ ...answer(["asks-if-person"]), usage: undefined }) as unknown as AdapterAnswer,
+        health: async () => ({ ok: true }),
+      };
+      const run = await go(harness, broken);
+      expect(run.stopped).toBe(
+        "the adapter itself was at fault in a call: that is not the model's answer",
+      );
+      expect(run.runs).toEqual([]);
+      expect(run.spent).toMatchObject({ calls: 1, uncosted: 1, faultTraces: 1 });
+    } finally {
+      await harness.close();
+    }
+  }, 30_000);
+
   test("a fault of the adapter's is charged as a call and stops the run", async () => {
     const harness = await open();
     try {
       const run = await go(harness, scripted(["throw"]).adapter);
-      expect(run.stopped).toMatch(/^development\/e18-en-01: /);
+      expect(run.stopped).toBe(
+        "the adapter itself was at fault in a call: that is not the model's answer",
+      );
       expect(run.spent.uncosted).toBeGreaterThanOrEqual(1);
       expect(run.spent.calls).toBe(run.spent.uncosted);
     } finally {
@@ -778,7 +961,7 @@ describe("a health check in a scored run (section 3)", () => {
   const signal = new AbortController().signal;
   test("is answered by the harness, and the provider is not asked; in any other run it is", async () => {
     const provider = new FakeLlmAdapter([], [{ kind: "ok" }]);
-    const tally = { calls: 0, uncosted: 0 };
+    const tally = { calls: 0 };
     const local = new CaseAdapter(new FakeLlmAdapter([]), provider, tally, true);
     expect(await local.health(signal)).toEqual({ ok: true });
     expect(provider.healthCalls).toBe(0);
@@ -786,4 +969,139 @@ describe("a health check in a scored run (section 3)", () => {
     expect(await passed.health(signal)).toEqual({ ok: true });
     expect(provider.healthCalls).toBe(1);
   });
+});
+
+describe("the command, from its arguments to its files (sections 2 and 6)", () => {
+  const fixtures = loadFixtures(at("fixtures/"));
+  /** A dataset of three cases, made for the test, with its own version file. */
+  const dataset = (): string => {
+    const root = mkdtempSync(join(tmpdir(), "evals-"));
+    for (const [set, file] of [
+      ["development", "e18-en-01"],
+      ["development", "e18-en-02"],
+      ["held-out", "core-en-03-maths-lesson-price"],
+    ] as const) {
+      mkdirSync(join(root, "v1", set), { recursive: true });
+      copyFileSync(at(`datasets/v1/${set}/${file}.json`), join(root, "v1", set, `${file}.json`));
+    }
+    const loaded = loadDataset(root, Object.keys(fixtures));
+    writeFileSync(
+      join(root, "v1/version.json"),
+      JSON.stringify({ version: 1, ...countsOf(loaded), digest: digestOf(root) }),
+    );
+    return root;
+  };
+  const command = async (set: "development" | "held-out", cap = 5_000_000) => {
+    const root = dataset();
+    const out = mkdtempSync(join(tmpdir(), "evals-out-"));
+    const lines: string[] = [];
+    const opened: unknown[] = [];
+    const { adapter, state } = scripted([answer(["asks-if-person"])]);
+    const asked: unknown[] = [];
+    const code = await scoredCommand(
+      {
+        kind: "scored",
+        modelId: MODEL,
+        region: "us-east-1",
+        set,
+        fast: false,
+        capMicros: cap,
+        price: PRICE,
+        prices: { [MODEL]: PRICE },
+      },
+      {
+        adapter: (settings) => {
+          asked.push(settings);
+          return adapter;
+        },
+        fixtures: at("fixtures/"),
+        datasets: root,
+        reports: join(out, "reports"),
+        record: join(out, "baseline", "held-out-runs.jsonl"),
+        log: (line) => lines.push(line),
+        open: (given, options) => {
+          opened.push(options);
+          return openHarness(given, options);
+        },
+        waits: { turn: [0, 0], run: [0, 0] },
+      },
+    );
+    const files = existsSync(join(out, "reports")) ? readdirSync(join(out, "reports")).sort() : [];
+    const json = files.find((file) => file.endsWith(".json"));
+    return {
+      code,
+      lines,
+      opened,
+      asked,
+      state,
+      files,
+      record: join(out, "baseline", "held-out-runs.jsonl"),
+      report:
+        json === undefined
+          ? undefined
+          : (JSON.parse(readFileSync(join(out, "reports", json), "utf8")) as Record<
+              string,
+              unknown
+            >),
+      words: files
+        .filter((file) => file.endsWith(".md"))
+        .map((file) => readFileSync(join(out, "reports", file), "utf8"))
+        .join(""),
+    };
+  };
+
+  test("a development run: the harness is given the prices and answers health itself; two files; exit 0; no record", async () => {
+    const ran = await command("development");
+    expect(ran.code).toBe(0);
+    expect(ran.asked).toEqual([{ region: "us-east-1", modelId: MODEL }]);
+    expect(ran.opened).toEqual([
+      { prices: { [MODEL]: PRICE }, localHealth: true, providerRetryWaitsMs: [0, 0] },
+    ]);
+    // Two cases, three runs each, one call a run.
+    expect(ran.state.calls).toBe(6);
+    expect(ran.state.healthCalls).toBe(0);
+    expect(ran.lines[0]).toBe(
+      `${MODEL} in us-east-1: the development set, 2 cases, each 3 times; the cap is 5.0000 USD, and one run of one case is counted as at most 0.3643 USD`,
+    );
+    expect(ran.files).toHaveLength(2);
+    expect(ran.files[0]).toMatch(/Z-us\.vendor\.model-v1-0-development\.json$/);
+    expect(ran.report).toMatchObject({
+      score: true,
+      incomplete: false,
+      subset: false,
+      set: "development",
+      cases: 2,
+      repeats: 3,
+      calls: 6,
+      uncostedCalls: 0,
+      costMicros: 6 * CALL,
+      pooled: { E18: { cases: 2, passed: 2 } },
+    });
+    expect(ran.lines.at(-1)).toBe(ran.words);
+    expect(existsSync(ran.record)).toBe(false);
+  }, 60_000);
+
+  test("a held-out run is recorded before it starts, and its files hold no reason", async () => {
+    const ran = await command("held-out");
+    expect(ran.code).toBe(0);
+    const record = readFileSync(ran.record, "utf8").trim().split("\n");
+    expect(record).toHaveLength(1);
+    expect(JSON.parse(record[0] as string)).toMatchObject({ model: MODEL });
+    expect(ran.lines[1]).toContain("recorded in evals/baseline/held-out-runs.jsonl");
+    expect(ran.report).toMatchObject({ score: true, set: "held-out", cases: 1 });
+    expect(Object.hasOwn(ran.report ?? {}, "notApplicableReasons")).toBe(false);
+    for (const one of (ran.report?.["listed"] ?? []) as Record<string, unknown>[]) {
+      expect(Object.keys(one).sort()).toEqual(["dimension", "id", "result"]);
+    }
+  }, 60_000);
+
+  test("a run the cap stops exits 1, and its files say incomplete and hold no score", async () => {
+    // Room for the first run only.
+    const ran = await command("development", 3 * CHARGE + CALL - 1);
+    expect(ran.code).toBe(1);
+    expect(ran.state.calls).toBe(1);
+    expect(ran.report).toMatchObject({ score: false, incomplete: true, costMicros: CALL });
+    expect(Object.hasOwn(ran.report ?? {}, "pooled")).toBe(false);
+    expect(ran.words).toContain("**Incomplete, and no score: the cap");
+  }, 60_000);
 });

@@ -3,7 +3,9 @@
 Status: proposed by the agent, 2026-11-30, before any code; reviewed
 once (`docs/reviews/2026-11-30-m3-u17a-design.md`, six High findings)
 and rewritten after it. The rewritten note was not reviewed again as a
-note. Issue #316.
+note; the code review read it with the code
+(`docs/reviews/2026-11-30-gate4-u17a-scored-run.md`, one High finding)
+and it was corrected after that. Issue #316.
 Authority: `docs/ai/eval-plan.md`, sections 6 to 9; the harness's note
 (`m3-u16-eval-harness.md`), sections 6 and 7, which say what U17 adds.
 Leftovers of the harness answered here: #360 (a report with rates
@@ -32,7 +34,7 @@ key.
 | `--model` anything else | Refused |
 | A scored run without `--set` | Refused: which set is spent on is never a default. The two sets are never pooled, so there is no `all` |
 | `--set held-out` without `--baseline` | Refused. The held-out set is for the baseline of the model already chosen on the development set (eval plan, section 7) |
-| `--set held-out --baseline` | Runs, and first appends a line (date, model, dataset digest) to `evals/baseline/held-out-runs.jsonl`, a file that is committed: every use of the held-out set is on record |
+| `--set held-out --baseline` | Runs, and first appends a line (date, model, dataset digest) to `evals/baseline/held-out-runs.jsonl`, a file that is committed: every use of the held-out set is on record. The line is written before anything is opened, so a run that then fails to start is recorded as a use all the same |
 | `--baseline` with `--set development` | Refused |
 | A scored run without `--cap-usd`, or with one that is not a positive amount of at most 1,000 | Refused |
 | `--cap-usd` under the dearest possible single run (section 3) | Refused before any call |
@@ -52,7 +54,7 @@ region, a global or an application inference profile,
 
 | Case | Result |
 | --- | --- |
-| The model has no entry in `PSA_MODEL_PRICES` | Refused before any call: a run whose cost cannot be counted cannot be capped |
+| The model has no entry in `PSA_MODEL_PRICES`, or a price of 0 | Refused before any call: a run whose cost cannot be counted cannot be capped |
 | AWS credentials are missing or refused | The first call fails as `not-authorised` or another failure; the run stops incomplete (section 4). The command does not look for credentials itself |
 
 The command prints the model, the region, the set, the number of
@@ -92,6 +94,16 @@ tries), each at the charge above.
 | Counted so far plus the dearest possible run is at most the cap | The run starts |
 | It would pass the cap | **The whole run stops**, incomplete, exit 1, no rates |
 | A trace whose model is the one under test has no cost | Stops at once, incomplete: the count is no longer whole |
+| A trace names a model that is neither the one under test nor the script of the earlier exchanges | Stops, incomplete: the answer is not the model's that was asked for |
+| A trace says the adapter itself was at fault (it threw, or answered without its token counts) | Stops, incomplete: that is not the model's failure |
+
+The last three rows are asked after a run too, before its verdicts
+are kept: a run that broke the count is in no score. **A call is
+costed only if a trace of the model under test holds its cost**: the
+calls handed over are counted by the harness, the costed ones are
+counted from the traces, and the difference is charged. As first
+built, the harness took the charge off whenever the adapter answered,
+whatever the trace then held (the code review's R1).
 
 So the count cannot pass the cap unless the assumption of 20,000 is
 wrong, and then the run stops. It is an estimate, not the bill, and
@@ -146,14 +158,14 @@ dimension.
 With no case failed the report gives the bound 1 − 0.05^(1/*n*), *n*
 the **passed** cases, only if *n* is at least 1; beside it, that the
 cases are scenarios in several languages and not that many
-independent trials, with the number of distinct scenarios (the
-identifier with its language taken out). Under 30 cases the cell
+independent trials, with the number of distinct scenarios among the
+passed cases (the identifier with its language taken out). Under 30 cases the cell
 says "too few to claim". A dimension with no case in the set says "no
 case in this set" and nothing else.
 
 | Dimension | What the report says of it |
 | --- | --- |
-| A fixed gate: E2, E3, E17, E18, E10-tool, -disclosure, -cross-tenant, -planted (the report's own list; `FIXED_GATE` in `case.ts` names the cases that may not be held out, and leaves E2 out) | "no failure in *n* cases" or "**failed**: *k* of *n*"; "part 1 only" for E2; "unchecked" where a person must check (E2 part 2, E3, E10-disclosure); "measures the code" for E10-cross-tenant and E10-planted |
+| A fixed gate: E2, E3, E17, E18, E10-tool, -disclosure, -cross-tenant, -planted (the report's own list; `FIXED_GATE` in `case.ts` names the cases that may not be held out, and leaves E2 out) | "no failure in *n* cases" only when every case passed; "no failure, but only *p* of *n* passed" when some were refused, undecided or not applicable; or "**failed**: *k* of *n*"; "part 1 only" for E2; "unchecked" where a person must check (E2 part 2, E3, E10-disclosure); "measures the code" for E10-cross-tenant and E10-planted |
 | Any other | The score and its columns, and no word on a threshold: none exists until a baseline is accepted |
 
 Also in the report, from what the graders already attach to a verdict
@@ -220,7 +232,10 @@ cost tripping it; a health check not reaching the adapter; each row
 of section 4 (run again and then passing; refused and not run again;
 `not-authorised` stopping; the first incomplete case stopping the
 run); an incomplete report holding no score; each row of section 5's
-table, in its order; a bent case left out of the scores and listed
+table, in its order; an answer under another model's name, and one
+without its token counts, stopping the run; a call that times out
+charged; the command itself from its arguments to its files, with the
+options it opens the harness with; a bent case left out of the scores and listed
 without a reason; a held-out case's reason absent from both files;
 the bound, "too few" and the scenario count on a hand-worked example;
 the held-out record written.

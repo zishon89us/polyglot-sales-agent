@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import {
   type AdapterAnswer,
   bounded,
+  FAKE_MODEL,
   FakeLlmAdapter,
   type FakeStep,
   type Health,
@@ -101,18 +102,14 @@ export class CaseAdapter implements LlmAdapter {
     };
     this.calls.push(call);
     // Counted before the answer: a call that throws or never answers was
-    // handed to the provider all the same, and may be billed.
+    // handed to the provider all the same, and may be billed. Which calls
+    // left a counted cost is read from the traces, not decided here.
     this.#tally.calls += 1;
-    this.#tally.uncosted += 1;
     const answer = await this.#graded.generate(request, signal);
     if (signal.aborted) {
       // The client has stopped waiting: whatever comes now is not what the turn used.
       call.kind = "timeout";
       return answer;
-    }
-    if (answer.kind === "answer") {
-      // An answer leaves a trace with its tokens: its cost is counted there.
-      this.#tally.uncosted -= 1;
     }
     call.kind = answer.kind === "answer" ? "answer" : `${answer.kind}: ${answer.code}`;
     if (answer.kind === "answer") {
@@ -140,8 +137,6 @@ const said = (reply: string, claims: unknown, language: string): FakeStep => ({
 /** The calls of the graded turns that were handed to the model under test, over a whole run. */
 export interface Tally {
   calls: number;
-  /** Those that left no answer, and so no counted cost: a timeout, a failure, a fault. */
-  uncosted: number;
 }
 
 /** What a run has cost so far, as its own database's traces estimate it. */
@@ -154,7 +149,13 @@ export interface Spent {
   readonly largestInput: number;
   /** Traces of the named model that hold no cost: the sum is then not whole. */
   readonly modelTracesWithoutCost: number;
+  /** Traces that name a model that is neither the named one nor the script of the earlier exchanges. */
+  readonly foreignTraces: number;
+  /** Traces of a call in which the adapter itself was at fault. */
+  readonly faultTraces: number;
+  /** The calls of the graded turns handed to the model under test. */
   readonly calls: number;
+  /** Those of them with no trace of the named model that holds a cost: a timeout, a failure, a fault. */
   readonly uncosted: number;
 }
 
@@ -186,7 +187,7 @@ export async function openHarness(
     readonly localHealth?: boolean;
   } = {},
 ): Promise<Harness> {
-  const tally: Tally = { calls: 0, uncosted: 0 };
+  const tally: Tally = { calls: 0 };
   const database: TestDatabase = await createTestDatabase({ migrate: true });
   const appPool = new pg.Pool({ connectionString: database.url(APP_ROLE), max: 4 });
   const crossPool = new pg.Pool({ connectionString: database.url(CROSS_ROLE), max: 2 });
@@ -446,9 +447,13 @@ export async function openHarness(
                 coalesce(sum(input_tokens), 0)::text AS input,
                 coalesce(sum(output_tokens), 0)::text AS output,
                 coalesce(max(input_tokens), 0)::text AS largest,
-                (count(*) FILTER (WHERE model = $1 AND cost_micros IS NULL))::text AS without
+                (count(*) FILTER (WHERE model = $1 AND cost_micros IS NULL))::text AS without,
+                (count(*) FILTER (WHERE model = $1 AND cost_micros IS NOT NULL))::text AS costed,
+                (count(*) FILTER (WHERE model IS NOT NULL AND model <> $1 AND model <> $2))::text
+                  AS foreign_traces,
+                (count(*) FILTER (WHERE outcome = 'fault'))::text AS faults
          FROM ai_traces`,
-        [model],
+        [model, FAKE_MODEL],
       );
       const row = sum.rows[0] ?? {};
       return {
@@ -457,8 +462,11 @@ export async function openHarness(
         outputTokens: Number(row["output"]),
         largestInput: Number(row["largest"]),
         modelTracesWithoutCost: Number(row["without"]),
+        foreignTraces: Number(row["foreign_traces"]),
+        faultTraces: Number(row["faults"]),
         calls: tally.calls,
-        uncosted: tally.uncosted,
+        // A call is costed only if a trace of the named model holds its cost.
+        uncosted: Math.max(0, tally.calls - Number(row["costed"])),
       };
     },
     queued: async () =>

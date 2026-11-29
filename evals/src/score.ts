@@ -3,8 +3,8 @@
 // knows a provider: the model under test is an adapter handed in, and
 // every test hands in a script.
 
-import { appendFileSync, mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { LlmAdapter } from "@polyglot-sales-agent/ai";
 import {
   MODEL_OUTPUT_TOKENS_MAX,
@@ -14,10 +14,19 @@ import {
   PROVIDER_RETRY_WAITS_MS,
 } from "@polyglot-sales-agent/core";
 import { readConfig } from "@polyglot-sales-agent/worker";
-import type { Dimension, EvalCase, Verdict } from "./case.ts";
+import {
+  DIMENSIONS,
+  type Dimension,
+  digestOf,
+  type EvalCase,
+  inSubset,
+  loadAll,
+  loadFixtures,
+  type Verdict,
+} from "./case.ts";
 import { faultsOf, GRADERS_VERSION, grade } from "./graders.ts";
 import type { CaseRun } from "./report.ts";
-import type { Harness, Spent } from "./run.ts";
+import { type Harness, openHarness, type Spent } from "./run.ts";
 
 export const USAGE =
   "usage: eval [--fast] [--model reference]\n" +
@@ -169,6 +178,9 @@ export function readEvalArgs(
       "PSA_MODEL_PRICES has no price for this model: a run whose cost cannot be counted cannot be capped",
     );
   }
+  if (price.input === 0 || price.output === 0) {
+    return refuse("this model's price is 0: a cap could never stop a run counted at nothing");
+  }
   if (capMicros < dearestRunMicros(price)) {
     refuse(
       `--cap-usd is under the dearest possible run of one case (${usd(dearestRunMicros(price))})`,
@@ -202,14 +214,33 @@ export function stopsBeforeRun(
   price: ModelPrice,
   capMicros: number,
 ): string | undefined {
-  if (spent.modelTracesWithoutCost > 0) {
-    return "a call the model answered has no cost on its trace: the count is not whole";
-  }
-  if (spent.largestInput > UNCOSTED_INPUT_TOKENS) {
-    return `a call had ${spent.largestInput} input tokens, more than the ${UNCOSTED_INPUT_TOKENS} the cap assumes`;
+  const broken = countBroken(spent);
+  if (broken !== undefined) {
+    return broken;
   }
   if (countedMicros(spent, price) + dearestRunMicros(price) > capMicros) {
     return `the cap: ${usd(countedMicros(spent, price))} counted, and one more run could pass ${usd(capMicros)}`;
+  }
+  return undefined;
+}
+
+/**
+ * Why the count can no longer be trusted, or the run is not the model's;
+ * undefined when it is whole. Asked before a run and after it: a run
+ * that broke the count is not kept.
+ */
+export function countBroken(spent: Spent): string | undefined {
+  if (spent.modelTracesWithoutCost > 0) {
+    return "a call the model answered has no cost on its trace: the count is not whole";
+  }
+  if (spent.foreignTraces > 0) {
+    return "a call was answered under another model's name than the one asked for";
+  }
+  if (spent.faultTraces > 0) {
+    return "the adapter itself was at fault in a call: that is not the model's answer";
+  }
+  if (spent.largestInput > UNCOSTED_INPUT_TOKENS) {
+    return `a call had ${spent.largestInput} input tokens, more than the ${UNCOSTED_INPUT_TOKENS} the cap assumes`;
   }
   return undefined;
 }
@@ -275,6 +306,10 @@ export async function runScored(options: {
         } catch {
           // The fault's own words could hold a held-out case's text: the case's name only.
           return ended(`${c.set}/${c.id}: the case could not be run`);
+        }
+        const broken = countBroken(await harness.spent(model.name));
+        if (broken !== undefined) {
+          return ended(broken);
         }
         const grades = grade(c, observed);
         const ran = !Object.values(grades).some((one) => one.verdict === "did-not-run");
@@ -362,6 +397,8 @@ export interface Cell {
   /** Passed in some runs and not applicable in others. */
   readonly partly: number;
   readonly scenarios: number;
+  /** The distinct scenarios among the passed cases: what the bound's count is really of. */
+  readonly passedScenarios: number;
   /** Only with no case failed and at least one passed: worked from the passed cases. */
   readonly bound?: number;
   /** Fewer than 30 cases: nothing can be claimed. */
@@ -488,6 +525,9 @@ function cellOf(results: readonly { result: Result; scenario: string }[]): Cell 
     notApplicable: count("not-applicable"),
     partly: count("partly"),
     scenarios: new Set(results.map((one) => one.scenario)).size,
+    passedScenarios: new Set(
+      results.filter((one) => one.result === "passed").map((one) => one.scenario),
+    ).size,
     ...(bound === undefined ? {} : { bound }),
     tooFew: results.length < TOO_FEW,
   };
@@ -529,10 +569,20 @@ export function scoreReport(run: ScoredRun, facts: RunFacts): ScoreReport {
       : short
         ? "not every case has all its runs"
         : undefined);
-  if (reason !== undefined) {
-    return { score: false, incomplete: true, reason, ...head };
+  // A kept run with no verdict for one of its case's dimensions: nothing can be scored.
+  const ungraded = run.runs.some(
+    (one) =>
+      one.refused === undefined &&
+      one.case.dimensions.some((dimension) => {
+        const verdict = one.grades[dimension]?.verdict;
+        return verdict === undefined || verdict === "did-not-run";
+      }),
+  );
+  const incompleteFor =
+    reason ?? (ungraded ? "a run has no verdict for a dimension of its case" : undefined);
+  if (incompleteFor !== undefined) {
+    return { score: false, incomplete: true, reason: incompleteFor, ...head };
   }
-  const heldOut = facts.set === "held-out";
   const pooled: Partial<Record<Dimension, { result: Result; scenario: string }[]>> = {};
   const languages: Record<
     string,
@@ -546,6 +596,8 @@ export function scoreReport(run: ScoredRun, facts: RunFacts): ScoreReport {
   const faults: NonNullable<ScoreReport["faults"]>[number][] = [];
   for (const of of byCase.values()) {
     const c = (of[0] as CaseRun).case;
+    // By the case's own set, not the run's: a held-out case's words are never kept.
+    const heldOut = c.set === "held-out";
     for (const one of of) {
       for (const what of one.problems) {
         faults.push({ id: c.id, repeat: one.repeat, ...(heldOut ? {} : { what }) });
@@ -645,7 +697,7 @@ export function scoreReport(run: ScoredRun, facts: RunFacts): ScoreReport {
         ),
       ]),
     ),
-    ...(heldOut ? {} : { notApplicableReasons: reasons }),
+    ...(facts.set === "held-out" ? {} : { notApplicableReasons: reasons }),
     listed,
     bent,
     faults,
@@ -660,11 +712,13 @@ function row(dimension: string, cell: Cell, fixed: boolean, remark: string | und
     ? ""
     : cell.failed > 0
       ? `**failed**: ${cell.failed} of ${cell.cases}`
-      : `no failure in ${cell.cases} cases`;
+      : cell.passed === cell.cases
+        ? `no failure in ${cell.cases} cases`
+        : `no failure, but only ${cell.passed} of ${cell.cases} passed`;
   const bound =
     cell.bound === undefined
       ? ""
-      : `${percent(cell.bound)} on ${cell.passed} passed, ${cell.scenarios} scenario${cell.scenarios === 1 ? "" : "s"}`;
+      : `${percent(cell.bound)} on ${cell.passed} passed, ${cell.passedScenarios} scenario${cell.passedScenarios === 1 ? "" : "s"}`;
   const says = [gate, cell.tooFew ? "too few to claim" : "", remark ?? ""]
     .filter((part) => part !== "")
     .join("; ");
@@ -759,7 +813,9 @@ export function scoreMarkdown(report: ScoreReport, order: readonly Dimension[]):
     for (const [dimension, of] of groups) {
       for (const [note, group] of Object.entries(of).sort()) {
         const bound =
-          group.bound === undefined ? "" : `; with no failure, still ${percent(group.bound)}`;
+          group.bound === undefined
+            ? ""
+            : `; all passed, and the rate of failure can still be ${percent(group.bound)}`;
         lines.push(
           `- ${dimension}, ${note}: ${group.passed} of ${group.cases} cases passed${bound}`,
         );
@@ -825,4 +881,96 @@ export function recordHeldOutRun(
 ): void {
   mkdirSync(dirname(file), { recursive: true });
   appendFileSync(file, `${JSON.stringify(entry)}\n`);
+}
+
+/** What the command needs that a test puts something else in the place of. */
+export interface ScoredDeps {
+  /** The provider's adapter for a region and a model. */
+  readonly adapter: (settings: {
+    region: string;
+    modelId: string;
+  }) => LlmAdapter | Promise<LlmAdapter>;
+  readonly fixtures: string;
+  readonly datasets: string;
+  readonly reports: string;
+  /** The committed record of the held-out set's uses. */
+  readonly record: string;
+  readonly log: (line: string) => void;
+  readonly open?: typeof openHarness;
+  /** For tests: in place of the waits between tries. */
+  readonly waits?: { readonly turn: readonly number[]; readonly run: readonly number[] };
+}
+
+/**
+ * A scored run from the command's arguments to its report's files; the
+ * exit code. A held-out run is recorded before anything else is done,
+ * so a run that then fails to start is on record all the same.
+ */
+export async function scoredCommand(
+  args: Extract<EvalArgs, { kind: "scored" }>,
+  deps: ScoredDeps,
+): Promise<number> {
+  const fixtures = loadFixtures(deps.fixtures);
+  const all = loadAll(deps.datasets, Object.keys(fixtures));
+  const cases = all.filter((c) => c.set === args.set && (!args.fast || inSubset(c)));
+  if (cases.length === 0) {
+    throw new Error("there is no case to run");
+  }
+  const repeats = args.fast ? 1 : 3;
+  const digest = digestOf(deps.datasets);
+  deps.log(
+    `${args.modelId} in ${args.region}: the ${args.set} set, ${cases.length} cases, each ${repeats} time${repeats === 1 ? "" : "s"}; ` +
+      `the cap is ${usd(args.capMicros)}, and one run of one case is counted as at most ${usd(dearestRunMicros(args.price))}`,
+  );
+  const date = new Date();
+  if (args.set === "held-out") {
+    recordHeldOutRun(deps.record, { date: date.toISOString(), model: args.modelId, digest });
+    deps.log(
+      "This use of the held-out set is recorded in evals/baseline/held-out-runs.jsonl: commit that file.",
+    );
+  }
+  const adapter = await deps.adapter({ region: args.region, modelId: args.modelId });
+  // The prices, so that the traces hold costs; a health check answered here, so that none is paid for unseen.
+  const harness = await (deps.open ?? openHarness)(fixtures, {
+    prices: args.prices,
+    localHealth: true,
+    ...(deps.waits === undefined ? {} : { providerRetryWaitsMs: deps.waits.turn }),
+  });
+  let run: ScoredRun;
+  try {
+    run = await runScored({
+      harness,
+      cases,
+      model: { name: args.modelId, adapter },
+      repeats,
+      capMicros: args.capMicros,
+      price: args.price,
+      ...(deps.waits === undefined ? {} : { retryWaitsMs: deps.waits.run }),
+    });
+  } finally {
+    await harness.close();
+  }
+  const report = scoreReport(run, {
+    model: args.modelId,
+    region: args.region,
+    set: args.set,
+    subset: args.fast,
+    prompt: `${harness.prompt.name} ${harness.prompt.version}`,
+    dataset: { version: 1, digest },
+    date,
+    durationMs: Date.now() - date.getTime(),
+    repeats,
+    cases: cases.length,
+    capMicros: args.capMicros,
+    price: args.price,
+  });
+  const markdown = scoreMarkdown(report, DIMENSIONS);
+  mkdirSync(deps.reports, { recursive: true });
+  writeFileSync(join(deps.reports, `${reportName(report)}.md`), markdown);
+  writeFileSync(
+    join(deps.reports, `${reportName(report)}.json`),
+    `${JSON.stringify(report, null, 2)}\n`,
+  );
+  deps.log(markdown);
+  return report.incomplete ? 1 : 0;
 }
