@@ -44,3 +44,11 @@ export function batchWindowClosesAt(latest: number, first: number | undefined): 
 export const RATE_LIMIT_MESSAGES = 20;
 export const RATE_WINDOW_MINUTES = 5;
 export const RATE_PAUSE_MINUTES = 15;
+
+/**
+ * The turn cap (US-C6, 4; NFR-C2): a session is handed over when it has
+ * had this many turns in which the model was called. With the rounds of
+ * tools a turn may have, no session makes more than five times this many
+ * calls.
+ */
+export const TURN_CAP = 30;

@@ -1443,6 +1443,21 @@ describe("settings", () => {
     ).toHaveLength(64);
   });
 
+  test("the daily token budget is optional, and anything but a whole number above zero is refused (M3 unit U12)", () => {
+    expect(readConfig(complete).dailyTokenBudget).toBeUndefined();
+    expect(readConfig({ ...complete, PSA_DAILY_TOKEN_BUDGET: "  " }).dailyTokenBudget).toBe(
+      undefined,
+    );
+    expect(readConfig({ ...complete, PSA_DAILY_TOKEN_BUDGET: " 250000 " }).dailyTokenBudget).toBe(
+      250_000,
+    );
+    for (const budget of ["0", "-5", "1.5", "1e6", "many", "0100", "9".repeat(16)]) {
+      expect(() => readConfig({ ...complete, PSA_DAILY_TOKEN_BUDGET: budget })).toThrow(
+        "worker: PSA_DAILY_TOKEN_BUDGET must be a whole number above zero, or not set",
+      );
+    }
+  });
+
   test("the prices of models are read, and a wrong one stops the worker, named and not repeated (design note M3 U6, C11)", () => {
     expect(
       readConfig({

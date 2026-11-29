@@ -75,6 +75,7 @@ export {
   joinHandover,
   type MessageToSend,
   markNotAnswering,
+  modelUse,
   type NextSend,
   type ReplyChecksRecord,
   raiseEmergency,

@@ -35,6 +35,12 @@ export interface WorkerConfig {
   readonly modelAdapter: typeof STAND_IN_ECHO;
   /** The text the prompt carries so that a reply that repeats it can be stopped. */
   readonly promptCanary: string;
+  /**
+   * How many tokens a tenant's calls may spend in its day before its
+   * sessions are handed over; one number for every tenant. Not set: no
+   * budget (open question OQ-7 has no measured number yet).
+   */
+  readonly dailyTokenBudget?: number;
 }
 
 export function readConfig(env: Readonly<Record<string, string | undefined>>): WorkerConfig {
@@ -55,6 +61,12 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): W
     environmentProblem = (error as Error).message;
   }
   const prices = readModelPrices(env["PSA_MODEL_PRICES"]);
+  // Optional: not set, or set to nothing, is no budget. Anything else but
+  // a whole number above zero is refused, so that a mistyped budget does
+  // not start as none.
+  const budgetText = env["PSA_DAILY_TOKEN_BUDGET"]?.trim() ?? "";
+  const budgetValid = /^[1-9][0-9]{0,14}$/.test(budgetText);
+  const budget = budgetText === "" || !budgetValid ? undefined : Number(budgetText);
   const config: WorkerConfig = {
     environment,
     appDatabaseUrl: need("PSA_DB_APP_URL"),
@@ -69,6 +81,7 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): W
     modelPrices: prices.ok ? prices.prices : {},
     modelAdapter: STAND_IN_ECHO,
     promptCanary: need("PSA_PROMPT_CANARY"),
+    ...(budget === undefined ? {} : { dailyTokenBudget: budget }),
   };
   const adapter = need("PSA_MODEL_ADAPTER");
   const problems = missing.map((name) => `${name} is not set`);
@@ -79,6 +92,9 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): W
   }
   if (config.promptCanary !== "" && !/^[A-Za-z0-9]{16,64}$/.test(config.promptCanary)) {
     problems.push("PSA_PROMPT_CANARY must be 16 to 64 letters and digits");
+  }
+  if (budgetText !== "" && !budgetValid) {
+    problems.push("PSA_DAILY_TOKEN_BUDGET must be a whole number above zero, or not set");
   }
   if (!prices.ok) {
     // A wrong price is worse than no price: the worker does not start.

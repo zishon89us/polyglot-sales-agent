@@ -52,7 +52,8 @@ export type SendReport = (
     | "handed-over"
     | "opted-out"
     | "opted-in"
-    | "staff-notice-not-sent",
+    | "staff-notice-not-sent"
+    | "limit-reached",
   code: string,
 ) => void;
 
@@ -162,7 +163,13 @@ export function createHandlers(options: HandlerOptions): Record<string, JobHandl
   return {
     async [PROCESS_CONVERSATION_JOB](job) {
       const { tenantId, conversationId } = ids(job);
-      const turn = await beginTurn(options.app, tenantId, conversationId, options.clock?.());
+      const turn = await beginTurn(
+        options.app,
+        tenantId,
+        conversationId,
+        options.clock?.(),
+        options.model.dailyTokenBudget,
+      );
       if (turn.kind === "busy") {
         return { deferMs: BUSY_WAIT_MS };
       }
@@ -208,6 +215,11 @@ export function createHandlers(options: HandlerOptions): Record<string, JobHandl
       if (outcome.kind === "ended" && outcome.end === "handed-over") {
         // The session was handed over while the turn ran: its reply is not sent.
         options.report?.("turn-skipped", "handed-over");
+      }
+      if (outcome.kind === "ended" && outcome.limit !== undefined) {
+        // A session stopped at the turn cap, or a tenant at its budget:
+        // the second silences a business, and an operator must see it.
+        options.report?.("limit-reached", outcome.limit);
       }
       if (outcome.kind === "ended" && outcome.handedOver !== undefined) {
         // One line for each reason the handover now has: a model that

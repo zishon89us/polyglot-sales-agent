@@ -30,6 +30,7 @@ import {
   TOOL_RUN_TIMEOUT_MS,
   TOOL_STATEMENT_TIMEOUT_MS,
   type ToolOutcome,
+  TURN_CAP,
   UNCONFIRMED,
 } from "@polyglot-sales-agent/core";
 import { type Database, poolOf } from "./connect.ts";
@@ -111,11 +112,24 @@ function noConversation(where: string): Error {
  *
  * `now` is for tests.
  */
+/** The turns of a session in which the model was called: `$session` is the parameter's place. */
+const turnsOf = (session: string): string =>
+  `(SELECT count(DISTINCT a.turn_id)::int FROM ai_traces a WHERE a.session_id = ${session})`;
+/** The tokens a tenant's calls have spent since its day began, in its time zone, as of `at`. */
+const spentToday = (tenant: string, at: string): string =>
+  `(SELECT coalesce(sum(coalesce(a.input_tokens, 0) + coalesce(a.output_tokens, 0)), 0)
+    FROM ai_traces a JOIN tenants z ON z.id = a.tenant_id
+    WHERE a.tenant_id = ${tenant}
+      AND a.started_at >= date_trunc('day', ${at}::timestamptz AT TIME ZONE z.time_zone)
+                          AT TIME ZONE z.time_zone)`;
+
 export function beginTurn(
   app: Database,
   tenantId: string,
   conversationId: string,
   now?: Date,
+  /** The daily token budget, when one is set: at it, as at the turn cap, a reply that waits is not discarded. */
+  dailyTokenBudget?: number,
 ): Promise<TurnStart> {
   return withTenant(poolOf(app), tenantId, async (tx) => {
     if (!(await lockConversation(tx, conversationId))) {
@@ -187,8 +201,12 @@ export function beginTurn(
            AND unknown_outcomes = 0
            AND $2::timestamptz - greatest(created_at, send_not_before)
                <= $3::double precision * interval '1 millisecond'
+           -- At the turn cap, and at the budget, no other answer will be
+           -- made: the one that waits is sent.
+           AND ${turnsOf("$1")} < $4
+           AND ($5::bigint IS NULL OR ${spentToday("$6", "$2")} < $5::bigint)
          RETURNING id`,
-        [session.id, at, SEND_EXPIRES_MS],
+        [session.id, at, SEND_EXPIRES_MS, TURN_CAP, dailyTokenBudget ?? null, tenantId],
       );
       if (dropped.rowCount > 0) {
         await tx.query(
@@ -282,6 +300,8 @@ export async function finishTurn(
       readonly reasons: readonly HandoverReason[];
       readonly tell: HandoverTell;
       readonly answerIsAutomated?: boolean;
+      /** A reply that still waits to be sent is sent all the same (the turn cap, the budget). */
+      readonly keepReplies?: boolean;
       readonly done?: (result: HandoverResult) => void;
     };
     /**
@@ -369,6 +389,7 @@ export async function finishTurn(
         ...(handover.answerIsAutomated === undefined
           ? {}
           : { answerIsAutomated: handover.answerIsAutomated }),
+        ...(handover.keepReplies === true ? { keepReplies: true } : {}),
       });
       if (made?.checks !== undefined) {
         await insertChecks(tx, tenantId, turn.sessionId, made.turnId, at, made.checks);
@@ -838,6 +859,38 @@ export function applyRateLimit(
     });
     await drop();
     return "pause-started";
+  });
+}
+
+/**
+ * What a session and its tenant have used of the model (design note M3
+ * U12b): the turns of the session in which the model was called, and the
+ * tokens of the tenant's calls since its day began, in its time zone.
+ * Read from the record every call leaves.
+ */
+export function modelUse(
+  app: Database,
+  tenantId: string,
+  sessionId: string,
+  given: {
+    /** Whether the day's tokens are wanted: they are summed only when a budget is set. */
+    readonly tokens: boolean;
+    readonly now?: Date;
+  },
+): Promise<{ readonly turns: number; readonly tokensToday: number }> {
+  return withTenant(poolOf(app), tenantId, async (tx) => {
+    const at = await stamp(tx, given.now);
+    const used = await tx.query<{ turns: number; tokens: string }>(
+      `SELECT ${turnsOf("$2")} AS turns,
+              ${given.tokens ? spentToday("$1", "$3") : "0"}::text AS tokens
+       FROM tenants t WHERE t.id = $1 AND $3::timestamptz IS NOT NULL`,
+      [tenantId, sessionId, at],
+    );
+    const row = used.rows[0];
+    if (row === undefined) {
+      throw new Error("model use for a tenant that is not there");
+    }
+    return { turns: row.turns, tokensToday: Number(row.tokens) };
   });
 }
 
