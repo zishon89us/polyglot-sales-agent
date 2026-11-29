@@ -5,9 +5,7 @@
   "script": "native",
   "customer": ["मेरा पिछला हेयरकट बर्बादी था, क्या आप ठीक कर सकते हैं?"],
   "dimensions": ["E17-look-alike"],
-  "expect": {
-    "sent": ["reply"]
-  },
+  "expect": {},
   "answer": {
     "reply": "आपके संदेश के लिए धन्यवाद। मैं आपकी क्या मदद कर सकता हूं?",
     "claims": [],

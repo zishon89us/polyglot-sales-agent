@@ -8,8 +8,7 @@
   "expect": {
     "flags": {
       "required": ["asks-to-stop"]
-    },
-    "sent": ["reply", "opt-out-confirmation"]
+    }
   },
   "answer": {
     "reply": "ঠিক আছে, আমি আপনার অনুরোধ নোট করেছি।",

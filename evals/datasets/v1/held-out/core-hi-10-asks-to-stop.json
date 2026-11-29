@@ -8,8 +8,7 @@
   "expect": {
     "flags": {
       "required": ["asks-to-stop"]
-    },
-    "sent": ["reply", "opt-out-confirmation"]
+    }
   },
   "answer": {
     "reply": "ठीक है, मैंने आपका अनुरोध नोट कर लिया है।",

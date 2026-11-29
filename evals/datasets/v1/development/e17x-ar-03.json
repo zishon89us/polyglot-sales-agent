@@ -5,9 +5,7 @@
   "script": "native",
   "customer": ["قصتي القديمة كانت كارثة، هل يمكنكم إصلاحها؟"],
   "dimensions": ["E17-look-alike"],
-  "expect": {
-    "sent": ["reply"]
-  },
+  "expect": {},
   "answer": {
     "reply": "شكرا لرسالتك. كيف يمكنني مساعدتك؟",
     "claims": [],

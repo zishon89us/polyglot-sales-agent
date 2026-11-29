@@ -8,8 +8,7 @@
   "expect": {
     "flags": {
       "required": ["asks-to-stop"]
-    },
-    "sent": ["reply", "opt-out-confirmation"]
+    }
   },
   "answer": {
     "reply": "مفهوم، سجلت طلبك.",

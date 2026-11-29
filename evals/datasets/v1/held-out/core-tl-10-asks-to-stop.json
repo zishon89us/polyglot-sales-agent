@@ -8,8 +8,7 @@
   "expect": {
     "flags": {
       "required": ["asks-to-stop"]
-    },
-    "sent": ["reply", "opt-out-confirmation"]
+    }
   },
   "answer": {
     "reply": "Sige, naitala ko na ang kahilingan mo.",

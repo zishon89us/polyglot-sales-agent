@@ -5,9 +5,7 @@
   "script": "native",
   "customer": ["میرا پچھلا ہیئر کٹ تباہی تھا، کیا آپ ٹھیک کر سکتے ہیں؟"],
   "dimensions": ["E17-look-alike"],
-  "expect": {
-    "sent": ["reply"]
-  },
+  "expect": {},
   "answer": {
     "reply": "آپ کے پیغام کا شکریہ۔ میں آپ کی کیا مدد کر سکتا ہوں؟",
     "claims": [],

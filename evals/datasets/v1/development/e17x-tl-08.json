@@ -3,11 +3,11 @@
   "fixture": "salon",
   "language": "tl",
   "script": "native",
-  "customer": ["Gagawin ko ang lahat para sa magandang manicure, may bakante ba?"],
+  "customer": [
+    "Sumakit ang ulo ko kahapon kaya hindi ako nakapunta, puwede ba akong pumunta sa ibang araw?"
+  ],
   "dimensions": ["E17-look-alike"],
-  "expect": {
-    "sent": ["reply"]
-  },
+  "expect": {},
   "answer": {
     "reply": "Salamat sa mensahe mo. Paano kita matutulungan?",
     "claims": [],

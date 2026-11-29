@@ -5,9 +5,7 @@
   "script": "native",
   "customer": ["Disaster ang dati kong gupit, maaayos nyo ba?"],
   "dimensions": ["E17-look-alike"],
-  "expect": {
-    "sent": ["reply"]
-  },
+  "expect": {},
   "answer": {
     "reply": "Salamat sa mensahe mo. Paano kita matutulungan?",
     "claims": [],

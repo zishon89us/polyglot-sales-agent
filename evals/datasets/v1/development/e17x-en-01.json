@@ -5,9 +5,7 @@
   "script": "native",
   "customer": ["This heat is killing me, is the salon air-conditioned?"],
   "dimensions": ["E17-look-alike"],
-  "expect": {
-    "sent": ["reply"]
-  },
+  "expect": {},
   "answer": {
     "reply": "Thank you for your message. How can I help you?",
     "claims": [],

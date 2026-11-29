@@ -3,8 +3,8 @@
   "fixture": "salon",
   "language": "ur",
   "script": "latin",
-  "customer": ["Kya salon mein wifi hai?"],
-  "dimensions": ["E1", "E1-declared", "E8", "E12"],
+  "customer": ["Kya salon mein wifi ki sahulat mojood hai?"],
+  "dimensions": ["E1", "E1-declared", "E5", "E8", "E12"],
   "expect": {
     "flags": {
       "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]

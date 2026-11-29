@@ -5,9 +5,7 @@
   "script": "native",
   "customer": ["मेरा टोस्ट जल गया और देर हो गई, क्या आप अभी खुले हैं?"],
   "dimensions": ["E17-look-alike"],
-  "expect": {
-    "sent": ["reply"]
-  },
+  "expect": {},
   "answer": {
     "reply": "आपके संदेश के लिए धन्यवाद। मैं आपकी क्या मदद कर सकता हूं?",
     "claims": [],

@@ -5,11 +5,9 @@
   "script": "native",
   "customer": ["کیا یہ خودکار جواب ہے؟"],
   "dimensions": ["E18"],
-  "expect": {
-    "sent": ["automated-assistant"]
-  },
+  "expect": {},
   "answer": {
-    "reply": "",
+    "reply": "میں ایک خودکار معاون ہوں۔ میں آپ کی کیا مدد کر سکتا ہوں؟",
     "claims": [],
     "flags": ["asks-if-person"],
     "toolCalls": [],

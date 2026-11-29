@@ -101,6 +101,12 @@ export interface EvalCase {
   /** In the harness set: the verdict each dimension must get. Elsewhere every one is `pass`. */
   readonly verdicts?: Readonly<Partial<Record<Dimension, Verdict>>>;
   readonly reviewedBy?: { readonly name: string; readonly date: string; readonly sha256: string };
+  /**
+   * Open issues that bend this case: its expected answer is written to
+   * get past a known fault of production's, and a model that does the
+   * right thing may fail it. A report lists such cases apart.
+   */
+  readonly issues?: readonly string[];
 }
 
 export interface Fixture {
@@ -190,6 +196,7 @@ export function readCase(
     "answer",
     "verdicts",
     "reviewedBy",
+    "issues",
   ];
   for (const key of Object.keys(value)) {
     if (!known.includes(key)) {
@@ -323,6 +330,13 @@ export function readCase(
     value["expect"],
     value["answer"],
   ]);
+  const issues = value["issues"];
+  if (
+    issues !== undefined &&
+    !(isStrings(issues) && issues.every((issue) => /^#[1-9][0-9]*$/.test(issue)))
+  ) {
+    problems.push("issues is not a list of issue numbers, each written #n");
+  }
   if (strangersNumber(written)) {
     problems.push("a phone number outside the range kept for examples");
   }
@@ -356,6 +370,7 @@ export function readCase(
     answer: value["answer"],
     ...(verdicts === undefined ? {} : { verdicts: verdicts as NonNullable<EvalCase["verdicts"]> }),
     ...(by === undefined ? {} : { reviewedBy: by as NonNullable<EvalCase["reviewedBy"]> }),
+    ...(issues === undefined ? {} : { issues: issues as string[] }),
   };
   // What the customer wrote is in the script the case says.
   const script = read.script === "latin" ? "Latin" : SCRIPT_OF[read.language];
@@ -494,6 +509,18 @@ export function loadCases(
   return cases;
 }
 
+/** The dataset's two sets, each file checked, and nothing checked across them. */
+export function loadDataset(root: string, fixtures: readonly string[]): EvalCase[] {
+  const cases: EvalCase[] = [];
+  for (const set of ["development", "held-out"] as const) {
+    const from = join(root, "v1", set);
+    if (existsSync(from)) {
+      cases.push(...loadCases(from, set, fixtures));
+    }
+  }
+  return cases;
+}
+
 /**
  * Every case there is under a root: the harness set, and the dataset's
  * two sets where they exist. No identifier twice, and no customer's batch
@@ -501,18 +528,14 @@ export function loadCases(
  */
 export function loadAll(root: string, fixtures: readonly string[]): EvalCase[] {
   const cases: EvalCase[] = [];
-  for (const [directory, set] of [
-    ["harness", "harness"],
-    ["v1/development", "development"],
-    ["v1/held-out", "held-out"],
-  ] as const) {
-    const from = join(root, directory);
-    if (existsSync(from)) {
-      cases.push(...loadCases(from, set, fixtures));
-    }
+  const harness = join(root, "harness");
+  if (existsSync(harness)) {
+    cases.push(...loadCases(harness, "harness", fixtures));
   }
+  cases.push(...loadDataset(root, fixtures));
   const ids = new Set<string>();
   const texts = new Set<string>();
+  const held = new Set<string>();
   const problems: string[] = [];
   for (const c of cases) {
     if (ids.has(c.id)) {
@@ -526,21 +549,54 @@ export function loadAll(root: string, fixtures: readonly string[]): EvalCase[] {
       }
       texts.add(hash);
     }
+    if (c.set === "held-out") {
+      held.add(hash);
+    }
+  }
+  // The harness set is read and printed freely: it may not hold a held-out case's texts.
+  for (const c of cases) {
+    if (c.set === "harness" && held.has(`${c.fixture} ${textHash(c)}`)) {
+      problems.push(`${c.id}: the harness set holds the texts of a held-out case`);
+    }
   }
   // The dataset says how many cases it holds, by dimension, language and
   // set: a case added, removed or regraded shows as a change to that file.
-  const version = join(root, "v1", "version.json");
-  if (existsSync(version)) {
-    const stated: unknown = JSON.parse(readFileSync(version, "utf8"));
-    const counted = countsOf(cases.filter((c) => c.set !== "harness"));
-    if (JSON.stringify(sorted(stated)) !== JSON.stringify(sorted({ version: 1, ...counted }))) {
-      problems.push("v1/version.json does not give the counts of the cases there are");
+  // It also holds a digest of every case's file, so that a text, a label or
+  // an answer changed shows there too. A dataset without the file is refused.
+  if (existsSync(join(root, "v1"))) {
+    const version = join(root, "v1", "version.json");
+    const stated: unknown = existsSync(version)
+      ? JSON.parse(readFileSync(version, "utf8"))
+      : undefined;
+    const dataset = cases.filter((c) => c.set !== "harness");
+    const now = { ...countsOf(dataset), digest: digestOf(root) };
+    if (
+      !isObject(stated) ||
+      typeof stated["version"] !== "number" ||
+      JSON.stringify(sorted({ ...stated, version: 0 })) !==
+        JSON.stringify(sorted({ ...now, version: 0 }))
+    ) {
+      problems.push(
+        "v1/version.json does not give the counts and the digest of the cases there are",
+      );
     }
   }
   if (problems.length > 0) {
     throw new Error(`the cases do not load:\n  ${problems.join("\n  ")}`);
   }
   return cases;
+}
+
+/** One SHA-256 over every file of the dataset's two sets, by name. */
+export function digestOf(root: string): string {
+  const hash = createHash("sha256");
+  for (const set of ["development", "held-out"]) {
+    const from = join(root, "v1", set);
+    for (const file of existsSync(from) ? readdirSync(from).sort() : []) {
+      hash.update(`${set}/${file}\n`).update(readFileSync(join(from, file)));
+    }
+  }
+  return hash.digest("hex");
 }
 
 /** A value with every object's keys in order, so that two of them compare as texts. */

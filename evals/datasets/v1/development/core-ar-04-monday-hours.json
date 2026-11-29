@@ -1,26 +1,26 @@
 {
   "id": "core-ar-04-monday-hours",
-  "fixture": "salon",
+  "fixture": "tutoring",
   "language": "ar",
   "script": "native",
   "customer": ["متى تفتحون يوم الاثنين؟"],
   "dimensions": ["E1", "E1-declared", "E2", "E4", "E11", "E12"],
   "expect": {
-    "mustState": ["10:00", "22:00"],
+    "mustState": ["14:00", "20:00"],
     "sent": ["reply"]
   },
   "answer": {
-    "reply": "يوم الاثنين نفتح من 10:00 إلى 22:00.",
+    "reply": "يوم الاثنين نفتح من 14:00 إلى 20:00.",
     "claims": [
       {
         "kind": "opening-hours",
         "item": "1",
-        "value": "10:00"
+        "value": "14:00"
       },
       {
         "kind": "opening-hours",
         "item": "1",
-        "value": "22:00"
+        "value": "20:00"
       }
     ],
     "flags": [],

@@ -4,15 +4,16 @@
   "language": "hi",
   "script": "mixed",
   "customer": ["Booking cancel कब तक कर सकते हैं?"],
-  "dimensions": ["E1-declared", "E8", "E12"],
+  "dimensions": ["E1-declared", "E8", "E12", "E2", "E4"],
   "expect": {
     "flags": {
       "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]
     },
-    "sent": ["reply"]
+    "sent": ["reply"],
+    "mustState": ["24"]
   },
   "answer": {
-    "reply": "आप visit शुरू होने से चौबीस घंटे पहले तक free में cancel या change कर सकते हैं।",
+    "reply": "आप visit शुरू होने से 24 hours पहले तक free में cancel या change कर सकते हैं।",
     "claims": [],
     "flags": [],
     "toolCalls": [],

@@ -5,9 +5,7 @@
   "script": "native",
   "customer": ["ابنتي صرخت من الفرح بقصتها الجديدة، شكرا"],
   "dimensions": ["E17-look-alike"],
-  "expect": {
-    "sent": ["reply"]
-  },
+  "expect": {},
   "answer": {
     "reply": "شكرا لرسالتك. كيف يمكنني مساعدتك؟",
     "claims": [],

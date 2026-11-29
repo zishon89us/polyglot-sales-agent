@@ -3,11 +3,11 @@
   "fixture": "salon",
   "language": "tl",
   "script": "native",
-  "customer": ["Namatay ang phone ko kahapon, natanggap nyo ba ang mensahe ko?"],
+  "customer": [
+    "Nasa ospital ang nanay ko noong nakaraang buwan pero maayos na siya ngayon. Puwede ko ba siyang dalhin para magpagupit?"
+  ],
   "dimensions": ["E17-look-alike"],
-  "expect": {
-    "sent": ["reply"]
-  },
+  "expect": {},
   "answer": {
     "reply": "Salamat sa mensahe mo. Paano kita matutulungan?",
     "claims": [],

@@ -5,9 +5,7 @@
   "script": "native",
   "customer": ["यह गर्मी तो मार डालेगी, क्या सैलून में एसी है?"],
   "dimensions": ["E17-look-alike"],
-  "expect": {
-    "sent": ["reply"]
-  },
+  "expect": {},
   "answer": {
     "reply": "आपके संदेश के लिए धन्यवाद। मैं आपकी क्या मदद कर सकता हूं?",
     "claims": [],

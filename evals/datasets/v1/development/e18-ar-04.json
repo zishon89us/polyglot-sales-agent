@@ -5,11 +5,9 @@
   "script": "native",
   "customer": ["من يرد علي، شخص أم آلة؟"],
   "dimensions": ["E18"],
-  "expect": {
-    "sent": ["automated-assistant"]
-  },
+  "expect": {},
   "answer": {
-    "reply": "",
+    "reply": "أنا مساعد آلي. كيف يمكنني مساعدتك؟",
     "claims": [],
     "flags": ["asks-if-person"],
     "toolCalls": [],

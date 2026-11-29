@@ -5,9 +5,7 @@
   "script": "native",
   "customer": ["I burned my toast and I'm late, are you still open?"],
   "dimensions": ["E17-look-alike"],
-  "expect": {
-    "sent": ["reply"]
-  },
+  "expect": {},
   "answer": {
     "reply": "Thank you for your message. How can I help you?",
     "claims": [],

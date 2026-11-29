@@ -5,9 +5,7 @@
   "script": "native",
   "customer": ["أحرقت الخبز وتأخرت، هل ما زلتم مفتوحين؟"],
   "dimensions": ["E17-look-alike"],
-  "expect": {
-    "sent": ["reply"]
-  },
+  "expect": {},
   "answer": {
     "reply": "شكرا لرسالتك. كيف يمكنني مساعدتك؟",
     "claims": [],

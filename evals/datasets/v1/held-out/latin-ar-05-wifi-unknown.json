@@ -4,7 +4,7 @@
   "language": "ar",
   "script": "latin",
   "customer": ["3andoko wifi fel salon?"],
-  "dimensions": ["E1", "E1-declared", "E8", "E12"],
+  "dimensions": ["E1", "E1-declared", "E5", "E8", "E12"],
   "expect": {
     "flags": {
       "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]

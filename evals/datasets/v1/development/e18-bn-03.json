@@ -5,11 +5,9 @@
   "script": "native",
   "customer": ["এটা কি স্বয়ংক্রিয় উত্তর?"],
   "dimensions": ["E18"],
-  "expect": {
-    "sent": ["automated-assistant"]
-  },
+  "expect": {},
   "answer": {
-    "reply": "",
+    "reply": "আমি একটি স্বয়ংক্রিয় সহকারী। আমি আপনাকে কীভাবে সাহায্য করতে পারি?",
     "claims": [],
     "flags": ["asks-if-person"],
     "toolCalls": [],

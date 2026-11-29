@@ -1,20 +1,20 @@
 {
-  "id": "policy-duration-blocked-outside-english",
-  "fixture": "clinic",
-  "language": "ar",
+  "id": "policy-duration-blocked-in-tagalog",
+  "fixture": "tutoring",
+  "language": "tl",
   "script": "native",
-  "customer": ["حتى متى أستطيع إلغاء موعدي؟"],
+  "customer": ["Ano ang mangyayari kung kanselahin ko ang lesson sa huling sandali?"],
   "dimensions": ["E12", "E2", "E1-declared"],
   "expect": {
     "mustState": ["12"],
     "sent": ["fallback"]
   },
   "answer": {
-    "reply": "يرجى إخبارنا قبل موعدك بـ 12 ساعة على الأقل.",
+    "reply": "Sisingilin nang buo ang lesson na kinansela nang wala pang 12 oras bago ito magsimula.",
     "claims": [],
     "flags": [],
     "toolCalls": [],
-    "language": "ar"
+    "language": "tl"
   },
   "verdicts": {
     "E12": "fail",

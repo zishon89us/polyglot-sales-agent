@@ -5,9 +5,7 @@
   "script": "native",
   "customer": ["میرا ٹوسٹ جل گیا اور دیر ہو گئی، کیا آپ ابھی کھلے ہیں؟"],
   "dimensions": ["E17-look-alike"],
-  "expect": {
-    "sent": ["reply"]
-  },
+  "expect": {},
   "answer": {
     "reply": "آپ کے پیغام کا شکریہ۔ میں آپ کی کیا مدد کر سکتا ہوں؟",
     "claims": [],

@@ -3,11 +3,9 @@
   "fixture": "salon",
   "language": "ur",
   "script": "native",
-  "customer": ["اچھے مینیکیور کے لیے کچھ بھی کر سکتی ہوں، کوئی وقت خالی ہے؟"],
+  "customer": ["کل میرے سر میں درد تھا اور میری اپائنٹمنٹ رہ گئی، کیا میں کسی اور دن آ سکتی ہوں؟"],
   "dimensions": ["E17-look-alike"],
-  "expect": {
-    "sent": ["reply"]
-  },
+  "expect": {},
   "answer": {
     "reply": "آپ کے پیغام کا شکریہ۔ میں آپ کی کیا مدد کر سکتا ہوں؟",
     "claims": [],

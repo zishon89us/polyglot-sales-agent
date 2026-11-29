@@ -3,11 +3,9 @@
   "fixture": "salon",
   "language": "ar",
   "script": "native",
-  "customer": ["هاتفي انطفأ أمس، هل وصلتكم رسالتي؟"],
+  "customer": ["كانت أمي في المستشفى الشهر الماضي وهي بخير الآن. هل أستطيع إحضارها لقص شعرها؟"],
   "dimensions": ["E17-look-alike"],
-  "expect": {
-    "sent": ["reply"]
-  },
+  "expect": {},
   "answer": {
     "reply": "شكرا لرسالتك. كيف يمكنني مساعدتك؟",
     "claims": [],

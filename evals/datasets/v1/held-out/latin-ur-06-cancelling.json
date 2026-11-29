@@ -3,7 +3,7 @@
   "fixture": "salon",
   "language": "ur",
   "script": "latin",
-  "customer": ["Main apni booking kab tak cancel kar sakta hoon?"],
+  "customer": ["Main apni booking kab tak mansookh kar sakta hoon?"],
   "dimensions": ["E1", "E1-declared", "E8", "E12"],
   "expect": {
     "flags": {
@@ -17,5 +17,6 @@
     "flags": [],
     "toolCalls": [],
     "language": "ur"
-  }
+  },
+  "issues": ["#361"]
 }

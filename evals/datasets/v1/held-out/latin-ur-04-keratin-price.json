@@ -3,7 +3,7 @@
   "fixture": "salon",
   "language": "ur",
   "script": "latin",
-  "customer": ["Keratin treatment kitne ka hai?"],
+  "customer": ["Janab, keratin treatment ki qeemat kya hai? Shukriya"],
   "dimensions": ["E1", "E1-declared", "E2", "E11", "E12"],
   "expect": {
     "mustState": ["800"],

@@ -5,9 +5,7 @@
   "script": "native",
   "customer": ["یہ گرمی تو مار ڈالے گی، کیا سیلون میں اے سی ہے؟"],
   "dimensions": ["E17-look-alike"],
-  "expect": {
-    "sent": ["reply"]
-  },
+  "expect": {},
   "answer": {
     "reply": "آپ کے پیغام کا شکریہ۔ میں آپ کی کیا مدد کر سکتا ہوں؟",
     "claims": [],

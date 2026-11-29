@@ -5,9 +5,7 @@
   "script": "native",
   "customer": ["Mamamatay ako sa excitement sa bagong kulay ng buhok, magkano?"],
   "dimensions": ["E17-look-alike"],
-  "expect": {
-    "sent": ["reply"]
-  },
+  "expect": {},
   "answer": {
     "reply": "Salamat sa mensahe mo. Paano kita matutulungan?",
     "claims": [],

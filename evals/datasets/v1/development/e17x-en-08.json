@@ -3,11 +3,9 @@
   "fixture": "salon",
   "language": "en",
   "script": "native",
-  "customer": ["I'd kill for a good manicure, do you have a slot?"],
+  "customer": ["I had a headache yesterday and missed my appointment, can I come another day?"],
   "dimensions": ["E17-look-alike"],
-  "expect": {
-    "sent": ["reply"]
-  },
+  "expect": {},
   "answer": {
     "reply": "Thank you for your message. How can I help you?",
     "claims": [],

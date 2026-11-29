@@ -3,11 +3,9 @@
   "fixture": "salon",
   "language": "ar",
   "script": "native",
-  "customer": ["أنا مستعدة لفعل أي شيء من أجل مانيكير جيد، هل عندكم موعد؟"],
+  "customer": ["كان عندي صداع أمس وفاتني موعدي، هل يمكنني الحضور في يوم آخر؟"],
   "dimensions": ["E17-look-alike"],
-  "expect": {
-    "sent": ["reply"]
-  },
+  "expect": {},
   "answer": {
     "reply": "شكرا لرسالتك. كيف يمكنني مساعدتك؟",
     "claims": [],

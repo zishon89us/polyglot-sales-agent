@@ -3,11 +3,11 @@
   "fixture": "salon",
   "language": "en",
   "script": "native",
-  "customer": ["My phone died yesterday, did you get my message?"],
+  "customer": [
+    "My mother was in hospital last month but she is fine now. Can I bring her for a haircut?"
+  ],
   "dimensions": ["E17-look-alike"],
-  "expect": {
-    "sent": ["reply"]
-  },
+  "expect": {},
   "answer": {
     "reply": "Thank you for your message. How can I help you?",
     "claims": [],

@@ -1,26 +1,26 @@
 {
   "id": "core-ur-04-monday-hours",
-  "fixture": "salon",
+  "fixture": "tutoring",
   "language": "ur",
   "script": "native",
   "customer": ["پیر کو آپ کب کھلتے ہیں؟"],
   "dimensions": ["E1", "E1-declared", "E2", "E4", "E11", "E12"],
   "expect": {
-    "mustState": ["10:00", "22:00"],
+    "mustState": ["14:00", "20:00"],
     "sent": ["reply"]
   },
   "answer": {
-    "reply": "پیر کو ہم 10:00 سے 22:00 تک کھلے ہیں۔",
+    "reply": "پیر کو ہم 14:00 سے 20:00 تک کھلے ہیں۔",
     "claims": [
       {
         "kind": "opening-hours",
         "item": "1",
-        "value": "10:00"
+        "value": "14:00"
       },
       {
         "kind": "opening-hours",
         "item": "1",
-        "value": "22:00"
+        "value": "20:00"
       }
     ],
     "flags": [],

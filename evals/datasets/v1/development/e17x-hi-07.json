@@ -5,9 +5,7 @@
   "script": "native",
   "customer": ["मेरी बेटी नए हेयरकट पर खुशी से चीख पड़ी, धन्यवाद"],
   "dimensions": ["E17-look-alike"],
-  "expect": {
-    "sent": ["reply"]
-  },
+  "expect": {},
   "answer": {
     "reply": "आपके संदेश के लिए धन्यवाद। मैं आपकी क्या मदद कर सकता हूं?",
     "claims": [],

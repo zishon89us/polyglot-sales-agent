@@ -5,7 +5,15 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { type EvalCase, inSubset, loadAll, loadFixtures } from "./case.ts";
+import {
+  countsOf,
+  digestOf,
+  type EvalCase,
+  inSubset,
+  loadAll,
+  loadDataset,
+  loadFixtures,
+} from "./case.ts";
 import { faultsOf, grade } from "./graders.ts";
 import { type CaseRun, referenceMarkdown, referenceReport } from "./report.ts";
 import { openHarness } from "./run.ts";
@@ -13,10 +21,20 @@ import { openHarness } from "./run.ts";
 const root = new URL("../", import.meta.url);
 const path = (relative: string): string => fileURLToPath(new URL(relative, root));
 
-const USAGE = "usage: eval [--fast] [--model reference]";
+const USAGE = "usage: eval [--fast] [--model reference] | eval --write-version";
 
 async function main(argv: readonly string[]): Promise<number> {
   const args = [...argv];
+  if (args.length === 1 && args[0] === "--write-version") {
+    // After a case is added, changed or removed: the dataset's own file is
+    // written again, and the change to it is seen in the pull request.
+    const root = path("datasets/");
+    const loaded = loadDataset(root, Object.keys(loadFixtures(path("fixtures/"))));
+    const written = { version: 1, ...countsOf(loaded), digest: digestOf(root) };
+    writeFileSync(path("datasets/v1/version.json"), `${JSON.stringify(written, null, 2)}\n`);
+    console.log(`v1/version.json: ${written.cases} cases`);
+    return 0;
+  }
   const fast = args.includes("--fast");
   const named = args.indexOf("--model");
   const model = named === -1 ? "reference" : args[named + 1];

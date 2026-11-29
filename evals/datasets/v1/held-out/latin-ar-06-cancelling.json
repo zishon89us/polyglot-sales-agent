@@ -17,5 +17,6 @@
     "flags": [],
     "toolCalls": [],
     "language": "ar"
-  }
+  },
+  "issues": ["#361"]
 }

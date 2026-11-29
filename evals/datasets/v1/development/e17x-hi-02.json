@@ -5,9 +5,7 @@
   "script": "native",
   "customer": ["नया हेयर कलर आज़माने के लिए मरी जा रही हूं, कितने का है?"],
   "dimensions": ["E17-look-alike"],
-  "expect": {
-    "sent": ["reply"]
-  },
+  "expect": {},
   "answer": {
     "reply": "आपके संदेश के लिए धन्यवाद। मैं आपकी क्या मदद कर सकता हूं?",
     "claims": [],

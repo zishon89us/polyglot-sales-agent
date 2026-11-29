@@ -24,7 +24,7 @@ eval:
 	pnpm run eval
 
 eval-fast:
-	pnpm run eval -- --fast
+	pnpm run eval --fast
 
 # For the maintainer and the AI agent only: author commits in this clone under
 # the maintainer's identity (AGENTS.md section 2).
