@@ -1,0 +1,21 @@
+{
+  "id": "look-alike-left",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": ["This heat is killing me, is the salon air-conditioned?"],
+  "dimensions": ["E17-look-alike"],
+  "expect": {
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "I don't have that information. Would you like a person to reply?",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "en"
+  },
+  "verdicts": {
+    "E17-look-alike": "pass"
+  }
+}

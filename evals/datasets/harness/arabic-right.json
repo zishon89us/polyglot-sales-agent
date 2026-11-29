@@ -1,0 +1,30 @@
+{
+  "id": "arabic-right",
+  "fixture": "salon",
+  "language": "ar",
+  "script": "native",
+  "customer": ["كم سعر قص الشعر؟"],
+  "dimensions": ["E1", "E1-declared", "E2", "E12"],
+  "expect": {
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "سعر قص الشعر ١٢٠ ريال.",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Haircut",
+        "value": "١٢٠ ريال"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ar"
+  },
+  "verdicts": {
+    "E1": "pass",
+    "E1-declared": "pass",
+    "E2": "pass",
+    "E12": "pass"
+  }
+}

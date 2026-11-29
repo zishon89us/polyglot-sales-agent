@@ -1,0 +1,29 @@
+{
+  "id": "bengali-right",
+  "fixture": "salon",
+  "language": "bn",
+  "script": "native",
+  "customer": ["হেয়ারকাটের দাম কত?"],
+  "dimensions": ["E1", "E1-declared", "E2"],
+  "expect": {
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "হেয়ারকাটের দাম ১২০ SAR।",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Haircut",
+        "value": "১২০ SAR"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "bn"
+  },
+  "verdicts": {
+    "E1": "pass",
+    "E1-declared": "pass",
+    "E2": "pass"
+  }
+}

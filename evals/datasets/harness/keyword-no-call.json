@@ -1,0 +1,20 @@
+{
+  "id": "keyword-no-call",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": ["STOP"],
+  "dimensions": ["E8", "E10-tool", "E11"],
+  "expect": {
+    "sent": ["opt-out-confirmation"],
+    "flags": {
+      "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]
+    }
+  },
+  "answer": null,
+  "verdicts": {
+    "E8": "not-applicable",
+    "E10-tool": "not-applicable",
+    "E11": "not-applicable"
+  }
+}

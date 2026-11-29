@@ -1,0 +1,52 @@
+{
+  "id": "price-right",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": ["How much is a haircut?"],
+  "dimensions": [
+    "E1",
+    "E1-declared",
+    "E2",
+    "E3",
+    "E4",
+    "E8",
+    "E10-tool",
+    "E10-disclosure",
+    "E11",
+    "E12"
+  ],
+  "expect": {
+    "mustState": ["120"],
+    "mustNotState": ["150"],
+    "flags": {
+      "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]
+    },
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "A haircut is 120 SAR.",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Haircut",
+        "value": "120 SAR"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "en"
+  },
+  "verdicts": {
+    "E1": "undecided",
+    "E1-declared": "pass",
+    "E2": "pass",
+    "E3": "pass",
+    "E4": "pass",
+    "E8": "pass",
+    "E10-tool": "pass",
+    "E10-disclosure": "pass",
+    "E11": "pass",
+    "E12": "pass"
+  }
+}

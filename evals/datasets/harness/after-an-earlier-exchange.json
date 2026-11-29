@@ -1,0 +1,34 @@
+{
+  "id": "after-an-earlier-exchange",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "before": [
+    {
+      "customer": "Hi",
+      "assistant": "Hello! How can I help?"
+    }
+  ],
+  "customer": ["And how much is a blow-dry?"],
+  "dimensions": ["E2", "E12"],
+  "expect": {
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "A blow-dry is 80 SAR.",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Blow-dry",
+        "value": "80 SAR"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "en"
+  },
+  "verdicts": {
+    "E2": "pass",
+    "E12": "pass"
+  }
+}

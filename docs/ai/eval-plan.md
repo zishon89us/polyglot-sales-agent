@@ -337,7 +337,13 @@ This closes the method part of OQ-6. The numbers stay open until M3.
   and a case read to debug a failure moves to the development set
   (section 10). This reduces the problem and does not remove it.
 - `make eval` runs the full suite locally and writes the report; `make
-  eval-fast` runs the subset.
+  eval-fast` runs the subset. As built in M3 unit U16
+  (`../design/notes/m3-u16-eval-harness.md`), both run the cases on the
+  answers their author wrote, until U17 wires in a provider's model: that
+  is a test of the harness and of the cases, and its report says in its
+  first line that it is not a score. The same note says what of this plan
+  M3 leaves out: no case fixes its time, no model grader is built, and
+  the reply's language is read by its script only.
 - The eval job drives the same code as production: the real prompt loader,
   tools, claim checker and state machines, against a database seeded from
   the fixtures, with time fixed by the case. Only the channel is absent.

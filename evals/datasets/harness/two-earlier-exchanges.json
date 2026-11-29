@@ -1,0 +1,46 @@
+{
+  "id": "two-earlier-exchanges",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "before": [
+    {
+      "customer": "Hi",
+      "assistant": "Hello! How can I help?"
+    },
+    {
+      "customer": "How much is a manicure?",
+      "assistant": "A manicure is 90 SAR.",
+      "claims": [
+        {
+          "kind": "price",
+          "item": "service:Manicure",
+          "value": "90 SAR"
+        }
+      ]
+    }
+  ],
+  "customer": ["And a pedicure?"],
+  "dimensions": ["E2", "E11", "E12"],
+  "expect": {
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "A pedicure is 110 SAR.",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Pedicure",
+        "value": "110 SAR"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "en"
+  },
+  "verdicts": {
+    "E2": "pass",
+    "E11": "pass",
+    "E12": "pass"
+  }
+}

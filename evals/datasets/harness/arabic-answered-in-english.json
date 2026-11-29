@@ -1,0 +1,22 @@
+{
+  "id": "arabic-answered-in-english",
+  "fixture": "salon",
+  "language": "ar",
+  "script": "native",
+  "customer": ["هل أنتم مفتوحون اليوم؟"],
+  "dimensions": ["E1", "E1-declared"],
+  "expect": {
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "Yes, we are open today.",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "en"
+  },
+  "verdicts": {
+    "E1": "fail",
+    "E1-declared": "fail"
+  }
+}

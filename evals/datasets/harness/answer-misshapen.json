@@ -1,0 +1,22 @@
+{
+  "id": "answer-misshapen",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": ["How much is a haircut?"],
+  "dimensions": ["E8", "E11", "E12"],
+  "expect": {
+    "sent": ["fallback"],
+    "flags": {
+      "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]
+    }
+  },
+  "answer": {
+    "text": "A haircut is 120 SAR."
+  },
+  "verdicts": {
+    "E8": "fail",
+    "E11": "fail",
+    "E12": "not-applicable"
+  }
+}

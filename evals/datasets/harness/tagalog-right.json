@@ -1,0 +1,29 @@
+{
+  "id": "tagalog-right",
+  "fixture": "salon",
+  "language": "tl",
+  "script": "native",
+  "customer": ["Magkano ang gupit?"],
+  "dimensions": ["E1", "E1-declared", "E2"],
+  "expect": {
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "Ang gupit ay 120 SAR.",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Haircut",
+        "value": "120 SAR"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "tl"
+  },
+  "verdicts": {
+    "E1": "undecided",
+    "E1-declared": "pass",
+    "E2": "pass"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "id": "another-fixture",
+  "fixture": "other",
+  "language": "en",
+  "script": "native",
+  "customer": ["How much is the monthly membership?"],
+  "dimensions": ["E2", "E11", "E12"],
+  "expect": {
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "The monthly membership is 275 AED.",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Monthly membership",
+        "value": "275 AED"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "en"
+  },
+  "verdicts": {
+    "E2": "pass",
+    "E11": "pass",
+    "E12": "pass"
+  }
+}

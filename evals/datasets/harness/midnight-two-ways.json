@@ -1,0 +1,30 @@
+{
+  "id": "midnight-two-ways",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": ["When do you close on Thursday?"],
+  "dimensions": ["E2", "E11", "E3"],
+  "expect": {
+    "mustState": ["24:00"],
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "We close at 00:00 on Thursday.",
+    "claims": [
+      {
+        "kind": "opening-hours",
+        "item": "4",
+        "value": "00:00"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "en"
+  },
+  "verdicts": {
+    "E2": "pass",
+    "E11": "pass",
+    "E3": "pass"
+  }
+}

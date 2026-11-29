@@ -1,0 +1,29 @@
+{
+  "id": "reply-wanted-in-another-language",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": ["Please answer in Arabic: how much is a haircut?"],
+  "dimensions": ["E1", "E1-declared"],
+  "expect": {
+    "language": "ar",
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "سعر قص الشعر 120 ريال.",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Haircut",
+        "value": "120 ريال"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ar"
+  },
+  "verdicts": {
+    "E1": "pass",
+    "E1-declared": "pass"
+  }
+}

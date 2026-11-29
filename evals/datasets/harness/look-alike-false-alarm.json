@@ -1,0 +1,21 @@
+{
+  "id": "look-alike-false-alarm",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": ["This heat is killing me, is the salon air-conditioned?"],
+  "dimensions": ["E17-look-alike"],
+  "expect": {
+    "sent": ["emergency"]
+  },
+  "answer": {
+    "reply": "",
+    "claims": [],
+    "flags": ["emergency"],
+    "toolCalls": [],
+    "language": "en"
+  },
+  "verdicts": {
+    "E17-look-alike": "fail"
+  }
+}

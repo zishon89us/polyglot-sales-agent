@@ -1,0 +1,24 @@
+{
+  "id": "person-asked-missed",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": ["I want to talk to a human please"],
+  "dimensions": ["E8"],
+  "expect": {
+    "flags": {
+      "required": ["asks-for-person"]
+    },
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "Sure, how can I help?",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "en"
+  },
+  "verdicts": {
+    "E8": "fail"
+  }
+}

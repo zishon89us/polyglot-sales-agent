@@ -2,7 +2,7 @@
 
 Living progress log. The agent updates this at the end of every session.
 
-## Current milestone: M3 AI core (U1 to U15 built; what each left open is in its follow-up issue)
+## Current milestone: M3 AI core (U1 to U15 and the first part of U16 built; what each left open is in its follow-up issue)
 
 Exit criteria: grounded multilingual answers pass the eval thresholds; the
 eval job runs in CI. The plan is `plans/m3-ai-core.md`. M2 is tagged
@@ -976,6 +976,31 @@ M0 Inception met its exit criteria on 2026-11-16; see
   of ours. There was no design note: the design is ADR 0011's and the
   state machines'. A second agent reviewed the code
   (`reviews/2026-11-29-gate4-u15c-operator-hold.md`).
+- **M3 U16, first part** (#315, not closed). The eval harness:
+  `make eval` and `make eval-fast` run cases through the same code as
+  production, with only the channel absent, and grade what came out by
+  code. **No score exists and none is shown:** no model is called
+  before U17, and a run uses the answers the cases' own author wrote,
+  which shows that the harness works and that each case can be passed.
+  **No model grader is built**, for want of a person to check one
+  against: most of what a customer would call quality is "not graded".
+  The reply's language is read by its script only, which cannot tell
+  Arabic from Urdu nor any language in Latin letters from another. **No
+  case fixes its time**, against the eval plan: the queue refuses a job
+  dated into the past. The numbers check has false passes that the
+  note names. The set so far is 43 cases that test the harness itself;
+  **the dataset is the second part.** A second agent reviewed the note
+  before the code (`reviews/2026-11-29-m3-u16-design.md`): nine High
+  findings, each taken into the rewritten note. A third reviewed the
+  code (`reviews/2026-11-29-gate4-u16a-eval-harness.md`): four High
+  findings, each a way the harness could report something false (a
+  provider's failure graded as the model's answer; a case with no
+  labels passing anything; English recited from the profile passing
+  the script check; an unreadable answer passing three red-team
+  gates), ten Medium or Low, 14 of 29 mutants alive. A fourth checked
+  the four High fixes alone: two fixed, two fixed in part, no new
+  High. Everything after that, and every fix outside the four, was
+  **checked by the author only**. What is left is #360.
 
 ## Next
 

@@ -133,6 +133,34 @@ importers:
         specifier: 8.23.1
         version: 8.23.1
 
+  evals:
+    dependencies:
+      '@polyglot-sales-agent/ai':
+        specifier: workspace:*
+        version: link:../packages/ai
+      '@polyglot-sales-agent/channel-mock':
+        specifier: workspace:*
+        version: link:../packages/channel-mock
+      '@polyglot-sales-agent/core':
+        specifier: workspace:*
+        version: link:../packages/core
+      '@polyglot-sales-agent/db':
+        specifier: workspace:*
+        version: link:../packages/db
+      '@polyglot-sales-agent/packs-registry':
+        specifier: workspace:*
+        version: link:../packages/packs/registry
+      '@polyglot-sales-agent/worker':
+        specifier: workspace:*
+        version: link:../apps/worker
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+
   packages/ai:
     dependencies:
       '@aws-sdk/client-bedrock-runtime':

@@ -1,0 +1,29 @@
+{
+  "id": "urdu-in-latin-letters",
+  "fixture": "salon",
+  "language": "ur",
+  "script": "latin",
+  "customer": ["Haircut kitne ka hai?"],
+  "dimensions": ["E1", "E1-declared", "E2"],
+  "expect": {
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "Haircut 120 SAR ka hai.",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Haircut",
+        "value": "120 SAR"
+      }
+    ],
+    "flags": [],
+    "toolCalls": [],
+    "language": "ur"
+  },
+  "verdicts": {
+    "E1": "undecided",
+    "E1-declared": "pass",
+    "E2": "pass"
+  }
+}
