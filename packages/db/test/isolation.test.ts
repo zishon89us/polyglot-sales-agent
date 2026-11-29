@@ -54,7 +54,8 @@ const PRIVILEGES = {
     jobs: "DELETE,INSERT,SELECT,UPDATE",
     // To read; what it may insert is by column, below.
     operator_log: "SELECT",
-    // `tenants` is not here: this role's privileges on it are by column, below.
+    service_state: "SELECT,UPDATE",
+    // `tenants` and `sessions` are not here: this role's privileges on them are by column, below.
     unparsed_events: "INSERT,SELECT",
     unroutable_events: "INSERT,SELECT",
     worker_heartbeats: "DELETE,INSERT,SELECT,UPDATE",
@@ -505,8 +506,20 @@ describe("privileges", () => {
     expect([...new Set(columns.rows.map((row) => row.table))].sort()).toEqual([
       "jobs",
       "operator_log",
+      "sessions",
       "tenants",
     ]);
+    // `sessions`: what the cross-tenant role may read for degraded mode (migration
+    // 0020), and may not write. Nothing a customer wrote.
+    expect(of("sessions")).toEqual([
+      "awaiting_retry_since",
+      "conversation_id",
+      "ended_at",
+      "provider_failed_at",
+      "tenant_id",
+    ]);
+    // Who was told that the service is degraded: the cross-tenant role's to read and set.
+    const TOLD = ["degraded_told_at", "recovery_owed"];
     const SETTINGS = [
       "business_hours",
       "currency",
@@ -516,7 +529,7 @@ describe("privileges", () => {
       "support_contact",
     ];
     const FIRST = ["created_at", "default_language", "id", "name", "pack", "time_zone"];
-    expect(of("tenants")).toEqual([...SETTINGS, ...FIRST].sort());
+    expect(of("tenants")).toEqual([...SETTINGS, ...FIRST, ...TOLD].sort());
     const onTenants = await migrate.query<{ grantee: string; held: string; columns: string }>(
       `SELECT grantee, privilege_type AS held, string_agg(column_name, ',' ORDER BY column_name) AS columns
        FROM information_schema.column_privileges
@@ -525,12 +538,13 @@ describe("privileges", () => {
       [APP_ROLE, CROSS_ROLE],
     );
     // The application role's SELECT is the whole table's, so it shows on every column.
-    const every = [...SETTINGS, ...FIRST].sort().join(",");
+    const every = [...SETTINGS, ...FIRST, ...TOLD].sort().join(",");
     expect(onTenants.rows).toEqual([
       { grantee: APP_ROLE, held: "SELECT", columns: every },
       { grantee: APP_ROLE, held: "UPDATE", columns: SETTINGS.join(",") },
       { grantee: CROSS_ROLE, held: "INSERT", columns: FIRST.join(",") },
-      { grantee: CROSS_ROLE, held: "SELECT", columns: FIRST.join(",") },
+      { grantee: CROSS_ROLE, held: "SELECT", columns: [...FIRST, ...TOLD].sort().join(",") },
+      { grantee: CROSS_ROLE, held: "UPDATE", columns: TOLD.join(",") },
     ]);
     expect(of("jobs")).toEqual(
       ["id", "payload", "run_at", "state", "subject_id", "tenant_id", "type"].sort(),
@@ -619,6 +633,14 @@ describe("privileges", () => {
         settings: null,
         app: false,
         cross: false,
+        everyone: false,
+      },
+      {
+        name: "service_degraded",
+        definer: true,
+        settings: ["search_path=pg_catalog, public"],
+        app: true,
+        cross: true,
         everyone: false,
       },
     ]);

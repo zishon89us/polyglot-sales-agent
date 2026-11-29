@@ -84,6 +84,8 @@ describe("a log line", () => {
       "staff-notice-not-sent",
       "limit-reached",
       "provider-failed",
+      "degraded-entered",
+      "degraded-ended",
     ]);
     expect(LOG_NUMBERS).toEqual(["status", "durationMs", "attempts", "port"]);
   });

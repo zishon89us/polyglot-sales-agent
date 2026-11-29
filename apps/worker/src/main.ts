@@ -69,7 +69,9 @@ try {
       | "opted-in"
       | "staff-notice-not-sent"
       | "limit-reached"
-      | "provider-failed",
+      | "provider-failed"
+      | "degraded-entered"
+      | "degraded-ended",
     code: string,
   ): void =>
     // A reply that was held back is a warning: one is expected now and then, many are not.
@@ -80,7 +82,8 @@ try {
           : event === "reply-blocked" ||
               event === "handed-over" ||
               event === "staff-notice-not-sent" ||
-              event === "limit-reached"
+              event === "limit-reached" ||
+              event === "degraded-ended"
             ? "warn"
             : "error",
       event,
@@ -116,6 +119,7 @@ try {
       : (await import("@polyglot-sales-agent/ai/bedrock")).bedrockAdapter(config.bedrock);
   const handlers = createHandlers({
     app,
+    cross,
     texts,
     channels: { [whatsapp.name]: whatsapp },
     accessToken: config.whatsappAccessToken,

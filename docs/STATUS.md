@@ -2,7 +2,7 @@
 
 Living progress log. The agent updates this at the end of every session.
 
-## Current milestone: M3 AI core (U1 to U14 and the first part of U15 built; what each left open is in its follow-up issue)
+## Current milestone: M3 AI core (U1 to U14 and two of the three parts of U15 built; what each left open is in its follow-up issue)
 
 Exit criteria: grounded multilingual answers pass the eval thresholds; the
 eval job runs in CI. The plan is `plans/m3-ai-core.md`. M2 is tagged
@@ -939,6 +939,29 @@ M0 Inception met its exit criteria on 2026-11-16; see
   timeout; a test that could not fail), 6 of 24 mutants alive. Fixed,
   each with a test, **checked by the author only**. What is left is
   #355.
+- **M3 U15, second part** (#314, not closed). Degraded mode (US-C15, 6
+  to 8): with five sessions marked and failing, the worker whose turn
+  failed checks the provider at once, and a failed check puts the whole
+  service into degraded mode. No model is called then; a customer gets
+  what a failed turn gets, at once. A job checks the provider every 30
+  seconds, and when a check succeeds every marked session is tried.
+  Tenants with a marked session are told, at most once an hour, and
+  told of the recovery: **a notice is a line of the log until M4.**
+  **The trigger is not the story's** (five marked at once, not five
+  within two minutes, which one worker could never reach), and tenants
+  are told later in an outage too: decisions row 59. One tenant's five
+  failing sessions and one failed check degrade every tenant. **The
+  operator's command that holds the state is not built**: the third
+  part. Nothing here met a real provider. A second agent reviewed the
+  note before the code (`reviews/2026-11-29-m3-u15b-design.md`): three
+  High findings (the trigger unreachable on one worker; the first
+  check waiting behind the queue; degraded mode left with no check),
+  all taken into the rewritten note. A third reviewed the code
+  (`reviews/2026-11-29-gate4-u15b-degraded-mode.md`): no High, one
+  Medium (a tenant's role could take the health job's one place), 8 of
+  28 mutants alive. Fixed, with tests, **checked by the author only**.
+  Not tested: two workers at the same moment; a turn in flight at the
+  recovery, but for its transaction. What is left is #357.
 
 ## Next
 

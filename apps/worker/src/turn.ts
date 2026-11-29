@@ -290,6 +290,8 @@ export type TurnOutcome =
   | {
       readonly kind: "provider-failed";
       readonly code: string;
+      /** False when the service is degraded and no call was made (US-C15, 7): the code is `degraded`. */
+      readonly called: boolean;
       readonly end: "waiting" | "handed-over" | "session-over";
       readonly told: boolean;
     }
@@ -503,6 +505,45 @@ async function turnItself(
     });
     return { kind: "ended", end: ended, ...(made === undefined ? {} : { handedOver: made }) };
   };
+  /**
+   * The turn failed at the provider, or the service is degraded and no
+   * call was made: the batch is left for the next try (US-C15, 2 and 7).
+   * Undefined when the service turned out not to be degraded any more:
+   * nothing was stored, and the turn is to call.
+   */
+  const leaveWaiting = async (
+    code: string,
+    degraded: boolean,
+  ): Promise<TurnOutcome | undefined> => {
+    const texts = model.texts as FixedTextSet;
+    const failed = await failTurn(app, tenantId, conversationId, { token, sessionId }, handled, {
+      fallback: (given) => {
+        const picked = texts.pick(given.preferred, given.tenantDefault);
+        return {
+          body: picked.texts.fallback,
+          buttons: [{ payload: coreButton("person"), title: picked.buttons.person }],
+        };
+      },
+      retryInMs:
+        PROVIDER_RETRY_AFTER_MS +
+        (model.providerRetry?.jitterMs?.() ?? Math.random() * PROVIDER_RETRY_JITTER_MS),
+      ...(degraded ? { degraded: true } : {}),
+      ...(now === undefined ? {} : { now }),
+    });
+    if (failed.kind === "recovered") {
+      return undefined;
+    }
+    if (failed.kind === "lost-lease") {
+      return { kind: "lost-lease" };
+    }
+    return {
+      kind: "provider-failed",
+      code,
+      called: !degraded,
+      end: failed.kind === "already-handed-over" ? "handed-over" : failed.kind,
+      told: failed.kind === "waiting" && failed.told,
+    };
+  };
   try {
     // A tap on the person button (order of checks, step 11).
     const tapped =
@@ -670,8 +711,11 @@ async function turnItself(
       // The tap alone: handed over without the model.
       return handOver(["requested"]);
     }
+    let degraded = false;
+    let overdue = false;
     if (tell !== undefined) {
       const waited = await providerWait(app, tenantId, sessionId, now);
+      ({ degraded, overdue } = waited);
       if (!waited.failed && waited.tried && at.retry !== true && !tapped) {
         // Tried already, and the retry is queued: it answers this batch.
         await abandonTurn(app, tenantId, conversationId, token);
@@ -702,6 +746,22 @@ async function turnItself(
         });
         return handed.kind === "ended" && handed.end === "stored" ? { ...handed, limit } : handed;
       }
+    }
+    if (degraded) {
+      // Step 14: the service is degraded, and no call is made. A tap is
+      // handed over; a batch that has waited fifteen minutes too; any
+      // other is left for the next try, as a failed turn is.
+      if (tapped) {
+        return handOver(["requested"]);
+      }
+      if (overdue) {
+        return handOver(["provider-failure"]);
+      }
+      const left = await leaveWaiting("degraded", true);
+      if (left !== undefined) {
+        return left;
+      }
+      // The service is `normal` again: the turn calls.
     }
     const pack = packNamed(model.packs, await packOf(app, tenantId));
     if (pack === undefined) {
@@ -769,35 +829,7 @@ async function turnItself(
           const handed = await handOver(["provider-failure"]);
           return handed.kind === "ended" ? { ...handed, providerFailed: code } : handed;
         }
-        const failed = await failTurn(
-          app,
-          tenantId,
-          conversationId,
-          { token, sessionId },
-          handled,
-          {
-            fallback: (given) => {
-              const picked = texts.pick(given.preferred, given.tenantDefault);
-              return {
-                body: picked.texts.fallback,
-                buttons: [{ payload: coreButton("person"), title: picked.buttons.person }],
-              };
-            },
-            retryInMs:
-              PROVIDER_RETRY_AFTER_MS +
-              (model.providerRetry?.jitterMs?.() ?? Math.random() * PROVIDER_RETRY_JITTER_MS),
-            ...(now === undefined ? {} : { now }),
-          },
-        );
-        if (failed.kind === "lost-lease") {
-          return { kind: "lost-lease" };
-        }
-        return {
-          kind: "provider-failed",
-          code,
-          end: failed.kind === "already-handed-over" ? "handed-over" : failed.kind,
-          told: failed.kind === "waiting" && failed.told,
-        };
+        return (await leaveWaiting(code, false)) as TurnOutcome;
       }
       /**
        * The answer failed a check: it is not sent, and the fallback is the

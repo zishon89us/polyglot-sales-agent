@@ -412,7 +412,8 @@ describe("a request that is refused stores nothing at all (NFR-S2)", () => {
     const response = await post(fixture("inbound-text.json"), signature);
     expect(response.statusCode).toBe(401);
     expect(await counts()).toEqual(before);
-    expect(Object.values(before).reduce((sum, n) => sum + n, 0)).toBe(2 + 2 + 2);
+    // The last 1 is the one row of the service's state, which the migration makes.
+    expect(Object.values(before).reduce((sum, n) => sum + n, 0)).toBe(2 + 2 + 2 + 1);
   });
 
   test("a body over the size limit: 413, and no table has a row, even validly signed", async () => {

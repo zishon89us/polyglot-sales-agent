@@ -69,6 +69,16 @@ export const PROVIDER_RETRY_JITTER_MS = 30_000;
  * failed, is handed over. The fallback is stored at most once in as long.
  */
 export const PROVIDER_WAIT_MINUTES = 15;
+/**
+ * Degraded mode (US-C15, 6 to 8; design note M3 U15b): with this many
+ * sessions marked and failed since the count last began, a health check
+ * is made, and its failure starts degraded mode.
+ */
+export const PROVIDER_DEGRADED_SESSIONS = 5;
+/** While degraded, the provider is checked this often. */
+export const PROVIDER_HEALTH_EVERY_MS = 30_000;
+/** A tenant is told that the service is degraded at most once in this long. */
+export const DEGRADED_NOTICE_HOURS = 1;
 /** The provider's codes for which the same request would fail the same way: handed over at once. */
 export const PROVIDER_CODES_FINAL: readonly string[] = ["bad-request", "refused"];
 /** The codes not tried again inside a turn. */

@@ -17,21 +17,30 @@ import {
   DELIVERY_WAIT_MS,
   type FixedTextSet,
   JOB_MAX_DEFER_MS,
+  PROVIDER_DEGRADED_SESSIONS,
+  PROVIDER_HEALTH_EVERY_MS,
 } from "@polyglot-sales-agent/core";
 import {
+  afterHealthCheck,
   beginTurn,
   type CallResult,
   claimNextSend,
   type Database,
+  failingSessions,
   type Job,
   type JobHandler,
   type MessageToSend,
   NOTIFY_STAFF_EMERGENCY_JOB,
+  NOTIFY_TENANT_DEGRADED_JOB,
+  NOTIFY_TENANT_RECOVERED_JOB,
   PROCESS_CONVERSATION_JOB,
   PROVIDER_DEADLINE_JOB,
+  PROVIDER_HEALTH_JOB,
   RETRY_TURN_JOB,
   recordSend,
   SEND_MESSAGES_JOB,
+  serviceDegraded,
+  serviceState,
 } from "@polyglot-sales-agent/db";
 import { handoverTeller } from "./handover.ts";
 import { runTurn, type TurnModel } from "./turn.ts";
@@ -61,16 +70,17 @@ export type SendReport = (
     | "opted-in"
     | "staff-notice-not-sent"
     | "limit-reached"
-    | "provider-failed",
+    | "provider-failed"
+    | "degraded-entered"
+    | "degraded-ended",
   code: string,
 ) => void;
 
 /** What staff are to be told of. It names what happened and its subject: nothing of a customer. */
-export interface StaffNotice {
-  readonly tenantId: string;
-  readonly notice: "emergency";
-  readonly handoverId: string;
-}
+export type StaffNotice =
+  | { readonly tenantId: string; readonly notice: "emergency"; readonly handoverId: string }
+  /** The service is degraded, or is back: for the tenant's notification address (US-C15, 6 and 8). */
+  | { readonly tenantId: string; readonly notice: "degraded" | "recovered" };
 /** Takes a notice to staff. A real one sends an email (M4). It may be called twice for one notice. */
 export type NoticeWriter = (notice: StaffNotice) => Promise<void>;
 /**
@@ -86,6 +96,13 @@ export function loggingNoticeWriter(report: SendReport | undefined): NoticeWrite
 export interface HandlerOptions {
   /** The application role's. */
   readonly app: Database;
+  /**
+   * The cross-tenant role's, for the state of the whole service: the
+   * count of failing sessions, the health check's result, the tenants to
+   * tell (design note M3 U15b). Left out (a test of an earlier unit):
+   * degraded mode is never entered or left by this worker.
+   */
+  readonly cross?: Database;
   /** The channels this worker can send on, by the name in `channel_accounts.channel`. */
   readonly channels: Readonly<Record<string, Channel>>;
   /**
@@ -174,7 +191,53 @@ async function call(
 }
 
 export function createHandlers(options: HandlerOptions): Record<string, JobHandler> {
+  /** The provider's health. A check that times out, or throws, is a failed check. */
+  const healthy = async (): Promise<boolean> => {
+    try {
+      return (await options.model.client.health()).ok;
+    } catch {
+      return false;
+    }
+  };
+  const tenantNotice =
+    (notice: "degraded" | "recovered"): JobHandler =>
+    async (job) => {
+      if (job.tenantId === null) {
+        throw Object.assign(new Error("the job names no tenant"), { code: "bad-job" });
+      }
+      if (notice === "degraded" && !(await serviceDegraded(options.app))) {
+        // The service is back: the recovery's notice must not be followed by this one.
+        return undefined;
+      }
+      await (options.notices ?? loggingNoticeWriter(options.report))({
+        tenantId: job.tenantId,
+        notice,
+      });
+      return undefined;
+    };
   const handlers: Record<string, JobHandler> = {
+    [NOTIFY_TENANT_DEGRADED_JOB]: tenantNotice("degraded"),
+    [NOTIFY_TENANT_RECOVERED_JOB]: tenantNotice("recovered"),
+    // The check every 30 seconds while the service is degraded (the note, H4 to H7).
+    async [PROVIDER_HEALTH_JOB]() {
+      const cross = options.cross;
+      if (cross === undefined) {
+        return undefined;
+      }
+      const state = await serviceState(cross);
+      if (state.state === "normal") {
+        return undefined;
+      }
+      const change = await afterHealthCheck(cross, {
+        from: "degraded",
+        // Held by the operator: a check would decide nothing, and is not made.
+        ok: state.held ? false : await healthy(),
+      });
+      if (change === "left") {
+        options.report?.("degraded-ended", "health-ok");
+      }
+      return change === "still" ? { deferMs: PROVIDER_HEALTH_EVERY_MS } : undefined;
+    },
     async [PROCESS_CONVERSATION_JOB](job) {
       const { tenantId, conversationId } = ids(job);
       const turn = await beginTurn(
@@ -235,10 +298,29 @@ export function createHandlers(options: HandlerOptions): Record<string, JobHandl
       }
       if (outcome.kind === "provider-failed" || outcome.kind === "ended") {
         const code = outcome.kind === "ended" ? outcome.providerFailed : outcome.code;
-        if (code !== undefined) {
+        if (code !== undefined && (outcome.kind === "ended" || outcome.called)) {
           // The provider failed the turn: an operator must see it. The
           // session waits for the next try, or is handed over.
           options.report?.("provider-failed", code);
+          // With enough sessions failing, the provider is checked now,
+          // by this worker: a job would wait behind every queued turn.
+          const cross = options.cross;
+          try {
+            if (
+              cross !== undefined &&
+              (await failingSessions(cross)) >= PROVIDER_DEGRADED_SESSIONS
+            ) {
+              const change = await afterHealthCheck(cross, { from: "normal", ok: await healthy() });
+              if (change === "entered") {
+                options.report?.("degraded-entered", "health-failed");
+              }
+            }
+          } catch {
+            // The turn is stored: a fault in the service's own count must
+            // not fail its job and call the provider again in two seconds.
+            // The next failing turn counts again.
+            options.report?.("provider-failed", "count-fault");
+          }
         }
       }
       if (outcome.kind === "provider-failed" && outcome.end === "handed-over") {

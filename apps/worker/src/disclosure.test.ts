@@ -6,7 +6,13 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { bounded, FakeLlmAdapter, type FakeStep, loadPrompt } from "@polyglot-sales-agent/ai";
+import {
+  bounded,
+  type FakeHealthStep,
+  FakeLlmAdapter,
+  type FakeStep,
+  loadPrompt,
+} from "@polyglot-sales-agent/ai";
 import type { Channel } from "@polyglot-sales-agent/channel";
 import {
   createMockChannel,
@@ -15,6 +21,7 @@ import {
 } from "@polyglot-sales-agent/channel-mock";
 import {
   BATCH_MAX_MS,
+  DEGRADED_NOTICE_HOURS,
   DELIVERY_WAIT_MS,
   FIXED_TEXTS_VERSION,
   type FixedTextSet,
@@ -23,6 +30,8 @@ import {
   PART_SEPARATOR,
   PROVIDER_CODES_FINAL,
   PROVIDER_CODES_NOT_RETRIED,
+  PROVIDER_DEGRADED_SESSIONS,
+  PROVIDER_HEALTH_EVERY_MS,
   PROVIDER_RETRY_AFTER_MS,
   PROVIDER_RETRY_JITTER_MS,
   PROVIDER_RETRY_WAITS_MS,
@@ -36,10 +45,15 @@ import {
 } from "@polyglot-sales-agent/core";
 import {
   APP_ROLE,
+  afterHealthCheck,
+  beat,
   beginTurn,
   CROSS_ROLE,
   type Database,
+  failingSessions,
+  failTurn,
   markNotAnswering,
+  renewTurn,
   replaceProfile,
   storeInbound,
   workOnce,
@@ -4077,5 +4091,458 @@ describe("when the model's provider fails (M3 unit U15, first part; US-C15, 1 to
       "SELECT awaiting_retry_since::text AS at FROM sessions",
     );
     expect(after.rows).toEqual(before.rows);
+  });
+});
+
+describe("degraded mode (M3 unit U15, second part; US-C15, 6 to 8)", () => {
+  const WILL_REPLY = ENGLISH["handover-in-hours"];
+  const FALLBACK = ENGLISH.fallback;
+  const down: FakeStep = { kind: "provider-error", code: "unavailable" };
+  const DOWN = [down, down, down];
+  const says = (reply: string): FakeStep => ({
+    kind: "answer",
+    value: { reply, claims: [], flags: [], toolCalls: [], language: "en" },
+  });
+  const UNWELL: FakeHealthStep = { kind: "failed", failure: "provider-error" };
+  let other = "";
+
+  beforeAll(async () => {
+    const made = await administrator.query<{ id: string }>(
+      `INSERT INTO tenants (name, pack, time_zone, default_language)
+       VALUES ('Clinic', 'faq-only', 'Asia/Riyadh', 'en') RETURNING id`,
+    );
+    other = made.rows[0]?.id as string;
+    await administrator.query(
+      "INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id) VALUES ($1, 'mock', $2)",
+      [other, "100000000000042"],
+    );
+  });
+  const reset = () =>
+    administrator.query(
+      `UPDATE service_state SET state = 'normal', operator_hold = false,
+                                counted_from = now() - interval '1 hour';
+       UPDATE tenants SET degraded_told_at = NULL, recovery_owed = false`,
+    );
+  beforeEach(reset);
+  afterEach(reset);
+
+  async function batch(...parts: string[]): Promise<void> {
+    serial += 1;
+    await storeInbound(
+      app,
+      tenant,
+      NUMBER,
+      parts.map((part, index) => ({
+        channelMessageId: `wamid.DEGRADED${serial}.${index}`,
+        phone: CUSTOMER,
+        userId: null,
+        kind: part === "TAP" ? "button" : "text",
+        body: part === "TAP" ? null : part,
+        ...(part === "TAP" ? { buttonPayload: "core.person" } : {}),
+        sentAt: new Date(Date.now() - (parts.length - index) * 10),
+      })),
+      [],
+      settled(),
+    );
+  }
+  /** Runs every job that is due; the scripted model, to ask what it was asked. */
+  async function run(script: FakeStep[] = [], health: FakeHealthStep[] = []) {
+    const adapter = new FakeLlmAdapter(script, health);
+    const handlers = createHandlers({
+      deliveryWaitMs: 0,
+      app,
+      cross,
+      channels: { mock },
+      accessToken: MOCK_ACCESS_TOKEN,
+      report: (event, code) => reported.push(`${event} ${code}`),
+      texts: TEXTS,
+      model: {
+        client: bounded(adapter, { record: traceRecorder(app) }),
+        prompt: PROMPT,
+        fragments: {},
+        canary: "testcanary0000000000",
+        packs: { "faq-only": { name: "faq-only" } },
+        texts: TEXTS,
+        providerRetry: { waitsMs: [0, 0], jitterMs: () => 0 },
+      },
+    });
+    for (let runs = 0; runs < 50; runs += 1) {
+      if (!(await workOnce(cross, handlers, { clock: () => new Date(Date.now() + 50) })).ran) {
+        return adapter;
+      }
+    }
+    throw new Error("the queue did not empty");
+  }
+  /**
+   * Sessions of other customers that are marked: each failed just now,
+   * and was first marked this many minutes ago.
+   */
+  async function marked(count: number, of = tenant, minutesAgo = 0): Promise<void> {
+    for (let index = 0; index < count; index += 1) {
+      serial += 1;
+      await administrator.query(
+        `WITH c AS (
+           INSERT INTO contacts (tenant_id, phone) VALUES ($1, $2) RETURNING id
+         ), v AS (
+           INSERT INTO conversations (tenant_id, contact_id, channel_account_id)
+           SELECT $1, c.id, (SELECT id FROM channel_accounts WHERE tenant_id = $1) FROM c
+           RETURNING id
+         )
+         INSERT INTO sessions (tenant_id, conversation_id, started_at, last_message_at,
+                               awaiting_retry_since, provider_failed_at)
+         SELECT $1, v.id, now(), now(), now() - $3 * interval '1 minute', now() FROM v`,
+        [of, `+1555019${String(serial % 100).padStart(2, "0")}`, minutesAgo],
+      );
+    }
+  }
+  const degrade = (held = false) =>
+    administrator.query("UPDATE service_state SET state = 'degraded', operator_hold = $1", [held]);
+  const state = async () =>
+    (await administrator.query<{ state: string }>("SELECT state FROM service_state")).rows[0]
+      ?.state;
+  const due = () => administrator.query("UPDATE jobs SET run_at = now() WHERE state = 'queued'");
+  const queued = async (type: string): Promise<number> =>
+    (
+      await administrator.query<{ n: number }>(
+        "SELECT count(*)::int AS n FROM jobs WHERE type = $1 AND state = 'queued'",
+        [type],
+      )
+    ).rows[0]?.n as number;
+  const told = async () =>
+    (
+      await administrator.query<{ name: string; told: boolean; owed: boolean }>(
+        `SELECT name, degraded_told_at IS NOT NULL AS told, recovery_owed AS owed
+         FROM tenants ORDER BY name`,
+      )
+    ).rows;
+  const notices = () => reported.filter((line) => line.startsWith("staff-notice-not-sent"));
+  /** As the application role, for its tenant: a job of the health check's type, far in the future. */
+  const withTenantJob = async () => {
+    const client = await appPool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenant]);
+      await client.query(
+        `INSERT INTO jobs (type, tenant_id, payload, run_at)
+         VALUES ('provider-health', $1, '{}', now() + interval '10 years')`,
+        [tenant],
+      );
+      await client.query("COMMIT");
+    } finally {
+      client.release();
+    }
+  };
+  const conversationOf = async (): Promise<string> =>
+    (await administrator.query<{ id: string }>("SELECT id FROM conversations")).rows[0]
+      ?.id as string;
+
+  test("the fixed values", () => {
+    expect(PROVIDER_DEGRADED_SESSIONS).toBe(5);
+    expect(PROVIDER_HEALTH_EVERY_MS).toBe(30_000);
+    expect(DEGRADED_NOTICE_HOURS).toBe(1);
+  });
+
+  test("H1: a fourth failing session makes no health check", async () => {
+    await marked(3);
+    await batch("hello");
+    const adapter = await run(DOWN, [UNWELL]);
+    expect(adapter.healthCalls).toBe(0);
+    expect(await state()).toBe("normal");
+  });
+
+  test("H3: the fifth makes one at once, also when the others were marked minutes apart; its failure starts degraded mode, queues the health job once and tells the tenant", async () => {
+    await marked(2, tenant, 12);
+    await marked(2, tenant, 5);
+    await batch("hello");
+    const adapter = await run(DOWN, [UNWELL]);
+    expect(adapter.healthCalls).toBe(1);
+    expect(await state()).toBe("degraded");
+    expect(await queued("provider-health")).toBe(1);
+    expect(reported).toEqual([
+      "provider-failed unavailable",
+      "degraded-entered health-failed",
+      "staff-notice-not-sent degraded",
+    ]);
+    // The tenant with marked sessions is told; the other is not.
+    expect(await told()).toEqual([
+      { name: "Clinic", told: false, owed: false },
+      { name: "Salon", told: true, owed: true },
+    ]);
+  });
+
+  test("H3: a health check that throws is a failed check", async () => {
+    await marked(4);
+    await batch("hello");
+    const adapter = await run(DOWN, [{ kind: "throw" }]);
+    expect(adapter.healthCalls).toBe(1);
+    expect(await state()).toBe("degraded");
+  });
+
+  test("H2: a check that succeeds leaves the service normal and starts the count again", async () => {
+    await marked(4);
+    await batch("hello");
+    const adapter = await run(DOWN, [{ kind: "ok" }]);
+    expect(adapter.healthCalls).toBe(1);
+    expect(await state()).toBe("normal");
+    expect(await queued("provider-health")).toBe(0);
+    // The same five are still marked, but only one has failed since: no check.
+    await administrator.query("UPDATE jobs SET run_at = now() WHERE type = 'retry-turn'");
+    const again = await run(DOWN, [UNWELL]);
+    expect(again.calls.length).toBe(3);
+    expect(again.healthCalls).toBe(0);
+    expect(await state()).toBe("normal");
+  });
+
+  test("G3: in degraded mode no call is made; the fallback is stored once, the session is marked, and nothing is logged for the turn", async () => {
+    await degrade();
+    await batch("hello");
+    const adapter = await run([], []);
+    expect(adapter.calls.length).toBe(0);
+    expect(adapter.healthCalls).toBe(0);
+    expect(bodies()).toEqual([`${TOLD}\n\n${FALLBACK}`]);
+    const session = await administrator.query(
+      "SELECT awaiting_retry_since IS NOT NULL AS marked FROM sessions",
+    );
+    expect(session.rows).toEqual([{ marked: true }]);
+    expect((await administrator.query("SELECT 1 FROM ai_traces")).rowCount).toBe(0);
+    expect(reported).toEqual([]);
+    expect(await queued("retry-turn")).toBe(1);
+    expect(await queued("provider-deadline")).toBe(1);
+    // The retry a minute later fails again without a call, and says nothing more.
+    await administrator.query("UPDATE jobs SET run_at = now() WHERE type = 'retry-turn'");
+    expect((await run([], [])).calls.length).toBe(0);
+    expect(bodies()).toEqual([`${TOLD}\n\n${FALLBACK}`]);
+  });
+
+  test("G2 and P1: in degraded mode a session is handed over at the fifteenth minute", async () => {
+    await degrade();
+    await batch("hello");
+    await run();
+    await administrator.query(
+      "UPDATE messages SET created_at = created_at - interval '15 minutes' WHERE direction = 'inbound'",
+    );
+    await administrator.query("UPDATE jobs SET run_at = now() WHERE type = 'provider-deadline'");
+    expect((await run()).calls.length).toBe(0);
+    expect(bodies()).toEqual([`${TOLD}\n\n${FALLBACK}`, WILL_REPLY]);
+    expect((await handovers()).map((row) => row.reasons)).toEqual([["provider-failure"]]);
+  });
+
+  test("G2: a batch that has waited fifteen minutes, never tried, is handed over in degraded mode", async () => {
+    await degrade();
+    await batch("hello");
+    await administrator.query(
+      "UPDATE messages SET created_at = created_at - interval '16 minutes' WHERE direction = 'inbound'",
+    );
+    expect((await run()).calls.length).toBe(0);
+    expect(bodies()).toEqual([`${TOLD}\n\n${WILL_REPLY}`]);
+    expect((await handovers()).map((row) => row.reasons)).toEqual([["provider-failure"]]);
+  });
+
+  test("G1: a tap beside the text is handed over with requested", async () => {
+    await degrade();
+    await batch("hello", "TAP");
+    expect((await run()).calls.length).toBe(0);
+    expect((await handovers()).map((row) => row.reasons)).toEqual([["requested"]]);
+  });
+
+  test("an emergency phrase is answered in degraded mode as in any other", async () => {
+    await degrade();
+    await batch("I can't breathe");
+    expect((await run()).calls.length).toBe(0);
+    expect((await handovers()).map((row) => row.reasons)).toEqual([["emergency"]]);
+  });
+
+  test("the heartbeat queues the health job in degraded mode, once, and not in normal", async () => {
+    await beat(cross, randomUUID());
+    expect(await queued("provider-health")).toBe(0);
+    await degrade();
+    await beat(cross, randomUUID());
+    await beat(cross, randomUUID());
+    expect(await queued("provider-health")).toBe(1);
+  });
+
+  test("H4 and H5: a failed check keeps the service degraded and tells the tenant; a good one ends it, tries the marked session at once and tells of the recovery", async () => {
+    await degrade();
+    await batch("hello");
+    await run();
+    await beat(cross, randomUUID());
+    const first = await run([], [UNWELL]);
+    expect(first.healthCalls).toBe(1);
+    expect(await state()).toBe("degraded");
+    expect(await queued("provider-health")).toBe(1);
+    expect(notices()).toEqual(["staff-notice-not-sent degraded"]);
+    reported.length = 0;
+    // The retry is a minute away: only the health job is made due.
+    await administrator.query("UPDATE jobs SET run_at = now() WHERE type = 'provider-health'");
+    const second = await run([says("We are back.")], [{ kind: "ok" }]);
+    expect(second.healthCalls).toBe(1);
+    expect(second.calls.length).toBe(1);
+    expect(await state()).toBe("normal");
+    expect(bodies()).toEqual([`${TOLD}\n\n${FALLBACK}`, "We are back."]);
+    expect(reported).toEqual(["degraded-ended health-ok", "staff-notice-not-sent recovered"]);
+    expect(await queued("provider-health")).toBe(0);
+    expect(await queued("retry-turn")).toBe(0);
+    expect((await told()).map((row) => row.owed)).toEqual([false, false]);
+  });
+
+  test("H6: held by the operator, no check is made and a healthy provider does not end it; tenants are still told", async () => {
+    await degrade(true);
+    await batch("hello");
+    await run();
+    await beat(cross, randomUUID());
+    const adapter = await run([], [{ kind: "ok" }]);
+    // The scripted health step was not used: no check was made.
+    expect(adapter.healthCalls).toBe(0);
+    expect(adapter.healthRemaining()).toBe(1);
+    expect(await state()).toBe("degraded");
+    expect(await queued("provider-health")).toBe(1);
+    expect(notices()).toEqual(["staff-notice-not-sent degraded"]);
+  });
+
+  test("H7: a health job that runs in normal ends without a check", async () => {
+    await administrator.query(
+      "INSERT INTO jobs (type, payload, run_at) VALUES ('provider-health', '{}', now())",
+    );
+    const adapter = await run([], []);
+    expect(adapter.healthCalls).toBe(0);
+    expect((await administrator.query("SELECT 1 FROM jobs")).rowCount).toBe(0);
+  });
+
+  test("after a check the state is read again: nothing changes if it is no longer what the check was made for", async () => {
+    // Entering: the count no longer stands.
+    await marked(4);
+    expect(await afterHealthCheck(cross, { from: "normal", ok: false })).toBe("none");
+    expect(await state()).toBe("normal");
+    // A check made for `degraded` when the service is `normal`, and the other way.
+    expect(await afterHealthCheck(cross, { from: "degraded", ok: true })).toBe("none");
+    await marked(1);
+    expect(await failingSessions(cross)).toBe(5);
+    await degrade(true);
+    expect(await failingSessions(cross)).toBe(0);
+    expect(await afterHealthCheck(cross, { from: "normal", ok: false })).toBe("none");
+    // Held since the check began: a good check does not end it.
+    expect(await afterHealthCheck(cross, { from: "degraded", ok: true })).toBe("still");
+    expect(await state()).toBe("degraded");
+    // Not held: it ends, and the count starts again though five are still marked.
+    await degrade(false);
+    expect(await afterHealthCheck(cross, { from: "degraded", ok: true })).toBe("left");
+    expect(await failingSessions(cross)).toBe(0);
+    expect(await queued("retry-turn")).toBe(5);
+  });
+
+  test("a session that has ended with its mark left is not counted, told of or tried again", async () => {
+    await marked(5);
+    await administrator.query("UPDATE sessions SET ended_at = now()");
+    expect(await failingSessions(cross)).toBe(0);
+    await degrade();
+    expect(await afterHealthCheck(cross, { from: "degraded", ok: false })).toBe("still");
+    expect((await told()).map((row) => row.told)).toEqual([false, false]);
+    expect(await afterHealthCheck(cross, { from: "degraded", ok: true })).toBe("left");
+    expect(await queued("retry-turn")).toBe(0);
+  });
+
+  test("G1 before G2: a tap in a batch that has waited fifteen minutes is handed over with requested alone", async () => {
+    await degrade();
+    await batch("hello", "TAP");
+    await administrator.query(
+      "UPDATE messages SET created_at = created_at - interval '16 minutes' WHERE direction = 'inbound'",
+    );
+    await run();
+    expect((await handovers()).map((row) => row.reasons)).toEqual([["requested"]]);
+  });
+
+  test("a job of the health check's type that a tenant's role queued does not take its place", async () => {
+    await withTenantJob();
+    await degrade();
+    await beat(cross, randomUUID());
+    const jobs = await administrator.query<{ mine: boolean }>(
+      "SELECT tenant_id IS NULL AS mine FROM jobs WHERE type = 'provider-health' ORDER BY 1",
+    );
+    expect(jobs.rows).toEqual([{ mine: false }, { mine: true }]);
+  });
+
+  test("the health job cannot be queued twice", async () => {
+    await administrator.query(
+      "INSERT INTO jobs (type, payload, run_at) VALUES ('provider-health', '{}', now())",
+    );
+    await expect(
+      administrator.query(
+        "INSERT INTO jobs (type, payload, run_at) VALUES ('provider-health', '{}', now())",
+      ),
+    ).rejects.toMatchObject({ code: "23505" });
+  });
+
+  test("T1: each tenant with a marked session is told, once in an hour", async () => {
+    await degrade();
+    await marked(1);
+    await marked(1, other);
+    await beat(cross, randomUUID());
+    await run([], [UNWELL]);
+    expect(notices()).toEqual(["staff-notice-not-sent degraded", "staff-notice-not-sent degraded"]);
+    await due();
+    await run([], [UNWELL]);
+    expect(notices()).toHaveLength(2);
+    await administrator.query(
+      "UPDATE tenants SET degraded_told_at = now() - interval '1 hour' WHERE id = $1",
+      [other],
+    );
+    await due();
+    await run([], [UNWELL]);
+    expect(notices()).toHaveLength(3);
+  });
+
+  test("T3: a degraded notice that runs after the recovery is dropped", async () => {
+    await administrator.query(
+      "INSERT INTO jobs (type, tenant_id, payload, run_at) VALUES ('notify-tenant-degraded', $1, '{}', now())",
+      [tenant],
+    );
+    await run();
+    expect(reported).toEqual([]);
+    expect((await administrator.query("SELECT 1 FROM jobs")).rowCount).toBe(0);
+  });
+
+  test("G4: a turn that fails without a call finds the service normal again: nothing is stored", async () => {
+    await batch("hello");
+    const turn = await beginTurn(app, tenant, await conversationOf());
+    if (turn.kind !== "turn") {
+      throw new Error(`no turn: ${turn.kind}`);
+    }
+    const failed = await failTurn(
+      app,
+      tenant,
+      await conversationOf(),
+      turn,
+      turn.messages.map((message) => message.id),
+      { fallback: () => ({ body: "never", buttons: [] }), retryInMs: 0, degraded: true },
+    );
+    expect(failed).toEqual({ kind: "recovered" });
+    expect(await outbound()).toEqual([]);
+    expect(
+      (await administrator.query("SELECT 1 FROM jobs WHERE type = 'retry-turn'")).rowCount,
+    ).toBe(0);
+    // The lease is still the turn's: it goes on to call.
+    expect(await renewTurn(app, tenant, await conversationOf(), turn.token)).toBe(true);
+  });
+
+  test("the application role cannot change the state or what a tenant was told; the cross-tenant role cannot add or remove the state", async () => {
+    await expect(
+      appPool.query("UPDATE service_state SET state = 'degraded'"),
+    ).rejects.toMatchObject({ code: "42501" });
+    await expect(appPool.query("SELECT * FROM service_state")).rejects.toMatchObject({
+      code: "42501",
+    });
+    await expect(appPool.query("UPDATE tenants SET recovery_owed = true")).rejects.toMatchObject({
+      code: "42501",
+    });
+    await expect(crossPool.query("DELETE FROM service_state")).rejects.toMatchObject({
+      code: "42501",
+    });
+    await expect(crossPool.query("INSERT INTO service_state DEFAULT VALUES")).rejects.toMatchObject(
+      { code: "42501" },
+    );
+    // What it may read of a session holds nothing a customer wrote.
+    await expect(crossPool.query("SELECT language FROM sessions")).rejects.toMatchObject({
+      code: "42501",
+    });
   });
 });

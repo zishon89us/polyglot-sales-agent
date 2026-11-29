@@ -5,6 +5,7 @@
 import { type Database, poolOf } from "./connect.ts";
 import { recordHeartbeat } from "./heartbeat.ts";
 import { type JobHandler, type RunOptions, type RunOutcome, runNextJob } from "./jobs.ts";
+import { ensureHealthJob } from "./service.ts";
 
 /** Claims one due job, runs its handler and records the result. See `runNextJob`. */
 export function workOnce(
@@ -15,7 +16,11 @@ export function workOnce(
   return runNextJob(poolOf(cross), handlers, options);
 }
 
-/** Records that this worker is alive. */
-export function beat(cross: Database, workerId: string): Promise<void> {
-  return recordHeartbeat(poolOf(cross), workerId);
+/**
+ * Records that this worker is alive; and, while the service is degraded,
+ * sees that its health check is queued (design note M3 U15b, section 3).
+ */
+export async function beat(cross: Database, workerId: string): Promise<void> {
+  await recordHeartbeat(poolOf(cross), workerId);
+  await ensureHealthJob(poolOf(cross));
 }

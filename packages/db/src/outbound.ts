@@ -48,7 +48,7 @@ import {
 } from "./handover.ts";
 import { FORWARD, RECEIPT_LOCK, SEND_MESSAGES_JOB } from "./inbound.ts";
 import { enqueueJob, replaceJob } from "./jobs.ts";
-import { holdsLease, releaseLease, renewLease, takeLease } from "./lease.ts";
+import { DEGRADED_LOCK, holdsLease, releaseLease, renewLease, takeLease } from "./lease.ts";
 import { lockConversation, noteAccepted, openSession, stamp } from "./sessions.ts";
 import { type Tx, withTenant } from "./tenant.ts";
 
@@ -929,11 +929,19 @@ export function providerWait(
    * is queued.
    */
   readonly tried: boolean;
+  /** The service is in degraded mode: no call is to be made (step 14). */
+  readonly degraded: boolean;
 }> {
   return withTenant(poolOf(app), tenantId, async (tx) => {
     const at = await stamp(tx, now);
-    const found = await tx.query<{ marked: boolean; overdue: boolean; tried: boolean }>(
+    const found = await tx.query<{
+      marked: boolean;
+      overdue: boolean;
+      tried: boolean;
+      degraded: boolean;
+    }>(
       `SELECT s.awaiting_retry_since IS NOT NULL AS marked,
+              service_degraded() AS degraded,
               coalesce(${DEADLINE("s.id", "$2")} <= $3::timestamptz, false) AS overdue,
               s.awaiting_retry_since IS NOT NULL AND s.provider_failed_at IS NOT NULL
                 AND NOT EXISTS (
@@ -968,15 +976,28 @@ export function failTurn(
     readonly fallback: UnreadableReply;
     /** How long until the next try. */
     readonly retryInMs: number;
+    /**
+     * No call was made, because the service is degraded. The state is
+     * read again here, under a lock the recovery takes too: if it is
+     * `normal` by now, nothing is stored and the turn is to call.
+     */
+    readonly degraded?: boolean;
     readonly now?: Date;
   },
 ): Promise<
   | { readonly kind: "waiting"; readonly told: boolean }
-  | { readonly kind: "already-handed-over" | "lost-lease" | "session-over" }
+  | { readonly kind: "already-handed-over" | "lost-lease" | "session-over" | "recovered" }
 > {
   return withTenant(poolOf(app), tenantId, async (tx) => {
     if (!(await holdsLease(tx, conversationId, turn.token))) {
       return { kind: "lost-lease" } as const;
+    }
+    if (given.degraded === true) {
+      await tx.query("SELECT pg_advisory_xact_lock_shared($1)", [DEGRADED_LOCK]);
+      const still = await tx.query<{ degraded: boolean }>("SELECT service_degraded() AS degraded");
+      if (still.rows[0]?.degraded !== true) {
+        return { kind: "recovered" } as const;
+      }
     }
     const at = await stamp(tx, given.now);
     const open = await openSession(tx, conversationId, at);
