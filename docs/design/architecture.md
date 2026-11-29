@@ -525,6 +525,7 @@ cannot outlive the state it belongs to.
 | Timer | Job created when | Cancelled when |
 | --- | --- | --- |
 | Batching window | An inbound message is stored. As built: a webhook queues one job for each conversation it stored a message for, due 3 seconds later, and the turn checks the window, so a job is never moved | It runs |
+| Provider health check (`provider-health`) | The service becomes `degraded`; the worker's heartbeat queues it again if it is missing | The service becomes `normal`: it ends itself. One at a time, by a unique index |
 | Awaiting-retry attempt, 15-minute expiry | The mark is set | The mark is cleared. As built (M3 unit U15, first part) they are not cancelled: each runs, re-reads the state and finds nothing to do |
 | Reminder | A booking is created or moved | The booking is cancelled or moved |
 | Escalation | A handover becomes `waiting` or `detached` | It leaves both, or a follow-up is accepted |

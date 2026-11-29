@@ -70,12 +70,13 @@ describe("findIsolationProblems", () => {
       "channel_routes",
       "operator_log",
       "schema_migrations",
+      "service_state",
       "unparsed_events",
       "unroutable_events",
       "worker_heartbeats",
     ]);
     expect(Object.keys(SPECIAL_TABLES)).toEqual(["jobs"]);
-    expect(Object.keys(DEFINER_FUNCTIONS)).toEqual(["channel_routes_sync()"]);
+    expect(Object.keys(DEFINER_FUNCTIONS)).toEqual(["channel_routes_sync()", "service_degraded()"]);
   });
 
   test("finds nothing when the reader's search path leaves out the schema", async () => {

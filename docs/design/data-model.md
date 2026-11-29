@@ -488,7 +488,7 @@ known or belong to no tenant. Each is listed with what it can reveal.
 | `unparsed_events` | `channel`, `payload_hash`, `size_bytes`, `error_code`, `items_left_out`, `received_at`. As built there is no `receiving_number_id`: a body that cannot be read has none to give | A validly signed event that could not be parsed has no tenant yet | Metadata only. **The raw event, the sender's number and any text are not stored.** The hash is a plain SHA-256, not keyed: a body short enough to guess, a few bytes, could be found from it by trying. A body with a person's number in it is a whole webhook and is not short, and a guessable body tells nothing of anyone. Rows are to be deleted after 30 days (Gate 2 finding S6); the job that does it is not built (#288) |
 | `unroutable_events` | `channel`, `receiving_number_id`, `channel_message_id`, `kind`, `received_at` | No tenant exists for them | Metadata only. The sender's number and the message body are **not stored**, because they belong to people the system has no relationship with |
 | `worker_heartbeats` | `worker_id`, `started_at`, `last_seen_at` | One row per worker process, so that something outside the worker can tell whether one is alive (ADR 0004, amendment) | Nothing personal |
-| `service_state` | One row: `normal` or `degraded`, since when, and whether the operator is holding it in `degraded` | Service-wide | Nothing personal |
+| `service_state` | One row: `normal` or `degraded`, since when, and whether the operator is holding it in `degraded`. **Built in M3 unit U15, second part** (migration 0020), with `counted_from`, the time from which failing sessions are counted toward a health check. The cross-tenant role reads and updates it; nothing inserts or deletes; the application role can only ask the function `service_degraded()`. `tenants.degraded_told_at` and `tenants.recovery_owed` record who was told | Service-wide | Nothing personal |
 | `operator_log` | `invocation_id` (the same in a command's two rows), `command`, `arguments`, `operator_name`, `phase` (`started` or `finished`), `outcome` (`ok` or a short code), `subject_id` (the row the command made or changed), `at` | Operator actions belong to no tenant | No role but the table's owner, the migration role, holds the privilege to change or remove a row, and a trigger refuses the owner's plain statements too; the owner could remove that guard with a schema change. Only the cross-tenant role may insert and read, and it cannot set a row's identifier or time; as built the application role has no privilege on it (ADR 0011, amendment). `ops` records only a pack, a time zone, a language, a limit and a job's identifier; the database also refuses a value with a space, an `@` or a `+`, which is a net under that rule and not the rule. A created row is recorded by its identifier. `operator_name` is the name the operator gave, which is a person's |
 | Migration bookkeeping | | | Nothing personal |
 
@@ -505,8 +505,11 @@ with the cross-tenant role, and returns only what the next step needs.
 
 Work that crosses tenants by design: creating a tenant and the other
 operator commands of ADR 0011, the daily credential check, the retention
-job, claiming and running jobs, and the worker's heartbeat with its
-readiness probe. In the request path, as built in M2: recording an event
+job, claiming and running jobs, the worker's heartbeat with its
+readiness probe, and degraded mode (M3 unit U15): the state of the
+service, the count of failing sessions and the sessions to try again
+(five columns of `sessions`, read only, none holding what a customer
+wrote), and which tenants were told (two columns of `tenants`). In the request path, as built in M2: recording an event
 for a number no tenant has (`unroutable_events`), recording a body that
 could not be read (`unparsed_events`) with its `operator-alert` job, and
 the API's readiness check. Nothing else may use the cross-tenant role. It

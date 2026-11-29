@@ -16,6 +16,7 @@ export const UNSCOPED_TABLES: Readonly<Record<string, string>> = {
   channel_routes: "read to find the tenant of a webhook, before a tenant is known",
   operator_log: "what the operator did through ops; belongs to no tenant; insert-only",
   schema_migrations: "the migration runner's own record",
+  service_state: "one row, the state of the whole service; belongs to no tenant",
   unparsed_events: "a webhook that could not be read has no tenant; metadata only",
   unroutable_events: "an event for a receiving number no tenant has; metadata only",
   worker_heartbeats: "one row per worker process; belongs to no tenant",
@@ -36,4 +37,6 @@ export const SPECIAL_TABLES: Readonly<Record<string, string>> = {
  */
 export const DEFINER_FUNCTIONS: Readonly<Record<string, string>> = {
   "channel_routes_sync()": "the trigger that keeps channel_routes equal to channel_accounts",
+  "service_degraded()":
+    "whether the service is degraded, for a turn: the application role may not read service_state",
 };

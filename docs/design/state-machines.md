@@ -464,6 +464,26 @@ part's and are not built. Where what is built differs from the table:
 - A batch with a tap on the person button whose call fails is handed over
   at once with `requested`.
 
+**As built in M3 unit U15, second part** (`notes/m3-u15b-degraded-mode.md`).
+The service-wide state is built; the operator's command that holds it is
+the third part's. Where what is built differs from the tables:
+
+- The trigger counts the sessions that **are marked** and have failed
+  since the count last began, with no window of two minutes: a worker
+  runs one turn at a time, and a turn that times out takes over a minute,
+  so five marked within two minutes could not happen on one worker. The
+  maintainer's to decide (decisions, row 59).
+- The first health check is made by the worker whose turn was the fifth
+  to fail, at once; the checks every 30 seconds are a job. A check that
+  throws is a failed check.
+- "Attempt every marked session at once": each marked session's retry
+  timer is replaced by one due now.
+- In `degraded`, a session's retry timer still runs each minute and fails
+  again without a call.
+- Tenants are told when degraded mode begins, and also, at each failed
+  check, when their first session is marked later; at most once an hour
+  (row 59). The notices are lines of the log until M4.
+
 **Invariant P1.** A marked session is answered or handed over within 15
 minutes of the customer's latest message, in either service state.
 

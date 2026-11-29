@@ -92,3 +92,12 @@ export async function releaseLease(tx: Tx, conversationId: string, token: string
     [conversationId, token],
   );
 }
+
+/**
+ * An advisory lock, not a conversation's lease: held shared by a turn
+ * that fails without a call because the service is degraded, and
+ * exclusively by the recovery. So every such turn has committed before
+ * the recovery looks for marked sessions, and none commits after it
+ * (design note M3 U15b, G4).
+ */
+export const DEGRADED_LOCK = 7_314_015;

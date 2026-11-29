@@ -117,6 +117,18 @@ export {
   SPECIAL_TABLES,
   UNSCOPED_TABLES,
 } from "./roles.ts";
+export {
+  afterHealthCheck,
+  ensureHealthJob,
+  failingSessions,
+  type HealthChange,
+  NOTIFY_TENANT_DEGRADED_JOB,
+  NOTIFY_TENANT_RECOVERED_JOB,
+  PROVIDER_HEALTH_JOB,
+  type ServiceState,
+  serviceDegraded,
+  serviceState,
+} from "./service.ts";
 export { type Tx, withTenant } from "./tenant.ts";
 export { costOfSession, type SessionCost, storeTrace, type TraceToStore } from "./traces.ts";
 export { beat, workOnce } from "./worker.ts";
