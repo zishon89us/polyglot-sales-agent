@@ -1,6 +1,10 @@
 # Gate 4 review: a scripted stand-in, and a grounded answer end to end (M3 unit U18, first part)
 
-Date: 2026-11-30. Reviewed: pull request #366 as first committed. The
+Date: 2026-11-30. Reviewed: pull request #366 as first committed. (Two
+of its later commits had headers over 72 characters, which the commit
+lint refuses and which cannot be changed once pushed, so the same
+changes were committed again on a new branch and #366 was closed
+unmerged; the files are the same.) The
 reviewer was an independent agent that wrote none of it, working in a
 copy of the repository with no network and no Docker. The report is
 below as it was returned, unedited. The author's response follows it.
