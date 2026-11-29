@@ -1,6 +1,7 @@
 // `make eval` and `make eval-fast`: runs the cases on the answers their
 // author wrote, through the same code as production, and writes a
-// report. No model is called: that is M3 unit U17's. Needs the test
+// report. No model is called unless one is named with `--model
+// bedrock:<id>`, which is a scored run under a cap (M3 unit U17). Needs the test
 // database's server (`make db-up`), like the tests.
 
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -17,15 +18,14 @@ import {
 import { faultsOf, grade } from "./graders.ts";
 import { type CaseRun, referenceMarkdown, referenceReport } from "./report.ts";
 import { openHarness } from "./run.ts";
+import { readEvalArgs, scoredCommand } from "./score.ts";
 
 const root = new URL("../", import.meta.url);
 const path = (relative: string): string => fileURLToPath(new URL(relative, root));
 
-const USAGE = "usage: eval [--fast] [--model reference] | eval --write-version";
-
 async function main(argv: readonly string[]): Promise<number> {
-  const args = [...argv];
-  if (args.length === 1 && args[0] === "--write-version") {
+  const args = readEvalArgs(argv, process.env);
+  if (args.kind === "write-version") {
     // After a case is added, changed or removed: the dataset's own file is
     // written again, and the change to it is seen in the pull request.
     const root = path("datasets/");
@@ -35,19 +35,18 @@ async function main(argv: readonly string[]): Promise<number> {
     console.log(`v1/version.json: ${written.cases} cases`);
     return 0;
   }
-  const fast = args.includes("--fast");
-  const named = args.indexOf("--model");
-  const model = named === -1 ? "reference" : args[named + 1];
-  const rest = args.filter(
-    (arg, index) => arg !== "--fast" && index !== named && (named === -1 || index !== named + 1),
-  );
-  if (rest.length > 0) {
-    throw new Error(`an argument that is not known: ${rest[0]}\n${USAGE}`);
+  if (args.kind === "scored") {
+    return scoredCommand(args, {
+      adapter: async (settings) =>
+        (await import("@polyglot-sales-agent/ai/bedrock")).bedrockAdapter(settings),
+      fixtures: path("fixtures/"),
+      datasets: path("datasets/"),
+      reports: path("reports/"),
+      record: path("baseline/held-out-runs.jsonl"),
+      log: (line) => console.log(line),
+    });
   }
-  // The one model this unit knows: the answers the author of the cases wrote.
-  if (model !== "reference") {
-    throw new Error(`a model that is not known: ${model ?? "none named"}\n${USAGE}`);
-  }
+  const fast = args.fast;
   const repeats = fast ? 1 : 3;
   const fixtures = loadFixtures(path("fixtures/"));
   const cases: EvalCase[] = loadAll(path("datasets/"), Object.keys(fixtures));

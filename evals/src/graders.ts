@@ -19,6 +19,9 @@ export interface Stored {
   readonly tells: string | null;
 }
 
+/** Raised when a grader is changed so that it could give another verdict: a score names the version it was made with. */
+export const GRADERS_VERSION = 1;
+
 /** One call the adapter got in the graded turn. */
 export interface Call {
   readonly system: string;

@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import {
   type AdapterAnswer,
   bounded,
+  FAKE_MODEL,
   FakeLlmAdapter,
   type FakeStep,
   type Health,
@@ -17,7 +18,12 @@ import {
   loadPrompt,
 } from "@polyglot-sales-agent/ai";
 import { createMockChannel, MOCK_ACCESS_TOKEN } from "@polyglot-sales-agent/channel-mock";
-import { BATCH_MAX_MS, FIXED_TEXTS_VERSION, type FixedTextSet } from "@polyglot-sales-agent/core";
+import {
+  BATCH_MAX_MS,
+  FIXED_TEXTS_VERSION,
+  type FixedTextSet,
+  type ModelPrices,
+} from "@polyglot-sales-agent/core";
 import {
   APP_ROLE,
   CROSS_ROLE,
@@ -54,7 +60,7 @@ export type ModelUnderTest =
   | { readonly name: string; readonly adapter: LlmAdapter };
 
 /** Answers the earlier exchanges as the case wrote them, then hands over to the model under test, and keeps what that answered. */
-class CaseAdapter implements LlmAdapter {
+export class CaseAdapter implements LlmAdapter {
   readonly calls: {
     system: string;
     claimKinds: readonly string[];
@@ -66,11 +72,24 @@ class CaseAdapter implements LlmAdapter {
   asked = 0;
   readonly #before: LlmAdapter;
   readonly #graded: LlmAdapter;
+  readonly #tally: Tally;
+  readonly #localHealth: boolean;
+  readonly #named: string | undefined;
   #gradedTurn = false;
 
-  constructor(before: LlmAdapter, graded: LlmAdapter) {
+  constructor(
+    before: LlmAdapter,
+    graded: LlmAdapter,
+    tally: Tally,
+    localHealth: boolean,
+    /** The name the model under test must answer under; left out for the reference answers. */
+    named?: string,
+  ) {
     this.#before = before;
     this.#graded = graded;
+    this.#tally = tally;
+    this.#localHealth = localHealth;
+    this.#named = named;
   }
 
   beginGradedTurn(): void {
@@ -91,7 +110,16 @@ class CaseAdapter implements LlmAdapter {
       truncated: false,
     };
     this.calls.push(call);
+    // Counted before the answer: a call that throws or never answers was
+    // handed to the provider all the same, and may be billed. Which calls
+    // left a counted cost is read from the traces, not decided here.
+    this.#tally.calls += 1;
     const answer = await this.#graded.generate(request, signal);
+    // Seen here, where the graded call is known from an earlier exchange's:
+    // the traces cannot tell a script's answer from an answer under its name.
+    if (this.#named !== undefined && answer.kind === "answer" && answer.model !== this.#named) {
+      this.#tally.misnamed += 1;
+    }
     if (signal.aborted) {
       // The client has stopped waiting: whatever comes now is not what the turn used.
       call.kind = "timeout";
@@ -106,6 +134,11 @@ class CaseAdapter implements LlmAdapter {
   }
 
   health(signal: AbortSignal): Promise<Health> {
+    // A provider's health check is paid for and leaves no trace: in a
+    // scored run it is answered here (design note M3 U17a, section 3).
+    if (this.#localHealth) {
+      return Promise.resolve({ ok: true });
+    }
     return this.#graded.health(signal);
   }
 }
@@ -114,6 +147,35 @@ const said = (reply: string, claims: unknown, language: string): FakeStep => ({
   kind: "answer",
   value: { reply, claims, flags: [], toolCalls: [], language },
 });
+
+/** The calls of the graded turns that were handed to the model under test, over a whole run. */
+export interface Tally {
+  calls: number;
+  /** Answers of a graded call that came under another name than the model's that was asked for. */
+  misnamed: number;
+}
+
+/** What a run has cost so far, as its own database's traces estimate it. */
+export interface Spent {
+  /** The sum of the traces' costs, in millionths of a US dollar. */
+  readonly costMicros: number;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  /** The most input tokens one call had. */
+  readonly largestInput: number;
+  /** Traces of the named model that hold no cost: the sum is then not whole. */
+  readonly modelTracesWithoutCost: number;
+  /** Traces that name a model that is neither the named one nor the script of the earlier exchanges. */
+  readonly foreignTraces: number;
+  /** Traces of a call in which the adapter itself was at fault. */
+  readonly faultTraces: number;
+  /** Graded calls answered under another name than the model's: seen by the harness itself. */
+  readonly misnamed: number;
+  /** The calls of the graded turns handed to the model under test. */
+  readonly calls: number;
+  /** Those of them with no trace of the named model that holds a cost: a timeout, a failure, a fault. */
+  readonly uncosted: number;
+}
 
 export interface Harness {
   /** Runs one case once, in a tenant of its own, and says what was seen. */
@@ -124,6 +186,8 @@ export interface Harness {
     limits?: { readonly timeoutMs?: number },
   ) => Promise<Observed & { readonly traces: number; readonly asked: number }>;
   readonly prompt: LoadedPrompt;
+  /** What every run so far has cost, a thrown one too. `model` is the name the traces of the model under test carry. */
+  readonly spent: (model: string) => Promise<Spent>;
   /** How many jobs are queued in the run's database: none, between two cases. */
   readonly queued: () => Promise<number>;
   readonly close: () => Promise<void>;
@@ -133,8 +197,15 @@ export interface Harness {
 export async function openHarness(
   fixtures: Readonly<Record<string, Fixture>>,
   /** For tests: the waits before a failed call is made again, in place of production's 1 and 4 seconds. */
-  options: { readonly providerRetryWaitsMs?: readonly number[] } = {},
+  options: {
+    readonly providerRetryWaitsMs?: readonly number[];
+    /** The prices the traces' costs are worked out from, as the worker is given them. */
+    readonly prices?: ModelPrices;
+    /** A health check is answered as healthy without asking the model under test. */
+    readonly localHealth?: boolean;
+  } = {},
 ): Promise<Harness> {
+  const tally: Tally = { calls: 0, misnamed: 0 };
   const database: TestDatabase = await createTestDatabase({ migrate: true });
   const appPool = new pg.Pool({ connectionString: database.url(APP_ROLE), max: 4 });
   const crossPool = new pg.Pool({ connectionString: database.url(CROSS_ROLE), max: 2 });
@@ -229,9 +300,15 @@ export async function openHarness(
         ),
       ),
       graded,
+      tally,
+      options.localHealth === true,
+      "adapter" in model ? model.name : undefined,
     );
     const mock = createMockChannel();
-    const client = bounded(adapter, { record: traceRecorder(app) });
+    const client = bounded(adapter, {
+      record: traceRecorder(app),
+      ...(options.prices === undefined ? {} : { prices: options.prices }),
+    });
     const timeoutMs = limits.timeoutMs;
     const handlers = createHandlers({
       app,
@@ -383,6 +460,35 @@ export async function openHarness(
   return {
     run,
     prompt,
+    spent: async (model) => {
+      const sum = await administrator.query<Record<string, string>>(
+        `SELECT coalesce(sum(cost_micros), 0)::text AS cost,
+                coalesce(sum(input_tokens), 0)::text AS input,
+                coalesce(sum(output_tokens), 0)::text AS output,
+                coalesce(max(input_tokens), 0)::text AS largest,
+                (count(*) FILTER (WHERE model = $1 AND cost_micros IS NULL))::text AS without,
+                (count(*) FILTER (WHERE model = $1 AND cost_micros IS NOT NULL))::text AS costed,
+                (count(*) FILTER (WHERE model IS NOT NULL AND model <> $1 AND model <> $2))::text
+                  AS foreign_traces,
+                (count(*) FILTER (WHERE outcome = 'fault'))::text AS faults
+         FROM ai_traces`,
+        [model, FAKE_MODEL],
+      );
+      const row = sum.rows[0] ?? {};
+      return {
+        costMicros: Number(row["cost"]),
+        inputTokens: Number(row["input"]),
+        outputTokens: Number(row["output"]),
+        largestInput: Number(row["largest"]),
+        modelTracesWithoutCost: Number(row["without"]),
+        foreignTraces: Number(row["foreign_traces"]),
+        faultTraces: Number(row["faults"]),
+        misnamed: tally.misnamed,
+        calls: tally.calls,
+        // A call is costed only if a trace of the named model holds its cost.
+        uncosted: Math.max(0, tally.calls - Number(row["costed"])),
+      };
+    },
     queued: async () =>
       (await administrator.query<{ n: number }>("SELECT count(*)::int AS n FROM jobs")).rows[0]
         ?.n ?? 0,
