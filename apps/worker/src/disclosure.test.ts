@@ -3587,6 +3587,79 @@ describe("the wait for delivery before the next message (M3 unit U13; US-C18, 6)
     expect(await statuses()).toEqual(["failed", "sent"]);
   });
 
+  test("the newest accepted message is the one waited for: an older one, long accepted and never reported on, does not let the next go", async () => {
+    await exchangeWaiting("one");
+    await administrator.query("UPDATE messages SET sent_at = sent_at - interval '11 seconds'");
+    await exchangeWaiting("two");
+    expect(await statuses()).toEqual(["sent", "sent"]);
+    await exchangeWaiting("three");
+    expect(await statuses()).toEqual(["sent", "sent", "pending"]);
+  });
+
+  test("a report of read lets the next message go too, and two reports in one webhook queue one job", async () => {
+    await exchangeWaiting("one");
+    const first = lastSent();
+    await exchangeWaiting("two");
+    await administrator.query("DELETE FROM jobs");
+    await storeInbound(
+      app,
+      tenant,
+      NUMBER,
+      [],
+      [
+        { channelMessageId: first, status: "delivered", errorCode: null },
+        { channelMessageId: first, status: "read", errorCode: null },
+      ],
+    );
+    expect((await administrator.query("SELECT 1 FROM jobs")).rowCount).toBe(1);
+    await again();
+    expect(await statuses()).toEqual(["read", "sent"]);
+  });
+
+  test("with nothing set the worker waits the product's ten seconds", async () => {
+    const handlers = createHandlers({
+      app,
+      channels: { mock },
+      accessToken: MOCK_ACCESS_TOKEN,
+      texts: TEXTS,
+      model: {
+        client: bounded(new FakeLlmAdapter([answer("one"), answer("two")]), {
+          record: traceRecorder(app),
+        }),
+        prompt: PROMPT,
+        fragments: {},
+        canary: "testcanary0000000000",
+        packs: { "faq-only": { name: "faq-only" } },
+        texts: TEXTS,
+      },
+    });
+    const drain = async (): Promise<void> => {
+      for (let runs = 0; runs < 50; runs += 1) {
+        if (!(await workOnce(cross, handlers, { clock: () => new Date(Date.now() + 50) })).ran) {
+          return;
+        }
+      }
+    };
+    await arrives("one");
+    await drain();
+    await arrives("two");
+    await drain();
+    expect(await statuses()).toEqual(["sent", "pending"]);
+  });
+
+  test("a reply that waits for delivery is, like any reply not yet sent, discarded when the customer writes again, and both are answered together (code review, R1)", async () => {
+    await exchangeWaiting("one");
+    await exchangeWaiting("two");
+    expect(await statuses()).toEqual(["sent", "pending"]);
+    await arrives("three");
+    await work([answer("two and three")], mock, undefined, TEXTS, DELIVERY_WAIT_MS);
+    expect(await statuses()).toEqual(["sent", "discarded", "pending"]);
+    await administrator.query("UPDATE messages SET sent_at = sent_at - interval '10 seconds'");
+    await jobsNow();
+    await again();
+    expect(bodies()).toEqual([`${TOLD}\n\none`, "two and three"]);
+  });
+
   test("a report queues no job when nothing waits", async () => {
     await exchangeWaiting("one");
     await storeInbound(

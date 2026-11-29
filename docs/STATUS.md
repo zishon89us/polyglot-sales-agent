@@ -892,7 +892,13 @@ M0 Inception met its exit criteria on 2026-11-16; see
   stand-in for WhatsApp now reports delivery by itself. The design
   note (`design/notes/m3-u13-delivery-order.md`) was **not reviewed as
   a note**: the rule is about the order of our own messages. Order on
-  the customer's phone is still not promised.
+  the customer's phone is still not promised. A third agent reviewed
+  the code and the note together
+  (`reviews/2026-11-29-gate4-u13-delivery-order.md`): one High finding
+  (a reply that waits is discarded when the customer writes again in
+  those seconds), **accepted and said in the note, not changed**; two
+  Medium; 5 of 11 mutants alive. The fixes are **checked by the author
+  only**. What is left is #351.
 
 ## Next
 

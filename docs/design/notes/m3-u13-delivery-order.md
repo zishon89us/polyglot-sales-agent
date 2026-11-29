@@ -15,6 +15,15 @@ recorded was settled in U8 (`early_receipts`).
 - **A second message can be up to ten seconds later than it was.**
   Where the channel reports delivery, it goes when the report comes.
   Where it does not, it waits the ten seconds.
+- **A reply that waits can be discarded.** While it waits it is a
+  reply not yet sent: if the customer writes again in those seconds it
+  is discarded and both messages are answered together, as since U2,
+  and that is counted (two such discards in a row at most). Before
+  this unit that could happen in a few milliseconds; now in up to ten
+  seconds, where the channel is slow to report.
+- **A report can come a moment too early to wake the next message**:
+  if the next reply is being stored at the instant the report is
+  applied, no job is queued and the message waits out its ten seconds.
 - **The emergency text waits too**, if another message of ours was
   accepted in the ten seconds before it and is not yet reported
   delivered.
@@ -51,8 +60,9 @@ before it.
 
 ## 3. The stand-in for WhatsApp
 
-Reports delivery by itself, a moment after it accepts a message, when
-it has a webhook address: so the path is used end to end, and the
+Reports delivery by itself, 200 ms after it accepts a message
+(`PSA_MOCK_DELIVERED_AFTER_MS`; `off` for none), when it has a webhook
+address: so the path is used end to end, and the
 development set-up does not wait ten seconds between messages.
 
 ## 4. Not built
@@ -63,5 +73,11 @@ development set-up does not wait ten seconds between messages.
 
 ## 5. Tests
 
-Each row of the table against the in-memory channel; a report that
-wakes the next message; the stand-in's own report.
+Rows O1 to O4 and O6 against the in-memory channel; a report that
+wakes the next message; the worker with nothing set; a reply that
+waits and is discarded; the stand-in's own report. **Not tested:** O5
+and O7 by name (O5 is M2's; O7 follows from a message tried again not
+being `sent`); another conversation's message; the worker against the
+stand-in with a delayed report, which is NFR-R7's own wording of the
+check: the stand-in's report and the worker's handling of a report are
+tested apart, and together only by the end-to-end test at 200 ms.

@@ -1530,11 +1530,11 @@ export function claimNextSend(
           `SELECT $3::double precision
                   - extract(epoch FROM ${NOW(2)} - max(m.sent_at)) * 1000 AS left
            FROM messages m
-           WHERE m.conversation_id = $1 AND m.direction = 'outbound' AND m.status = 'sent'
-             AND m.id <> $4`,
-          [conversationId, now ?? null, deliveryWaitMs, waiting.id],
+           WHERE m.conversation_id = $1 AND m.direction = 'outbound' AND m.status = 'sent'`,
+          [conversationId, now ?? null, deliveryWaitMs],
         );
-        const left = Number(before.rows[0]?.left ?? 0);
+        // Never longer than the wait itself, whatever a clock says.
+        const left = Math.min(Number(before.rows[0]?.left ?? 0), deliveryWaitMs);
         if (left > 0) {
           return { kind: "wait", ms: Math.ceil(left), ...also() };
         }

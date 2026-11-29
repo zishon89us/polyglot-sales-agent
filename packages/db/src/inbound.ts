@@ -307,6 +307,8 @@ export function storeInbound(
       });
     }
     let statusesApplied = 0;
+    /** The conversations in which a message waits and a report has just come for the one before. */
+    const released = new Set<string>();
     // Every identifier's lock first, in one order, before any row a status
     // changes: two webhooks, or a webhook and the record of a send, then
     // never wait for each other in a ring.
@@ -351,13 +353,7 @@ export function storeInbound(
           [status.channelMessageId, tenantId],
         );
         for (const row of waits.rows) {
-          await enqueueJob(tx, {
-            type: SEND_MESSAGES_JOB,
-            tenantId,
-            subjectId: row.conversation_id,
-            payload: { conversationId: row.conversation_id },
-            ...(now === undefined ? {} : { runAt: now }),
-          });
+          released.add(row.conversation_id);
         }
       }
       if (status.status === "failed" && moved.rowCount > 0) {
@@ -379,6 +375,16 @@ export function storeInbound(
           [status.channelMessageId, tenantId],
         );
       }
+    }
+    // One job for a conversation, however many reports the webhook held for it.
+    for (const conversationId of released) {
+      await enqueueJob(tx, {
+        type: SEND_MESSAGES_JOB,
+        tenantId,
+        subjectId: conversationId,
+        payload: { conversationId },
+        ...(now === undefined ? {} : { runAt: now }),
+      });
     }
     return { stored, duplicates, statusesApplied };
   });

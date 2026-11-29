@@ -376,7 +376,7 @@ opt-out. Only the opt-in event does.
 | State | Meaning |
 | --- | --- |
 | `pending` | Created; pre-send checks not yet run. |
-| `held` | Waiting: for quiet hours to end, for the daily limit, or for the previous message in the conversation to be delivered. |
+| `held` | Waiting: for quiet hours to end, for the daily limit, or for the previous message in the conversation to be delivered. **Not built:** as of M3 unit U13 a message that waits for delivery stays `pending`. |
 | `discarded` | An assistant reply dropped before sending because a newer message arrived or staff took over. Terminal. |
 | `withheld` | Not attempted; stores a reason. Terminal. |
 | `sending` | The channel call has started and its result is not yet recorded. A message found here after 2 minutes has an unknown outcome, and its class decides what follows (`architecture.md`, "Sending a message once"). |
