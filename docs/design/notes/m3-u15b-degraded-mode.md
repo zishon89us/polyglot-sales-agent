@@ -2,7 +2,9 @@
 
 Status: proposed by the agent, 2026-11-29, before any code; reviewed
 once (`docs/reviews/2026-11-29-m3-u15b-design.md`) and rewritten after
-it. The rewritten note was not reviewed again as a note. Issue #314.
+it. The rewritten note was not reviewed again as a note; it was changed
+once more after the code review
+(`docs/reviews/2026-11-29-gate4-u15b-degraded-mode.md`). Issue #314.
 Story: US-C15, criteria 6 to 8. State machines, section 8 (the
 service-wide state); order of checks, step 14. Findings answered here:
 #184 (c: what the trigger is counted from; which tenants were told),
@@ -54,6 +56,10 @@ and the rule that honours it are built here.
   first session is marked later in an outage, and again after an hour
   (row 59). And less often than they might wish: a tenant told of an
   outage and its end is not told of a second one inside the same hour.
+- **A tenant can be told of a recovery and never of the outage:** a
+  `degraded` notice that is late, and runs after the recovery, is
+  dropped (T3), and the recovery's notice still goes. The hour then
+  runs from a notice the tenant never had (#357).
 - **When the provider is back, every waiting session is tried at
   once.** That is the story's word; it is a burst at a provider that
   has just recovered.
@@ -71,18 +77,23 @@ and the rule that honours it are built here.
   table without a tenant's policy): a turn asks a function,
   `service_degraded()`, which runs with its owner's rights and answers
   yes or no.
-- **The count is read, not stored:** the distinct sessions with
-  `awaiting_retry_since` set and `provider_failed_at` later than
-  `counted_from`. `psa_cross` gets to read five columns of `sessions`
-  for it and for sections 3 and 5 (`id`, `tenant_id`,
-  `conversation_id`, `awaiting_retry_since`, `provider_failed_at`), and
-  to write none. Nothing a customer wrote.
+- **The count is read, not stored:** the sessions with
+  `awaiting_retry_since` set, not ended, and `provider_failed_at` later
+  than `counted_from`. `psa_cross` gets to read five columns of
+  `sessions` for it and for sections 3 and 5 (`tenant_id`,
+  `conversation_id`, `awaiting_retry_since`, `provider_failed_at`,
+  `ended_at`), and to write none. Nothing a customer wrote. A session
+  that ended with its mark left behind is not counted, told of or tried
+  again.
 - `tenants.degraded_told_at` and `tenants.recovery_owed`: when the
   tenant was last told that the service is degraded, and whether it is
   to be told of the recovery. `psa_cross` may read and update these two;
   `psa_app` may not update them.
-- A unique index on `jobs` allows one `provider-health` job that is
-  queued or running.
+- A unique index on `jobs` allows one `provider-health` job of no
+  tenant that is queued or running. The application role may queue a
+  job of that type for its own tenant (the policy on `jobs` refuses it
+  only `operator-alert`); it does not take the real one's place, and
+  when it runs it makes one check as the real one would (#357).
 
 The cross-tenant role gains three uses, added to the data model's list:
 the count, the state, and the tenants' notices.
@@ -94,7 +105,10 @@ provider (a real failure, not section 4's), the handler, with the
 cross-tenant role and after the turn has committed, counts. With 5 or
 more it makes the check itself, at once: a job would wait behind every
 turn that is queued. A worker that dies between the turn and the count
-loses nothing: the next failing turn counts again.
+loses nothing: the next failing turn counts again. A fault in the count
+or the check is logged and does not fail the turn's job. Several
+workers whose turns fail together each make a check; the transaction
+after it lets one of them change the state.
 
 **The later checks are a job**, `provider-health`, of no tenant, put
 back every 30 seconds. In degraded mode turns make no call, so the
@@ -135,6 +149,11 @@ G3's transaction takes a shared advisory lock and reads the state
 again; H5 takes the same lock exclusively. So every turn that failed
 without a call has committed before the recovery looks for marked
 sessions, and none commits after it.
+
+G1 and G2 act on the state as the turn first read it; only G3 reads it
+again. In the moment of a recovery, a batch that had waited fifteen
+minutes untried can so be handed over where a moment later it would
+have been answered.
 
 A session at its cap or its tenant's budget is handed over with
 `limit` in degraded mode as in `normal`. A tenant with no fixed texts

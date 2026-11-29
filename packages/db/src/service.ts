@@ -21,11 +21,15 @@ export const NOTIFY_TENANT_RECOVERED_JOB = "notify-tenant-recovered";
 
 const NOW = (n: number) => `coalesce($${n}::timestamptz, clock_timestamp())`;
 
+// A session that is marked and has not been ended: one whose mark was
+// left behind when it ended is not counted, told of or tried again.
+const MARKED = "s.awaiting_retry_since IS NOT NULL AND s.ended_at IS NULL";
+
 // The sessions counted toward a health check: marked, and failed since
 // the count last began.
 const FAILING = `
-  SELECT count(DISTINCT s.id)::int FROM sessions s, service_state v
-  WHERE s.awaiting_retry_since IS NOT NULL AND s.provider_failed_at > v.counted_from`;
+  SELECT count(*)::int FROM sessions s, service_state v
+  WHERE ${MARKED} AND s.provider_failed_at > v.counted_from`;
 
 export interface ServiceState {
   readonly state: "normal" | "degraded";
@@ -68,8 +72,7 @@ async function tellDegraded(tx: Queryable, at: string): Promise<void> {
        UPDATE tenants t SET degraded_told_at = $1::timestamptz, recovery_owed = true
        WHERE (t.degraded_told_at IS NULL
               OR t.degraded_told_at + $2::integer * interval '1 hour' <= $1::timestamptz)
-         AND EXISTS (SELECT 1 FROM sessions s
-                     WHERE s.tenant_id = t.id AND s.awaiting_retry_since IS NOT NULL)
+         AND EXISTS (SELECT 1 FROM sessions s WHERE s.tenant_id = t.id AND ${MARKED})
        RETURNING t.id)
      INSERT INTO jobs (type, tenant_id, payload, run_at)
      SELECT $3, id, '{}'::jsonb, $1::timestamptz FROM told`,
@@ -104,19 +107,22 @@ export async function afterHealthCheck(
     if (given.from === "degraded" && given.ok) {
       await client.query("SELECT pg_advisory_xact_lock($1)", [DEGRADED_LOCK]);
     }
-    const read = await client.query<{ state: string; held: boolean; at: string; failing: number }>(
-      `SELECT v.state, v.operator_hold AS held, ${NOW(1)}::text AS at, (${FAILING}) AS failing
+    const read = await client.query<{ state: string; held: boolean; at: string }>(
+      `SELECT v.state, v.operator_hold AS held, ${NOW(1)}::text AS at
        FROM service_state v FOR UPDATE OF v`,
       [given.now ?? null],
     );
     const row = read.rows[0];
+    // Counted in a statement of its own, after the lock: a statement that
+    // waited for the lock would still count as things stood before it.
+    const failing = (await client.query<{ n: number }>(`SELECT (${FAILING}) AS n`)).rows[0]?.n ?? 0;
     let change: HealthChange = "none";
     if (row !== undefined && row.state === given.from) {
       if (given.from === "normal" && given.ok) {
         await client.query("UPDATE service_state SET counted_from = $1::timestamptz", [row.at]);
         change = "counted-again";
       } else if (given.from === "normal") {
-        if (row.failing >= PROVIDER_DEGRADED_SESSIONS) {
+        if (failing >= PROVIDER_DEGRADED_SESSIONS) {
           await client.query(
             "UPDATE service_state SET state = 'degraded', since = $1::timestamptz",
             [row.at],
@@ -143,7 +149,7 @@ export async function afterHealthCheck(
         // replaced. One past its deadline is handed over by that turn.
         await client.query(
           `DELETE FROM jobs j USING sessions s
-           WHERE s.awaiting_retry_since IS NOT NULL AND j.type = $1 AND j.state = 'queued'
+           WHERE ${MARKED} AND j.type = $1 AND j.state = 'queued'
              AND j.tenant_id = s.tenant_id AND j.subject_id = s.conversation_id`,
           [RETRY_TURN_JOB],
         );
@@ -151,7 +157,7 @@ export async function afterHealthCheck(
           `INSERT INTO jobs (type, tenant_id, subject_id, payload, run_at)
            SELECT $1, s.tenant_id, s.conversation_id,
                   jsonb_build_object('conversationId', s.conversation_id), $2::timestamptz
-           FROM sessions s WHERE s.awaiting_retry_since IS NOT NULL`,
+           FROM sessions s WHERE ${MARKED}`,
           [RETRY_TURN_JOB, row.at],
         );
         await client.query(

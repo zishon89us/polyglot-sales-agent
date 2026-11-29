@@ -25,8 +25,9 @@ export const JOB_FIRST_RETRY_MS = 2_000;
  * tool's wait for the conversation's row (design note
  * m3-u7-turn, S2b). A turn has two further tries in all for a call the
  * provider failed, with waits of 1 and 4 seconds (M3 unit U15): two more
- * calls, two more traces and 5 seconds, 220 seconds, still under a
- * handler's time.
+ * calls, two more traces and 5 seconds, 220 seconds; and the job of a
+ * turn that failed may make one health check of 5 seconds (the second
+ * part): 225, still under a handler's time.
  */
 export const JOB_CLAIM_MS = 5 * 60_000;
 

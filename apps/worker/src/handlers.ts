@@ -304,17 +304,22 @@ export function createHandlers(options: HandlerOptions): Record<string, JobHandl
           options.report?.("provider-failed", code);
           // With enough sessions failing, the provider is checked now,
           // by this worker: a job would wait behind every queued turn.
-          if (
-            options.cross !== undefined &&
-            (await failingSessions(options.cross)) >= PROVIDER_DEGRADED_SESSIONS
-          ) {
-            const change = await afterHealthCheck(options.cross, {
-              from: "normal",
-              ok: await healthy(),
-            });
-            if (change === "entered") {
-              options.report?.("degraded-entered", "health-failed");
+          const cross = options.cross;
+          try {
+            if (
+              cross !== undefined &&
+              (await failingSessions(cross)) >= PROVIDER_DEGRADED_SESSIONS
+            ) {
+              const change = await afterHealthCheck(cross, { from: "normal", ok: await healthy() });
+              if (change === "entered") {
+                options.report?.("degraded-entered", "health-failed");
+              }
             }
+          } catch {
+            // The turn is stored: a fault in the service's own count must
+            // not fail its job and call the provider again in two seconds.
+            // The next failing turn counts again.
+            options.report?.("provider-failed", "count-fault");
           }
         }
       }

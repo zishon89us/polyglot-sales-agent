@@ -479,7 +479,9 @@ the third part's. Where what is built differs from the tables:
 - "Attempt every marked session at once": each marked session's retry
   timer is replaced by one due now.
 - In `degraded`, a session's retry timer still runs each minute and fails
-  again without a call.
+  again without a call. A batch with a tap on the person button is handed
+  over with `requested`; one whose oldest message has waited 15 minutes,
+  marked or not, with `provider-failure`.
 - Tenants are told when degraded mode begins, and also, at each failed
   check, when their first session is marked later; at most once an hour
   (row 59). The notices are lines of the log until M4.

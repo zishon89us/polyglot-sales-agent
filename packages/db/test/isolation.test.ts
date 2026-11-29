@@ -514,7 +514,7 @@ describe("privileges", () => {
     expect(of("sessions")).toEqual([
       "awaiting_retry_since",
       "conversation_id",
-      "id",
+      "ended_at",
       "provider_failed_at",
       "tenant_id",
     ]);

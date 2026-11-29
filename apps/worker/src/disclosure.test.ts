@@ -45,10 +45,12 @@ import {
 } from "@polyglot-sales-agent/core";
 import {
   APP_ROLE,
+  afterHealthCheck,
   beat,
   beginTurn,
   CROSS_ROLE,
   type Database,
+  failingSessions,
   failTurn,
   markNotAnswering,
   renewTurn,
@@ -4214,6 +4216,22 @@ describe("degraded mode (M3 unit U15, second part; US-C15, 6 to 8)", () => {
       )
     ).rows;
   const notices = () => reported.filter((line) => line.startsWith("staff-notice-not-sent"));
+  /** As the application role, for its tenant: a job of the health check's type, far in the future. */
+  const withTenantJob = async () => {
+    const client = await appPool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenant]);
+      await client.query(
+        `INSERT INTO jobs (type, tenant_id, payload, run_at)
+         VALUES ('provider-health', $1, '{}', now() + interval '10 years')`,
+        [tenant],
+      );
+      await client.query("COMMIT");
+    } finally {
+      client.release();
+    }
+  };
   const conversationOf = async (): Promise<string> =>
     (await administrator.query<{ id: string }>("SELECT id FROM conversations")).rows[0]
       ?.id as string;
@@ -4388,6 +4406,59 @@ describe("degraded mode (M3 unit U15, second part; US-C15, 6 to 8)", () => {
     const adapter = await run([], []);
     expect(adapter.healthCalls).toBe(0);
     expect((await administrator.query("SELECT 1 FROM jobs")).rowCount).toBe(0);
+  });
+
+  test("after a check the state is read again: nothing changes if it is no longer what the check was made for", async () => {
+    // Entering: the count no longer stands.
+    await marked(4);
+    expect(await afterHealthCheck(cross, { from: "normal", ok: false })).toBe("none");
+    expect(await state()).toBe("normal");
+    // A check made for `degraded` when the service is `normal`, and the other way.
+    expect(await afterHealthCheck(cross, { from: "degraded", ok: true })).toBe("none");
+    await marked(1);
+    expect(await failingSessions(cross)).toBe(5);
+    await degrade(true);
+    expect(await failingSessions(cross)).toBe(0);
+    expect(await afterHealthCheck(cross, { from: "normal", ok: false })).toBe("none");
+    // Held since the check began: a good check does not end it.
+    expect(await afterHealthCheck(cross, { from: "degraded", ok: true })).toBe("still");
+    expect(await state()).toBe("degraded");
+    // Not held: it ends, and the count starts again though five are still marked.
+    await degrade(false);
+    expect(await afterHealthCheck(cross, { from: "degraded", ok: true })).toBe("left");
+    expect(await failingSessions(cross)).toBe(0);
+    expect(await queued("retry-turn")).toBe(5);
+  });
+
+  test("a session that has ended with its mark left is not counted, told of or tried again", async () => {
+    await marked(5);
+    await administrator.query("UPDATE sessions SET ended_at = now()");
+    expect(await failingSessions(cross)).toBe(0);
+    await degrade();
+    expect(await afterHealthCheck(cross, { from: "degraded", ok: false })).toBe("still");
+    expect((await told()).map((row) => row.told)).toEqual([false, false]);
+    expect(await afterHealthCheck(cross, { from: "degraded", ok: true })).toBe("left");
+    expect(await queued("retry-turn")).toBe(0);
+  });
+
+  test("G1 before G2: a tap in a batch that has waited fifteen minutes is handed over with requested alone", async () => {
+    await degrade();
+    await batch("hello", "TAP");
+    await administrator.query(
+      "UPDATE messages SET created_at = created_at - interval '16 minutes' WHERE direction = 'inbound'",
+    );
+    await run();
+    expect((await handovers()).map((row) => row.reasons)).toEqual([["requested"]]);
+  });
+
+  test("a job of the health check's type that a tenant's role queued does not take its place", async () => {
+    await withTenantJob();
+    await degrade();
+    await beat(cross, randomUUID());
+    const jobs = await administrator.query<{ mine: boolean }>(
+      "SELECT tenant_id IS NULL AS mine FROM jobs WHERE type = 'provider-health' ORDER BY 1",
+    );
+    expect(jobs.rows).toEqual([{ mine: false }, { mine: true }]);
   });
 
   test("the health job cannot be queued twice", async () => {

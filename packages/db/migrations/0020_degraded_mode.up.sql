@@ -31,8 +31,11 @@ GRANT EXECUTE ON FUNCTION service_degraded() TO psa_app, psa_cross;
 -- The count of failing sessions, the sessions to try again at recovery
 -- and the tenants to tell are read across tenants: five columns, none of
 -- which holds anything a customer wrote, and none may be written.
-GRANT SELECT (id, tenant_id, conversation_id, awaiting_retry_since, provider_failed_at)
+GRANT SELECT (tenant_id, conversation_id, awaiting_retry_since, provider_failed_at, ended_at)
   ON sessions TO psa_cross;
+-- Those reads look only at marked sessions, which are few.
+CREATE INDEX sessions_awaiting_retry ON sessions (tenant_id)
+  WHERE awaiting_retry_since IS NOT NULL;
 
 -- When the tenant was last told that the service is degraded (at most
 -- once an hour), and whether it is to be told of the recovery.
@@ -42,6 +45,7 @@ ALTER TABLE tenants
 GRANT SELECT (degraded_told_at, recovery_owed), UPDATE (degraded_told_at, recovery_owed)
   ON tenants TO psa_cross;
 
--- One health job at a time, whoever queues it.
+-- One health job at a time. It is a job of no tenant: a job of that type
+-- that a tenant's role queued does not take its place.
 CREATE UNIQUE INDEX jobs_one_provider_health ON jobs (type)
-  WHERE type = 'provider-health' AND state IN ('queued', 'running');
+  WHERE type = 'provider-health' AND tenant_id IS NULL AND state IN ('queued', 'running');
