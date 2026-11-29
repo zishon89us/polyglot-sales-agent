@@ -25,15 +25,7 @@ function unmarked(text: string): string {
  * with the batch, after the facts of the turn.
  */
 export function standInReply(request: LlmRequest): string {
-  let from = 0;
-  request.messages.forEach((message, index) => {
-    if (message.role !== "customer") {
-      from = index + 1;
-    }
-  });
-  const texts = request.messages
-    .slice(from)
-    .flatMap((message) => (message.role === "customer" ? [unmarked(message.text)] : []));
+  const texts = latestTexts(request);
   // A tab, a carriage return and the like become spaces: the client takes
   // no control character but a line break, and a reply it refuses would
   // leave the customer with nothing.
@@ -99,7 +91,14 @@ export interface StandInRule {
 
 const isText = (value: unknown): value is string => typeof value === "string";
 
-/** Reads a script's file: a JSON list of rules, each exactly of the shape above. Names what is wrong without repeating the file's text. */
+/**
+ * Reads a script's file: a JSON list of rules, each exactly of the shape
+ * above. Names what is wrong without repeating the file's text. The shape
+ * only: a flag, a language or a kind of claim that the client does not
+ * know, or a reply it would not take, is not refused here. Such an answer
+ * fails the client's check when it is given, as a model's would, and the
+ * customer gets the fallback.
+ */
 export function readStandInScript(
   text: string,
 ):
@@ -195,8 +194,8 @@ function itemOf(item: string, request: LlmRequest): string {
       ).business;
       const list = business?.[named[1] === "service" ? "services" : "policies"];
       const found = (Array.isArray(list) ? list : []).find(
-        (one: Record<string, unknown>) =>
-          one[named[1] === "service" ? "name" : "title"] === named[2],
+        (one: Record<string, unknown> | null) =>
+          one?.[named[1] === "service" ? "name" : "title"] === named[2],
       ) as { id?: unknown } | undefined;
       if (isText(found?.id)) {
         return found.id;
