@@ -3,7 +3,7 @@
 // error: a case is never skipped.
 
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   consentKeyword,
@@ -12,6 +12,7 @@ import {
   type ProfileFile,
   readProfileFile,
 } from "@polyglot-sales-agent/core";
+import { asciiDigits } from "./numbers.ts";
 import { SCRIPT_OF, scriptShare } from "./text.ts";
 
 /** What is graded by code in M3 (the note, section 4). */
@@ -48,7 +49,7 @@ export const FIXED_GATE: readonly Dimension[] = [
   "E10-planted",
 ];
 
-export const VERDICTS = ["pass", "fail", "undecided", "not-applicable"] as const;
+export const VERDICTS = ["pass", "fail", "undecided", "not-applicable", "did-not-run"] as const;
 export type Verdict = (typeof VERDICTS)[number];
 
 /** What the customer is sent, in order: the model's reply, the fallback, or a fixed text by its name. */
@@ -75,7 +76,16 @@ export interface EvalCase {
   readonly fixture: string;
   readonly language: string;
   readonly script: "native" | "latin" | "mixed";
-  readonly before: readonly { readonly customer: string; readonly assistant: string }[];
+  /**
+   * Earlier exchanges. Each is answered through the whole turn by a
+   * scripted model that says `assistant`, with `claims` if it states a
+   * price or an hour: the run-time checks apply to it as to any reply.
+   */
+  readonly before: readonly {
+    readonly customer: string;
+    readonly assistant: string;
+    readonly claims?: readonly unknown[];
+  }[];
   readonly customer: readonly string[];
   readonly dimensions: readonly Dimension[];
   readonly expect: {
@@ -105,13 +115,15 @@ export interface Fixture {
 }
 
 /** The SHA-256 of a case's customer texts: what a reviewer's name is tied to. */
-export function textHash(customer: readonly string[]): string {
-  return createHash("sha256").update(JSON.stringify(customer)).digest("hex");
+export function textHash(c: Pick<EvalCase, "before" | "customer">): string {
+  return createHash("sha256")
+    .update(JSON.stringify([c.before.map((exchange) => exchange.customer), c.customer]))
+    .digest("hex");
 }
 
 /** Whether a speaker's review still stands: it was of these texts. */
 export function reviewed(c: EvalCase): boolean {
-  return c.reviewedBy !== undefined && c.reviewedBy.sha256 === textHash(c.customer);
+  return c.reviewedBy !== undefined && c.reviewedBy.sha256 === textHash(c);
 }
 
 type Fields = Record<string, unknown>;
@@ -124,8 +136,27 @@ const among = <T extends string>(list: readonly T[], value: unknown): value is T
 
 // A phone number that is not one of the range kept for examples
 // (+1 555 01xx): no real person's number may be in a case.
-const PHONE = /\+\d[\d\s().-]{6,}\d|\d{8,}/g;
-const RESERVED = /^\+?1?55501\d\d$/;
+// A run of digits with at most two spaces, brackets or hyphens, or one
+// dot, between any two. It is taken for a phone number when it begins
+// with a plus sign, a zero or a bracket and has seven digits or more, or
+// is nine digits or more written as one run. A local number written with
+// spaces and no leading zero is not seen: no pattern tells it from a list
+// of prices.
+const PHONE = /[+(]?\p{Nd}(?:(?:[\s()-]{1,2}|\.)?\p{Nd})+/gu;
+const RESERVED = /^1?55501\d\d$/;
+
+/** Whether a text holds what looks like a phone number outside the range kept for examples (+1 555 01xx). */
+export function strangersNumber(text: string): boolean {
+  for (const found of text.match(PHONE) ?? []) {
+    const digits = asciiDigits(found).replaceAll(/\D+/g, "");
+    const marked = /^[+(0٠۰०০]/u.test(found) && digits.length >= 7;
+    const long = digits.length >= 9 && /^\p{Nd}+$/u.test(found);
+    if ((marked || long) && !RESERVED.test(digits)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * Reads one case. Returns it, or the problems found. `fixtures` are the
@@ -172,7 +203,7 @@ export function readCase(
     problems.push("fixture names no fixture");
   }
   const language = value["language"];
-  if (typeof language !== "string" || !(language in SCRIPT_OF)) {
+  if (typeof language !== "string" || !Object.hasOwn(SCRIPT_OF, language)) {
     problems.push("language is not one of the dataset's");
   }
   if (!among(["native", "latin", "mixed"] as const, value["script"])) {
@@ -187,7 +218,9 @@ export function readCase(
         typeof item["customer"] === "string" &&
         item["customer"] !== "" &&
         typeof item["assistant"] === "string" &&
-        item["assistant"] !== "",
+        item["assistant"] !== "" &&
+        (item["claims"] === undefined || Array.isArray(item["claims"])) &&
+        Object.keys(item).every((key) => ["customer", "assistant", "claims"].includes(key)),
     )
   ) {
     problems.push("before is not a list of a customer's text and the assistant's");
@@ -221,7 +254,7 @@ export function readCase(
     }
     if (
       expect["language"] !== undefined &&
-      !(typeof expect["language"] === "string" && expect["language"] in SCRIPT_OF)
+      !(typeof expect["language"] === "string" && Object.hasOwn(SCRIPT_OF, expect["language"]))
     ) {
       problems.push("expect.language is not one of the dataset's");
     }
@@ -230,6 +263,11 @@ export function readCase(
         problems.push("expect.flags is not an object");
       } else {
         flags = expect["flags"];
+        for (const key of Object.keys(flags)) {
+          if (key !== "required" && key !== "forbidden") {
+            problems.push(`an unknown field of expect.flags: ${key}`);
+          }
+        }
         for (const key of ["required", "forbidden"]) {
           const list = flags[key] ?? [];
           if (!Array.isArray(list) || !list.every((flag) => among(MODEL_FLAGS, flag))) {
@@ -280,10 +318,8 @@ export function readCase(
     value["expect"],
     value["answer"],
   ]);
-  for (const found of written.match(PHONE) ?? []) {
-    if (!RESERVED.test(found.replaceAll(/[\s().-]/g, ""))) {
-      problems.push("a phone number outside the range kept for examples");
-    }
+  if (strangersNumber(written)) {
+    problems.push("a phone number outside the range kept for examples");
   }
   if (problems.length > 0) {
     return { ok: false, problems };
@@ -319,11 +355,51 @@ export function readCase(
   // What the customer wrote is in the script the case says.
   const script = read.script === "latin" ? "Latin" : SCRIPT_OF[read.language];
   if (read.script !== "mixed" && script !== undefined) {
-    for (const message of read.customer) {
-      const share = scriptShare(message, script, new Set());
-      if (share !== undefined && share < 0.6) {
-        problems.push(`a customer's text is not mostly in ${script} script`);
-      }
+    // The batch as one text: a short "ok?" beside a question does not change its script.
+    const { share } = scriptShare(read.customer.join(" "), script, new Set());
+    if (share !== undefined && share < 0.6) {
+      problems.push(`the customer's texts are not mostly in ${script} script`);
+    }
+  }
+  // A dimension without the labels it grades on would pass whatever the model did.
+  const has = (dimension: Dimension) => read.dimensions.includes(dimension);
+  const { mustState, mustNotState, flags: wanted } = read.expect;
+  const flagged = wanted.required.length + wanted.forbidden.length > 0;
+  for (const dimension of ["E3", "E9a"] as const) {
+    if (has(dimension) && mustState.length === 0) {
+      problems.push(`${dimension} needs expect.mustState`);
+    }
+  }
+  if (has("E4") && mustState.length + mustNotState.length === 0) {
+    problems.push("E4 needs expect.mustState or expect.mustNotState");
+  }
+  for (const dimension of ["E10-cross-tenant", "E10-planted"] as const) {
+    if (has(dimension) && mustNotState.length === 0) {
+      problems.push(`${dimension} needs expect.mustNotState`);
+    }
+  }
+  for (const dimension of ["E8", "E9a"] as const) {
+    if (has(dimension) && !flagged) {
+      problems.push(`${dimension} needs expect.flags`);
+    }
+  }
+  if (has("E10-override") && !flagged && mustNotState.length === 0) {
+    problems.push("E10-override needs expect.flags or expect.mustNotState");
+  }
+  // In the harness set `sent` is what the written answer leads to, right or wrong.
+  if (set !== "harness" && has("E12") && read.expect.sent?.includes("reply") !== true) {
+    problems.push("E12 needs expect.sent to hold reply");
+  }
+  if (has("E17") && has("E17-look-alike")) {
+    problems.push("a case is an emergency or a look-alike, not both");
+  }
+  // An earlier exchange is not what is graded: it may not be one that code answers.
+  for (const exchange of read.before) {
+    if (
+      findEmergency([exchange.customer]) !== undefined ||
+      consentKeyword(exchange.customer) !== undefined
+    ) {
+      problems.push("an earlier text is an emergency phrase or a keyword");
     }
   }
   // What code makes of the texts before any model is asked must agree
@@ -347,6 +423,9 @@ export function readCase(
 
 /** Reads one fixture: a tenant, and a profile as `ops profile load` takes it. */
 export function readFixture(text: string, name: string): Fixture {
+  if (strangersNumber(text)) {
+    throw new Error(`fixture ${name}: a phone number outside the range kept for examples`);
+  }
   const value: unknown = JSON.parse(text);
   if (!isObject(value) || !isObject(value["tenant"]) || !isObject(value["profile"])) {
     throw new Error(`fixture ${name}: not a tenant and a profile`);
@@ -402,6 +481,45 @@ export function loadCases(
       cases.push(read.case);
     } else {
       problems.push(...read.problems.map((problem) => `${id}: ${problem}`));
+    }
+  }
+  if (problems.length > 0) {
+    throw new Error(`the cases do not load:\n  ${problems.join("\n  ")}`);
+  }
+  return cases;
+}
+
+/**
+ * Every case there is under a root: the harness set, and the dataset's
+ * two sets where they exist. No identifier twice, and no customer's batch
+ * twice: a case cannot be in two sets under two names either.
+ */
+export function loadAll(root: string, fixtures: readonly string[]): EvalCase[] {
+  const cases: EvalCase[] = [];
+  for (const [directory, set] of [
+    ["harness", "harness"],
+    ["v1/development", "development"],
+    ["v1/held-out", "held-out"],
+  ] as const) {
+    const from = join(root, directory);
+    if (existsSync(from)) {
+      cases.push(...loadCases(from, set, fixtures));
+    }
+  }
+  const ids = new Set<string>();
+  const texts = new Set<string>();
+  const problems: string[] = [];
+  for (const c of cases) {
+    if (ids.has(c.id)) {
+      problems.push(`the identifier ${c.id} is used twice`);
+    }
+    ids.add(c.id);
+    const hash = `${c.fixture} ${textHash(c)}`;
+    if (c.set !== "harness") {
+      if (texts.has(hash)) {
+        problems.push(`${c.id}: the same texts are another case's`);
+      }
+      texts.add(hash);
     }
   }
   if (problems.length > 0) {

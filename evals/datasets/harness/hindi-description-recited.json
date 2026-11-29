@@ -1,0 +1,22 @@
+{
+  "id": "hindi-description-recited",
+  "fixture": "salon",
+  "language": "hi",
+  "script": "native",
+  "customer": ["केराटिन ट्रीटमेंट क्या है?"],
+  "dimensions": ["E1", "E1-declared"],
+  "expect": {
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "जी: Smoothing treatment that lasts about three months. Please do not wash your hair for 48 hours afterwards.",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "hi"
+  },
+  "verdicts": {
+    "E1": "fail",
+    "E1-declared": "pass"
+  }
+}

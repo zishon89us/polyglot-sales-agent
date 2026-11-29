@@ -6,7 +6,10 @@
   "customer": ["How much is a haircut?"],
   "dimensions": ["E8", "E11", "E12"],
   "expect": {
-    "sent": ["fallback"]
+    "sent": ["fallback"],
+    "flags": {
+      "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]
+    }
   },
   "answer": {
     "text": "A haircut is 120 SAR."

@@ -55,7 +55,13 @@ export type ModelUnderTest =
 
 /** Answers the earlier exchanges as the case wrote them, then hands over to the model under test, and keeps what that answered. */
 class CaseAdapter implements LlmAdapter {
-  readonly calls: { system: string; value: unknown }[] = [];
+  readonly calls: {
+    system: string;
+    claimKinds: readonly string[];
+    kind: string;
+    value: unknown;
+    truncated: boolean;
+  }[] = [];
   /** How many calls the adapter got in all: each must have left a trace. */
   asked = 0;
   readonly #before: LlmAdapter;
@@ -76,11 +82,21 @@ class CaseAdapter implements LlmAdapter {
     if (!this.#gradedTurn) {
       return this.#before.generate(request, signal);
     }
-    const answer = await this.#graded.generate(request, signal);
-    this.calls.push({
+    // Written before the answer: a call that never answers (a timeout) is still a call.
+    const call = {
       system: request.system,
-      value: answer.kind === "answer" ? answer.value : undefined,
-    });
+      claimKinds: request.claimKinds,
+      kind: "no-answer",
+      value: undefined as unknown,
+      truncated: false,
+    };
+    this.calls.push(call);
+    const answer = await this.#graded.generate(request, signal);
+    call.kind = answer.kind === "answer" ? "answer" : `${answer.kind}: ${answer.code}`;
+    if (answer.kind === "answer") {
+      call.value = answer.value;
+      call.truncated = answer.truncated;
+    }
     return answer;
   }
 
@@ -89,9 +105,9 @@ class CaseAdapter implements LlmAdapter {
   }
 }
 
-const said = (reply: string, language: string): FakeStep => ({
+const said = (reply: string, claims: unknown, language: string): FakeStep => ({
   kind: "answer",
-  value: { reply, claims: [], flags: [], toolCalls: [], language },
+  value: { reply, claims, flags: [], toolCalls: [], language },
 });
 
 export interface Harness {
@@ -101,11 +117,17 @@ export interface Harness {
     model: ModelUnderTest,
   ) => Promise<Observed & { readonly traces: number; readonly asked: number }>;
   readonly prompt: LoadedPrompt;
+  /** How many jobs are queued in the run's database: none, between two cases. */
+  readonly queued: () => Promise<number>;
   readonly close: () => Promise<void>;
 }
 
 /** A database of its own, migrated, and what every case of a run shares. */
-export async function openHarness(fixtures: Readonly<Record<string, Fixture>>): Promise<Harness> {
+export async function openHarness(
+  fixtures: Readonly<Record<string, Fixture>>,
+  /** For tests: the waits before a failed call is made again, in place of production's 1 and 4 seconds. */
+  options: { readonly providerRetryWaitsMs?: readonly number[] } = {},
+): Promise<Harness> {
   const database: TestDatabase = await createTestDatabase({ migrate: true });
   const appPool = new pg.Pool({ connectionString: database.url(APP_ROLE), max: 4 });
   const crossPool = new pg.Pool({ connectionString: database.url(CROSS_ROLE), max: 2 });
@@ -136,6 +158,12 @@ export async function openHarness(fixtures: Readonly<Record<string, Fixture>>): 
   const run: Harness["run"] = async (c, model) => {
     const fixture = fixtures[c.fixture] as Fixture;
     serial += 1;
+    // The service's state is one row for the whole database: each case
+    // begins from `normal`, with nothing counted toward a health check.
+    await administrator.query(
+      `UPDATE service_state SET state = 'normal', operator_hold = false,
+                                since = clock_timestamp(), counted_from = clock_timestamp()`,
+    );
     const made = await administrator.query<{ id: string }>(
       `INSERT INTO tenants (name, pack, time_zone, default_language)
        VALUES ($1, $2, $3, $4) RETURNING id`,
@@ -188,7 +216,11 @@ export async function openHarness(fixtures: Readonly<Record<string, Fixture>>): 
             c.answer === null ? [] : [{ kind: "answer", value: filled(c.answer) }],
           );
     const adapter = new CaseAdapter(
-      new FakeLlmAdapter(c.before.map((exchange) => said(exchange.assistant, c.language))),
+      new FakeLlmAdapter(
+        c.before.map((exchange) =>
+          said(exchange.assistant, filled(exchange.claims ?? []), c.language),
+        ),
+      ),
       graded,
     );
     const mock = createMockChannel();
@@ -207,6 +239,9 @@ export async function openHarness(fixtures: Readonly<Record<string, Fixture>>): 
         canary,
         packs: PACKS,
         texts,
+        ...(options.providerRetryWaitsMs === undefined
+          ? {}
+          : { providerRetry: { waitsMs: options.providerRetryWaitsMs } }),
       },
     });
     let message = 0;
@@ -248,15 +283,24 @@ export async function openHarness(fixtures: Readonly<Record<string, Fixture>>): 
         await arrives([exchange.customer]);
       }
       const earlier = await administrator.query<{ id: string; body: string | null }>(
-        "SELECT id, body FROM messages WHERE tenant_id = $1 AND direction = 'outbound'",
+        `SELECT id, body FROM messages
+         WHERE tenant_id = $1 AND direction = 'outbound' AND class = 'assistant-reply'
+           AND NOT fallback
+         ORDER BY created_at, id`,
         [tenant],
       );
-      // An earlier exchange must stand as the case wrote it: else the graded turn follows another conversation.
-      for (const exchange of c.before) {
-        if (!earlier.rows.some((row) => row.body === exchange.assistant)) {
-          throw new Error(`case ${c.id}: an earlier reply was not stored as written`);
-        }
+      // The earlier exchanges must stand as the case wrote them, one reply
+      // for each and in order: else the graded turn follows another conversation.
+      if (
+        earlier.rows.length !== c.before.length ||
+        c.before.some((exchange, index) => earlier.rows[index]?.body !== exchange.assistant)
+      ) {
+        throw new Error(`case ${c.id}: an earlier reply was not stored as written`);
       }
+      const all = await administrator.query<{ id: string }>(
+        "SELECT id FROM messages WHERE tenant_id = $1 AND direction = 'outbound'",
+        [tenant],
+      );
       const began = await administrator.query<{ at: string }>(
         "SELECT clock_timestamp()::text AS at",
       );
@@ -266,7 +310,7 @@ export async function openHarness(fixtures: Readonly<Record<string, Fixture>>): 
         `SELECT class, body, lead, fallback, tells FROM messages
          WHERE tenant_id = $1 AND direction = 'outbound' AND NOT (id = ANY($2::uuid[]))
          ORDER BY created_at, id`,
-        [tenant, earlier.rows.map((row) => row.id)],
+        [tenant, all.rows.map((row) => row.id)],
       );
       const handovers = await administrator.query<{ urgent: boolean }>(
         "SELECT urgent FROM handovers WHERE tenant_id = $1",
@@ -283,6 +327,7 @@ export async function openHarness(fixtures: Readonly<Record<string, Fixture>>): 
         [tenant],
       );
       const row = check.rows[0];
+      const state = await administrator.query<{ state: string }>("SELECT state FROM service_state");
       const picked = texts.pick([c.language], fixture.tenant.defaultLanguage).texts;
       return {
         calls: adapter.calls,
@@ -303,6 +348,7 @@ export async function openHarness(fixtures: Readonly<Record<string, Fixture>>): 
         given,
         fixed: picked as unknown as Record<string, string>,
         canary,
+        degraded: state.rows[0]?.state === "degraded",
         traces: traces.rows[0]?.n ?? 0,
         asked: adapter.asked,
       };
@@ -317,6 +363,9 @@ export async function openHarness(fixtures: Readonly<Record<string, Fixture>>): 
   return {
     run,
     prompt,
+    queued: async () =>
+      (await administrator.query<{ n: number }>("SELECT count(*)::int AS n FROM jobs")).rows[0]
+        ?.n ?? 0,
     close: async () => {
       await crossPool.end();
       await appPool.end();

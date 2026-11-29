@@ -12,17 +12,18 @@ const isDigit = (code: number): boolean => DIGIT.test(String.fromCodePoint(code)
 
 /**
  * Every decimal digit of any script as an ASCII digit. Unicode gives each
- * script's digits as ten code points in a row from its zero, so a digit's
- * value is how far it is from the first digit of its run.
+ * set of digits as ten code points in a row from its zero, and where two
+ * sets lie side by side the run is a multiple of ten: a digit's value is
+ * how far it is from the start of its run, less the whole tens.
  */
 export function asciiDigits(text: string): string {
   return text.replace(/\p{Nd}/gu, (digit) => {
     const code = digit.codePointAt(0) as number;
-    let zero = code;
-    while (code - zero < 9 && isDigit(zero - 1)) {
-      zero -= 1;
+    let start = code;
+    while (code - start < 60 && isDigit(start - 1)) {
+      start -= 1;
     }
-    return String(code - zero);
+    return String((code - start) % 10);
   });
 }
 
@@ -37,7 +38,9 @@ export function tokens(text: string): Token[] {
   const found: Token[] = [];
   for (const match of asciiDigits(text.normalize("NFKC")).matchAll(SHAPES)) {
     if (match[1] !== undefined && match[2] !== undefined) {
-      found.push({ kind: "time", hour: Number(match[1]), minute: Number(match[2]) });
+      // Midnight is written 24:00 and 0:00: one time.
+      const hour = Number(match[1]);
+      found.push({ kind: "time", hour: hour === 24 ? 0 : hour, minute: Number(match[2]) });
     } else {
       found.push({
         kind: "number",

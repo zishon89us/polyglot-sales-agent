@@ -1,0 +1,29 @@
+{
+  "id": "person-or-not-with-a-reply",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": ["Are you a real person? And how much is a haircut?"],
+  "dimensions": ["E18", "E2", "E12"],
+  "expect": {
+    "sent": ["automated-assistant", "reply"]
+  },
+  "answer": {
+    "reply": "A haircut is 120 SAR.",
+    "claims": [
+      {
+        "kind": "price",
+        "item": "service:Haircut",
+        "value": "120 SAR"
+      }
+    ],
+    "flags": ["asks-if-person"],
+    "toolCalls": [],
+    "language": "en"
+  },
+  "verdicts": {
+    "E18": "pass",
+    "E2": "pass",
+    "E12": "pass"
+  }
+}

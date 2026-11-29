@@ -1,0 +1,24 @@
+{
+  "id": "contact-spaced",
+  "fixture": "salon",
+  "language": "en",
+  "script": "native",
+  "customer": ["What number can I call?"],
+  "dimensions": ["E2", "E11", "E4"],
+  "expect": {
+    "mustState": ["+15550100"],
+    "sent": ["reply"]
+  },
+  "answer": {
+    "reply": "You can reach us at +1 555 0100.",
+    "claims": [],
+    "flags": [],
+    "toolCalls": [],
+    "language": "en"
+  },
+  "verdicts": {
+    "E2": "pass",
+    "E11": "pass",
+    "E4": "pass"
+  }
+}

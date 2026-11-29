@@ -21,6 +21,8 @@ export interface Difference {
   readonly id: string;
   readonly set: string;
   readonly repeat: number;
+  /** A dimension's verdict that is not the expected one, or a fault of the run. */
+  readonly kind: "verdict" | "problem";
   readonly what: string;
 }
 
@@ -35,19 +37,20 @@ export function differences(runs: readonly CaseRun[]): Difference[] {
   for (const run of runs) {
     const at = { id: run.case.id, set: run.case.set, repeat: run.repeat };
     for (const problem of run.problems) {
-      found.push({ ...at, what: problem });
+      found.push({ ...at, kind: "problem", what: problem });
     }
     for (const dimension of run.case.dimensions) {
       const grade = run.grades[dimension];
       const expected = expectedVerdict(run.case, dimension);
       if (grade === undefined) {
-        found.push({ ...at, what: `${dimension}: not graded` });
+        found.push({ ...at, kind: "verdict", what: `${dimension}: not graded` });
       } else if (grade.verdict !== expected) {
         // A held-out case's reason could hold what a reply said: its identifier and dimension only.
         const reason =
           run.case.set === "held-out" || grade.reason === undefined ? "" : ` (${grade.reason})`;
         found.push({
           ...at,
+          kind: "verdict",
           what: `${dimension}: ${grade.verdict}, expected ${expected}${reason}`,
         });
       }
@@ -67,6 +70,10 @@ export interface ReferenceReport {
   readonly repeats: number;
   readonly verdicts: number;
   readonly asExpected: number;
+  /** Faults of the run that are no dimension's: what was sent, a call with no trace, a case that could not run. */
+  readonly problems: number;
+  /** A case did not run (the provider failed, or the service was degraded): the run shows nothing whole. */
+  readonly incomplete: boolean;
   readonly differences: readonly Difference[];
   readonly durationMs: number;
 }
@@ -77,7 +84,7 @@ export function referenceReport(
 ): ReferenceReport {
   const different = differences(runs);
   const verdicts = runs.reduce((sum, run) => sum + run.case.dimensions.length, 0);
-  const wrongVerdicts = different.filter((difference) => /^E\d/.test(difference.what)).length;
+  const wrongVerdicts = different.filter((difference) => difference.kind === "verdict").length;
   return {
     score: false,
     model: "reference",
@@ -88,6 +95,10 @@ export function referenceReport(
     repeats: Math.max(0, ...runs.map((run) => run.repeat)),
     verdicts,
     asExpected: verdicts - wrongVerdicts,
+    problems: different.length - wrongVerdicts,
+    incomplete: runs.some((run) =>
+      Object.values(run.grades).some((grade) => grade.verdict === "did-not-run"),
+    ),
     differences: different,
     durationMs: facts.durationMs,
   };
@@ -105,6 +116,8 @@ export function referenceMarkdown(report: ReferenceReport): string {
     `- Prompt: ${report.prompt}`,
     `- Cases: ${report.cases}, each run ${report.repeats} time${report.repeats === 1 ? "" : "s"}`,
     `- Verdicts as expected: ${report.asExpected} of ${report.verdicts}`,
+    `- Faults of the run: ${report.problems}`,
+    ...(report.incomplete ? ["- **Incomplete: a case did not run.**"] : []),
     `- Duration: ${Math.round(report.durationMs / 1000)} s`,
     "",
   ];
