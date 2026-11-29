@@ -344,7 +344,8 @@ This closes the method part of OQ-6. The numbers stay open until M3.
   first line that it is not a score. A run against a provider's model
   is asked for by name, with its set and a spending cap
   (`../design/notes/m3-u17a-scored-run.md`); as of that note none has
-  been made. The same note says what of this plan
+  been made. The same note's section 10 says what of the table above
+  the job in CI does and does not do yet. The same note says what of this plan
   M3 leaves out: no case fixes its time, no model grader is built, and
   the reply's language is read by its script only.
 - The eval job drives the same code as production: the real prompt loader,

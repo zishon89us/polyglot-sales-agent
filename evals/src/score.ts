@@ -887,6 +887,25 @@ export function recordHeldOutRun(
   appendFileSync(file, `${JSON.stringify(entry)}\n`);
 }
 
+/** A scored run ended with no fixed gate failed. */
+export const EXIT_OK = 0;
+/** The run is incomplete: it says nothing about the model. */
+export const EXIT_INCOMPLETE = 1;
+/** A fixed gate has a failed case: the job that ran it fails (eval plan, section 8). */
+export const EXIT_GATE_FAILED = 3;
+
+/** The dimensions of the fixed gates in which a case failed. */
+export function failedGates(report: ScoreReport): Dimension[] {
+  return REPORT_FIXED.filter((dimension) => (report.pooled?.[dimension]?.failed ?? 0) > 0);
+}
+
+export function exitCodeOf(report: ScoreReport): number {
+  if (report.incomplete) {
+    return EXIT_INCOMPLETE;
+  }
+  return failedGates(report).length > 0 ? EXIT_GATE_FAILED : EXIT_OK;
+}
+
 /** What the command needs that a test puts something else in the place of. */
 export interface ScoredDeps {
   /** The provider's adapter for a region and a model. */
@@ -976,5 +995,5 @@ export async function scoredCommand(
     `${JSON.stringify(report, null, 2)}\n`,
   );
   deps.log(markdown);
-  return report.incomplete ? 1 : 0;
+  return exitCodeOf(report);
 }

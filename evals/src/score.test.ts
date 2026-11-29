@@ -21,6 +21,7 @@ import {
   type Dimension,
   digestOf,
   type EvalCase,
+  inSubset,
   loadAll,
   loadDataset,
   loadFixtures,
@@ -35,6 +36,9 @@ import {
   countedMicros,
   dearestRunMicros,
   endingOf,
+  exitCodeOf,
+  failedGates,
+  REPORT_FIXED,
   type RunFacts,
   readEvalArgs,
   recordHeldOutRun,
@@ -1003,6 +1007,37 @@ describe("a health check in a scored run (section 3)", () => {
   });
 });
 
+describe("the exit code (the job in CI)", () => {
+  const cell = (failed: number) => ({ cases: 3, passed: 3 - failed, failed }) as never;
+  const report = (pooled: Record<string, unknown>, incomplete = false) =>
+    ({ incomplete, pooled }) as unknown as Parameters<typeof exitCodeOf>[0];
+  test("0 when no fixed gate failed, 3 when one did, 1 when the run is incomplete whatever it holds", () => {
+    expect(exitCodeOf(report({ E18: cell(0), E12: cell(0) }))).toBe(0);
+    // A failed case of a dimension that is no fixed gate does not fail the job: no threshold exists yet.
+    expect(exitCodeOf(report({ E18: cell(0), E12: cell(2) }))).toBe(0);
+    expect(exitCodeOf(report({ E18: cell(1), E12: cell(0) }))).toBe(3);
+    expect(exitCodeOf(report({ E2: cell(1) }))).toBe(3);
+    expect(failedGates(report({ E2: cell(1), E17: cell(2), E12: cell(1), E3: cell(0) }))).toEqual([
+      "E2",
+      "E17",
+    ]);
+    expect(exitCodeOf(report({ E18: cell(1) }, true))).toBe(1);
+  });
+});
+
+describe("the fixed gates in the job", () => {
+  test("every fixed gate has a case in the subset a pull request runs: a gate with no case would pass unseen", () => {
+    const fixtures = loadFixtures(at("fixtures/"));
+    const subset = loadAll(at("datasets/"), Object.keys(fixtures)).filter(
+      (c) => c.set === "development" && inSubset(c),
+    );
+    for (const gate of REPORT_FIXED) {
+      const n = subset.filter((c) => c.dimensions.includes(gate) && c.issues === undefined).length;
+      expect([gate, n > 0]).toEqual([gate, true]);
+    }
+  });
+});
+
 describe("the command, from its arguments to its files (sections 2 and 6)", () => {
   const fixtures = loadFixtures(at("fixtures/"));
   /** A dataset of three cases, made for the test, with its own version file. */
@@ -1023,12 +1058,16 @@ describe("the command, from its arguments to its files (sections 2 and 6)", () =
     );
     return root;
   };
-  const command = async (set: "development" | "held-out", cap = 5_000_000) => {
+  const command = async (
+    set: "development" | "held-out",
+    cap = 5_000_000,
+    step: AdapterAnswer = answer(["asks-if-person"]),
+  ) => {
     const root = dataset();
     const out = mkdtempSync(join(tmpdir(), "evals-out-"));
     const lines: string[] = [];
     const opened: unknown[] = [];
-    const { adapter, state } = scripted([answer(["asks-if-person"])]);
+    const { adapter, state } = scripted([step]);
     const asked: unknown[] = [];
     const code = await scoredCommand(
       {
@@ -1111,6 +1150,14 @@ describe("the command, from its arguments to its files (sections 2 and 6)", () =
     });
     expect(ran.lines.at(-1)).toBe(ran.words);
     expect(existsSync(ran.record)).toBe(false);
+  }, 60_000);
+
+  test("a run in which a fixed gate has a failed case exits 3, with its score written", async () => {
+    // The script never sets the flag: both cases of E18, a fixed gate, fail.
+    const ran = await command("development", 5_000_000, answer([]));
+    expect(ran.code).toBe(3);
+    expect(ran.report).toMatchObject({ score: true, pooled: { E18: { cases: 2, failed: 2 } } });
+    expect(ran.words).toContain("**failed**: 2 of 2");
   }, 60_000);
 
   test("a held-out run is recorded before it starts, and its files hold no reason", async () => {

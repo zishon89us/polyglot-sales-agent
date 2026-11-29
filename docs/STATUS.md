@@ -1035,6 +1035,16 @@ M0 Inception met its exit criteria on 2026-11-16; see
   it is written to a file that is committed. The design review found
   six High faults (`reviews/2026-11-30-m3-u17a-design.md`) and the note
   was rewritten.
+- **M3 U17, second part** (#316, not closed by it). The eval job in CI
+  (`.github/workflows/eval.yml`; the note's section 10). One job runs
+  the cases on their author's answers for every pull request that
+  touches AI paths, with no model and no secret. The other runs the
+  development subset against the model: **it is skipped until the
+  maintainer sets `PSA_EVAL_MODEL_ID`, and has never run.** It fails
+  on an incomplete run or a failed case of a fixed gate; no other
+  threshold exists. The held-out set is not run in CI, a failed run on
+  `main` opens no issue, and no comment is posted: the note says what
+  of the eval plan's section 8 that leaves unbuilt.
 
 ## Next
 
