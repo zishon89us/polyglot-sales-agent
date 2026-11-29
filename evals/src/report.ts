@@ -15,6 +15,8 @@ export interface CaseRun {
   readonly grades: Readonly<Partial<Record<Dimension, Grade>>>;
   /** Faults that are not a dimension's: what was sent, a call with no trace, a case that could not run. */
   readonly problems: readonly string[];
+  /** A scored run only: the provider refused the case (its code), and the run was not made again. */
+  readonly refused?: string;
 }
 
 export interface Difference {

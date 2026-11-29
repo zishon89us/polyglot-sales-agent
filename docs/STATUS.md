@@ -2,7 +2,7 @@
 
 Living progress log. The agent updates this at the end of every session.
 
-## Current milestone: M3 AI core (U1 to U16 built; what each left open is in its follow-up issue)
+## Current milestone: M3 AI core (U1 to U16 built, and the first part of U17; what each left open is in its follow-up issue)
 
 Exit criteria: grounded multilingual answers pass the eval thresholds; the
 eval job runs in CI. The plan is `plans/m3-ai-core.md`. M2 is tagged
@@ -1023,9 +1023,27 @@ M0 Inception met its exit criteria on 2026-11-16; see
   reviewed the cases and found three High faults, fixed and checked
   again (`reviews/2026-11-30-gate4-u16b-dataset.md`); the same kind of
   model wrote and reviewed them, so no language is vouched for.
+- **M3 U17, first part** (#316, not closed by it). The run that can
+  be pointed at a provider's model, its spending cap and its report
+  with scores (`design/notes/m3-u17a-scored-run.md`):
+  `eval --model bedrock:<id> --set development --cap-usd <n>`. **It
+  has called no model and spent nothing; no number about any model
+  exists.** Every test hands in a script in the provider's place. The
+  cap counts the traces' estimated costs and charges every call that
+  left none; a run that stops for it, or for the provider's failing,
+  gives no score. The held-out set needs `--baseline`, and each use of
+  it is written to a file that is committed. The design review found
+  six High faults (`reviews/2026-11-30-m3-u17a-design.md`) and the note
+  was rewritten.
 
 ## Next
 
+0. **U17 waits for the maintainer** (decisions rows 6 and 56): the
+   account's data retention mode set to `none`; two or three models to
+   compare; a spending limit; credentials in the environment, never in
+   a chat or a file of the repository. Then: one first call, the
+   comparison on the development set, the baseline on the held-out
+   set, the thresholds and the job in CI.
 1. Maintainer reads the M3 plan (`plans/m3-ai-core.md`) and answers rows 1
    to 6 and 29 to 45 of `decisions-needed.md`, above all rows 1, 4, 29
    and 33. Units also build on rows 7, 8, 18 and 21.

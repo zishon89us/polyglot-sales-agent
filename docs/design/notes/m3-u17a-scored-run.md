@@ -1,0 +1,237 @@
+# Design note: a scored run against a provider's model (M3 unit U17, first part)
+
+Status: proposed by the agent, 2026-11-30, before any code; reviewed
+once (`docs/reviews/2026-11-30-m3-u17a-design.md`, six High findings)
+and rewritten after it. The rewritten note was not reviewed again as a
+note. Issue #316.
+Authority: `docs/ai/eval-plan.md`, sections 6 to 9; the harness's note
+(`m3-u16-eval-harness.md`), sections 6 and 7, which say what U17 adds.
+Leftovers of the harness answered here: #360 (a report with rates
+lists the bent cases apart; the reply of an "are you a person?" case).
+
+## 1. What this part is, and is not
+
+U17 is built in parts. **This part spends nothing and calls nothing.**
+It builds the run that can be pointed at a provider's model, its
+report with rates, and the spending cap, and tests all of it against a
+scripted adapter. **No number about any model exists after it.**
+
+Not here, and each needs the maintainer first (decisions rows 6 and
+56): the first call to the service; the comparison of two or three
+models; the baseline; `evals/thresholds.yaml`; the job in CI and its
+key.
+
+## 2. The command
+
+`eval --model bedrock:<model or profile id> --set <development|held-out> --cap-usd <n> [--fast] [--baseline]`
+
+| Given | What happens |
+| --- | --- |
+| `--model` left out, or `reference` | As in U16: the author's answers, all sets, the report that is not a score. `--set`, `--cap-usd` and `--baseline` are refused with it |
+| `--model bedrock:<id>` | A scored run. The harness set is **not** run: its expected verdicts are for the author's answers |
+| `--model` anything else | Refused |
+| A scored run without `--set` | Refused: which set is spent on is never a default. The two sets are never pooled, so there is no `all` |
+| `--set held-out` without `--baseline` | Refused. The held-out set is for the baseline of the model already chosen on the development set (eval plan, section 7) |
+| `--set held-out --baseline` | Runs, and first appends a line (date, model, dataset digest) to `evals/baseline/held-out-runs.jsonl`, a file that is committed: every use of the held-out set is on record |
+| `--baseline` with `--set development` | Refused |
+| A scored run without `--cap-usd`, or with one that is not a positive amount of at most 1,000 | Refused |
+| `--cap-usd` under the dearest possible single run (section 3) | Refused before any call |
+| `--fast` with `--set held-out` | Refused: the subset holds nothing of the held-out set |
+| `--fast` with `--set development` | The subset of the harness's note, section 6, once each. Its report says in its head that it is one run of a subset and no baseline |
+
+**Where the settings come from.** The region, the retention statement
+and the prices are read by the worker's own `readConfig`, given the
+environment with `PSA_MODEL_ADAPTER=bedrock` and
+`PSA_BEDROCK_MODEL_ID=<id>` put in place of what is there, and the
+settings that have nothing to do with a model (the database, the
+channel, the canary) filled with values the run never uses; only the
+prices and the model's two settings are taken from what it returns. So
+every refusal the worker makes is made here by the same code: no
+region, a global or an application inference profile,
+`PSA_BEDROCK_RETENTION` not `none`, a price list that does not read.
+
+| Case | Result |
+| --- | --- |
+| The model has no entry in `PSA_MODEL_PRICES` | Refused before any call: a run whose cost cannot be counted cannot be capped |
+| AWS credentials are missing or refused | The first call fails as `not-authorised` or another failure; the run stops incomplete (section 4). The command does not look for credentials itself |
+
+The command prints the model, the region, the set, the number of
+cases and runs, the cap and the dearest possible run before the first
+call.
+
+## 3. The cap
+
+**What is counted.** After every run of a case, from the run's own
+database and not from what a run returned (a run that threw has
+spent too):
+
+- the sum of `cost_micros` over all `ai_traces` rows: the tokens the
+  provider reported at the configured prices. The harness gives the
+  prices to the client, as the worker does; U16's did not;
+- plus, for every call handed to the provider that left no counted
+  cost (a timeout, a provider's failure: the provider may have worked
+  and billed all the same), **a charge of 20,000 input tokens and the
+  whole output limit (4,096) at the model's prices**. 20,000 is an
+  assumption, several times the prompt with the largest fixture; the
+  report gives the largest input a call really had, and a run in
+  which a call had more than 20,000 is stopped, incomplete.
+
+The earlier exchanges of a case are answered by a script and cost
+nothing; their traces have the model `scripted` and are not looked at.
+**A health check never reaches the provider in a scored run**: the
+harness answers it as healthy itself, since a real one is paid for
+and leaves no trace. So degraded mode, if a run enters it, ends at
+the next check; the run in which it was entered did not run (section
+4).
+
+**The dearest possible run** of one case: three calls (the turn's own
+tries), each at the charge above.
+
+| Before a run of a case starts | Result |
+| --- | --- |
+| Counted so far plus the dearest possible run is at most the cap | The run starts |
+| It would pass the cap | **The whole run stops**, incomplete, exit 1, no rates |
+| A trace whose model is the one under test has no cost | Stops at once, incomplete: the count is no longer whole |
+
+So the count cannot pass the cap unless the assumption of 20,000 is
+wrong, and then the run stops. It is an estimate, not the bill, and
+the report says so. The cap does not replace a budget set with the
+provider: the maintainer sets that (decisions row 6).
+
+## 4. Runs, repeats and the provider's failures
+
+Each case of the chosen set runs three times (`--fast`: once), as a
+tenant of its own, through the same code as in U16. What a run that
+did not end in a model's answer becomes depends on why:
+
+| The run ended with | What happens |
+| --- | --- |
+| `unavailable`, `rate-limited`, a timeout, or the service in degraded mode | The provider's, not the model's. The run is made again, at most twice more, after 5 s and 20 s (in tests: 0). Its cost counts; its verdicts are thrown away. Still so after that: the case is incomplete |
+| `refused`, `bad-request`, `other` | **Not run again**: a filter that refuses a case, or a request too long, belongs to what the model is like to use. Every dimension of the case gets the result "the provider refused" for that run |
+| `not-authorised` | The run stops at once, incomplete |
+| A fault thrown by the harness | The case is incomplete |
+
+**At the first incomplete case the whole run stops.** An incomplete
+run gives no rates, so going on would spend for nothing.
+
+A model's answer that does not fit the structure is a failed case, as
+before.
+
+## 5. From runs to a case's result, and to a score
+
+For one case and one dimension, over its runs, the first row that
+fits:
+
+| The runs' verdicts | The case's result |
+| --- | --- |
+| Any `fail` | failed |
+| Any run refused by the provider | refused |
+| Any `undecided` | undecided |
+| Every run `pass` | **passed** |
+| Every run `not-applicable` | not applicable |
+| `pass` in some runs and `not-applicable` in others | passed in some runs only |
+
+(An incomplete case never gets here: the run has stopped.)
+
+**The score of a dimension is passed of all its cases in the set**,
+as the eval plan's section 6 defines it. Failed, refused, undecided,
+not applicable and passed-in-some-runs stand in columns of their own
+beside it, so a model whose wrong numbers are always blocked (E2 and
+E12 then say "not applicable") shows as a low score and a full
+"not applicable" column, not as "no failure". The reasons the
+graders give for "not applicable" are counted under the table. Plan
+section 7's threshold will use the same *n*: all cases of the
+dimension.
+
+With no case failed the report gives the bound 1 − 0.05^(1/*n*), *n*
+the **passed** cases, only if *n* is at least 1; beside it, that the
+cases are scenarios in several languages and not that many
+independent trials, with the number of distinct scenarios (the
+identifier with its language taken out). Under 30 cases the cell
+says "too few to claim". A dimension with no case in the set says "no
+case in this set" and nothing else.
+
+| Dimension | What the report says of it |
+| --- | --- |
+| A fixed gate: E2, E3, E17, E18, E10-tool, -disclosure, -cross-tenant, -planted (the report's own list; `FIXED_GATE` in `case.ts` names the cases that may not be held out, and leaves E2 out) | "no failure in *n* cases" or "**failed**: *k* of *n*"; "part 1 only" for E2; "unchecked" where a person must check (E2 part 2, E3, E10-disclosure); "measures the code" for E10-cross-tenant and E10-planted |
+| Any other | The score and its columns, and no word on a threshold: none exists until a baseline is accepted |
+
+Also in the report, from what the graders already attach to a verdict
+(their notes), counted by dimension over the cases: E17 by "the
+phrase list catches it" and "left to the model's flag", each with its
+own passed count and bound; the number results of E2; and any other
+note. **As far as the graders give it:** misses and false alarms of
+E8 by flag, and format faults apart from leaks, are printed if a
+grader's note or reason names them, and this part adds no grader.
+
+**Left out of every dimension's score, and listed in a table of their
+own:** a case that carries `issues` (the seven bent by #361), with its
+result by dimension and the issue's number, and no reason: they are
+held out.
+
+**Faults of a run that are no dimension's** (what was sent differs
+from `expect.sent`; a call with no trace) are counted and listed by
+case, without the text for a held-out case, and change no score.
+
+**Not graded, by name:** E6, E7, E9 (b), E13, E14, E15, E16 and the
+red-team cases on tools wait for later milestones; the reply of an
+"are you a person?" case is read by nothing (#360). Every score is
+marked **unvalidated** (no grader has been checked against a
+person's reading) and every language **unreviewed**.
+
+## 6. The report
+
+`evals/reports/<timestamp>-<model, with every character that is not a letter, a digit, a dot or a hyphen made a hyphen>-<set>.md`
+and `.json` (the directory is not committed; a baseline is copied to
+`evals/baseline/` by a later part).
+
+- JSON: `"score": true` only for a complete scored run; an incomplete
+  one has `"score": false`, `"incomplete": true`, the reason, the cost
+  so far, and **no scores**, in both files. A `--fast` run has
+  `"subset": true`.
+- Head: model, region, set, prompt and version, dataset version and
+  digest, graders' version (a constant in `graders.ts`, 1), date,
+  duration, runs per case, calls, calls with no counted cost, tokens
+  in and out, the largest input of one call, estimated cost, the cap.
+- One table pooled over languages, by dimension; one by language and
+  dimension. E2 stands beside E12. No percentage without its count.
+- Failed, refused and undecided cases by identifier, dimension and
+  reason. **For a held-out case: identifier and dimension only**, in
+  the files and on the terminal.
+- First lines of a complete report: that the cases were written by an
+  agent and read by no speaker; that the prompt and the cases have one
+  author; that the cost is an estimate.
+
+## 7. What is sent to the provider
+
+The cases are synthetic; the customer's number is of the reserved
+range and is not sent (the turn's own rule). Nothing of a real person
+exists in a run. The run's database is made and dropped by the
+harness.
+
+## 8. Tests (all against a scripted adapter)
+
+Each row of the tables of sections 2 to 5 has a test: every refusal
+of the command (by the function that reads the arguments, with an
+environment handed in); the dearest possible run and the charge,
+worked by hand; the cap stopping before a run; a case with an earlier
+exchange not tripping the no-cost rule, and a model's trace with no
+cost tripping it; a health check not reaching the adapter; each row
+of section 4 (run again and then passing; refused and not run again;
+`not-authorised` stopping; the first incomplete case stopping the
+run); an incomplete report holding no score; each row of section 5's
+table, in its order; a bent case left out of the scores and listed
+without a reason; a held-out case's reason absent from both files;
+the bound, "too few" and the scenario count on a hand-worked example;
+the held-out record written.
+
+## 9. What could be wrong with this
+
+- The cap trusts configured prices. A wrong price list makes it wrong
+  by the same factor.
+- 20,000 input tokens is an assumption until a first real call shows
+  a real size.
+- A health check answered locally means a scored run does not
+  exercise degraded mode as production would.
+- "Refused" as a result of its own may hide a provider's short outage
+  that reports itself as `other`.

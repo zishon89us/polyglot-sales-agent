@@ -1,12 +1,14 @@
 // `make eval` and `make eval-fast`: runs the cases on the answers their
 // author wrote, through the same code as production, and writes a
-// report. No model is called: that is M3 unit U17's. Needs the test
+// report. No model is called unless one is named with `--model
+// bedrock:<id>`, which is a scored run under a cap (M3 unit U17). Needs the test
 // database's server (`make db-up`), like the tests.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   countsOf,
+  DIMENSIONS,
   digestOf,
   type EvalCase,
   inSubset,
@@ -17,15 +19,25 @@ import {
 import { faultsOf, grade } from "./graders.ts";
 import { type CaseRun, referenceMarkdown, referenceReport } from "./report.ts";
 import { openHarness } from "./run.ts";
+import {
+  dearestRunMicros,
+  type EvalArgs,
+  readEvalArgs,
+  recordHeldOutRun,
+  reportName,
+  runScored,
+  type ScoredRun,
+  scoreMarkdown,
+  scoreReport,
+  usd,
+} from "./score.ts";
 
 const root = new URL("../", import.meta.url);
 const path = (relative: string): string => fileURLToPath(new URL(relative, root));
 
-const USAGE = "usage: eval [--fast] [--model reference] | eval --write-version";
-
 async function main(argv: readonly string[]): Promise<number> {
-  const args = [...argv];
-  if (args.length === 1 && args[0] === "--write-version") {
+  const args = readEvalArgs(argv, process.env);
+  if (args.kind === "write-version") {
     // After a case is added, changed or removed: the dataset's own file is
     // written again, and the change to it is seen in the pull request.
     const root = path("datasets/");
@@ -35,19 +47,10 @@ async function main(argv: readonly string[]): Promise<number> {
     console.log(`v1/version.json: ${written.cases} cases`);
     return 0;
   }
-  const fast = args.includes("--fast");
-  const named = args.indexOf("--model");
-  const model = named === -1 ? "reference" : args[named + 1];
-  const rest = args.filter(
-    (arg, index) => arg !== "--fast" && index !== named && (named === -1 || index !== named + 1),
-  );
-  if (rest.length > 0) {
-    throw new Error(`an argument that is not known: ${rest[0]}\n${USAGE}`);
+  if (args.kind === "scored") {
+    return scored(args);
   }
-  // The one model this unit knows: the answers the author of the cases wrote.
-  if (model !== "reference") {
-    throw new Error(`a model that is not known: ${model ?? "none named"}\n${USAGE}`);
-  }
+  const fast = args.fast;
   const repeats = fast ? 1 : 3;
   const fixtures = loadFixtures(path("fixtures/"));
   const cases: EvalCase[] = loadAll(path("datasets/"), Object.keys(fixtures));
@@ -90,6 +93,67 @@ async function main(argv: readonly string[]): Promise<number> {
   writeFileSync(path(`reports/${stamp}-reference.json`), `${JSON.stringify(report, null, 2)}\n`);
   console.log(markdown);
   return report.differences.length === 0 && !report.incomplete ? 0 : 1;
+}
+
+/** A run against a provider's model, under its cap (design note M3 U17a). */
+async function scored(args: Extract<EvalArgs, { kind: "scored" }>): Promise<number> {
+  const fixtures = loadFixtures(path("fixtures/"));
+  const all = loadAll(path("datasets/"), Object.keys(fixtures));
+  const cases = all.filter((c) => c.set === args.set && (!args.fast || inSubset(c)));
+  if (cases.length === 0) {
+    throw new Error("there is no case to run");
+  }
+  const repeats = args.fast ? 1 : 3;
+  const digest = digestOf(path("datasets/"));
+  console.log(
+    `${args.modelId} in ${args.region}: the ${args.set} set, ${cases.length} cases, each ${repeats} time${repeats === 1 ? "" : "s"}; ` +
+      `the cap is ${usd(args.capMicros)}, and one run of one case is counted as at most ${usd(dearestRunMicros(args.price))}`,
+  );
+  const date = new Date();
+  if (args.set === "held-out") {
+    recordHeldOutRun(path("baseline/held-out-runs.jsonl"), {
+      date: date.toISOString(),
+      model: args.modelId,
+      digest,
+    });
+    console.log("Recorded in evals/baseline/held-out-runs.jsonl: commit that file.");
+  }
+  const { bedrockAdapter } = await import("@polyglot-sales-agent/ai/bedrock");
+  const adapter = bedrockAdapter({ region: args.region, modelId: args.modelId });
+  const harness = await openHarness(fixtures, { prices: args.prices, localHealth: true });
+  let run: ScoredRun;
+  try {
+    run = await runScored({
+      harness,
+      cases,
+      model: { name: args.modelId, adapter },
+      repeats,
+      capMicros: args.capMicros,
+      price: args.price,
+    });
+  } finally {
+    await harness.close();
+  }
+  const report = scoreReport(run, {
+    model: args.modelId,
+    region: args.region,
+    set: args.set,
+    subset: args.fast,
+    prompt: `${harness.prompt.name} ${harness.prompt.version}`,
+    dataset: { version: 1, digest },
+    date,
+    durationMs: Date.now() - date.getTime(),
+    repeats,
+    cases: cases.length,
+    capMicros: args.capMicros,
+    price: args.price,
+  });
+  const markdown = scoreMarkdown(report, DIMENSIONS);
+  mkdirSync(path("reports/"), { recursive: true });
+  writeFileSync(path(`reports/${reportName(report)}.md`), markdown);
+  writeFileSync(path(`reports/${reportName(report)}.json`), `${JSON.stringify(report, null, 2)}\n`);
+  console.log(markdown);
+  return report.incomplete ? 1 : 0;
 }
 
 main(process.argv.slice(2)).then(

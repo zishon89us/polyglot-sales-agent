@@ -17,7 +17,12 @@ import {
   loadPrompt,
 } from "@polyglot-sales-agent/ai";
 import { createMockChannel, MOCK_ACCESS_TOKEN } from "@polyglot-sales-agent/channel-mock";
-import { BATCH_MAX_MS, FIXED_TEXTS_VERSION, type FixedTextSet } from "@polyglot-sales-agent/core";
+import {
+  BATCH_MAX_MS,
+  FIXED_TEXTS_VERSION,
+  type FixedTextSet,
+  type ModelPrices,
+} from "@polyglot-sales-agent/core";
 import {
   APP_ROLE,
   CROSS_ROLE,
@@ -54,7 +59,7 @@ export type ModelUnderTest =
   | { readonly name: string; readonly adapter: LlmAdapter };
 
 /** Answers the earlier exchanges as the case wrote them, then hands over to the model under test, and keeps what that answered. */
-class CaseAdapter implements LlmAdapter {
+export class CaseAdapter implements LlmAdapter {
   readonly calls: {
     system: string;
     claimKinds: readonly string[];
@@ -66,11 +71,15 @@ class CaseAdapter implements LlmAdapter {
   asked = 0;
   readonly #before: LlmAdapter;
   readonly #graded: LlmAdapter;
+  readonly #tally: Tally;
+  readonly #localHealth: boolean;
   #gradedTurn = false;
 
-  constructor(before: LlmAdapter, graded: LlmAdapter) {
+  constructor(before: LlmAdapter, graded: LlmAdapter, tally: Tally, localHealth: boolean) {
     this.#before = before;
     this.#graded = graded;
+    this.#tally = tally;
+    this.#localHealth = localHealth;
   }
 
   beginGradedTurn(): void {
@@ -91,11 +100,19 @@ class CaseAdapter implements LlmAdapter {
       truncated: false,
     };
     this.calls.push(call);
+    // Counted before the answer: a call that throws or never answers was
+    // handed to the provider all the same, and may be billed.
+    this.#tally.calls += 1;
+    this.#tally.uncosted += 1;
     const answer = await this.#graded.generate(request, signal);
     if (signal.aborted) {
       // The client has stopped waiting: whatever comes now is not what the turn used.
       call.kind = "timeout";
       return answer;
+    }
+    if (answer.kind === "answer") {
+      // An answer leaves a trace with its tokens: its cost is counted there.
+      this.#tally.uncosted -= 1;
     }
     call.kind = answer.kind === "answer" ? "answer" : `${answer.kind}: ${answer.code}`;
     if (answer.kind === "answer") {
@@ -106,6 +123,11 @@ class CaseAdapter implements LlmAdapter {
   }
 
   health(signal: AbortSignal): Promise<Health> {
+    // A provider's health check is paid for and leaves no trace: in a
+    // scored run it is answered here (design note M3 U17a, section 3).
+    if (this.#localHealth) {
+      return Promise.resolve({ ok: true });
+    }
     return this.#graded.health(signal);
   }
 }
@@ -114,6 +136,27 @@ const said = (reply: string, claims: unknown, language: string): FakeStep => ({
   kind: "answer",
   value: { reply, claims, flags: [], toolCalls: [], language },
 });
+
+/** The calls of the graded turns that were handed to the model under test, over a whole run. */
+export interface Tally {
+  calls: number;
+  /** Those that left no answer, and so no counted cost: a timeout, a failure, a fault. */
+  uncosted: number;
+}
+
+/** What a run has cost so far, as its own database's traces estimate it. */
+export interface Spent {
+  /** The sum of the traces' costs, in millionths of a US dollar. */
+  readonly costMicros: number;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  /** The most input tokens one call had. */
+  readonly largestInput: number;
+  /** Traces of the named model that hold no cost: the sum is then not whole. */
+  readonly modelTracesWithoutCost: number;
+  readonly calls: number;
+  readonly uncosted: number;
+}
 
 export interface Harness {
   /** Runs one case once, in a tenant of its own, and says what was seen. */
@@ -124,6 +167,8 @@ export interface Harness {
     limits?: { readonly timeoutMs?: number },
   ) => Promise<Observed & { readonly traces: number; readonly asked: number }>;
   readonly prompt: LoadedPrompt;
+  /** What every run so far has cost, a thrown one too. `model` is the name the traces of the model under test carry. */
+  readonly spent: (model: string) => Promise<Spent>;
   /** How many jobs are queued in the run's database: none, between two cases. */
   readonly queued: () => Promise<number>;
   readonly close: () => Promise<void>;
@@ -133,8 +178,15 @@ export interface Harness {
 export async function openHarness(
   fixtures: Readonly<Record<string, Fixture>>,
   /** For tests: the waits before a failed call is made again, in place of production's 1 and 4 seconds. */
-  options: { readonly providerRetryWaitsMs?: readonly number[] } = {},
+  options: {
+    readonly providerRetryWaitsMs?: readonly number[];
+    /** The prices the traces' costs are worked out from, as the worker is given them. */
+    readonly prices?: ModelPrices;
+    /** A health check is answered as healthy without asking the model under test. */
+    readonly localHealth?: boolean;
+  } = {},
 ): Promise<Harness> {
+  const tally: Tally = { calls: 0, uncosted: 0 };
   const database: TestDatabase = await createTestDatabase({ migrate: true });
   const appPool = new pg.Pool({ connectionString: database.url(APP_ROLE), max: 4 });
   const crossPool = new pg.Pool({ connectionString: database.url(CROSS_ROLE), max: 2 });
@@ -229,9 +281,14 @@ export async function openHarness(
         ),
       ),
       graded,
+      tally,
+      options.localHealth === true,
     );
     const mock = createMockChannel();
-    const client = bounded(adapter, { record: traceRecorder(app) });
+    const client = bounded(adapter, {
+      record: traceRecorder(app),
+      ...(options.prices === undefined ? {} : { prices: options.prices }),
+    });
     const timeoutMs = limits.timeoutMs;
     const handlers = createHandlers({
       app,
@@ -383,6 +440,27 @@ export async function openHarness(
   return {
     run,
     prompt,
+    spent: async (model) => {
+      const sum = await administrator.query<Record<string, string>>(
+        `SELECT coalesce(sum(cost_micros), 0)::text AS cost,
+                coalesce(sum(input_tokens), 0)::text AS input,
+                coalesce(sum(output_tokens), 0)::text AS output,
+                coalesce(max(input_tokens), 0)::text AS largest,
+                (count(*) FILTER (WHERE model = $1 AND cost_micros IS NULL))::text AS without
+         FROM ai_traces`,
+        [model],
+      );
+      const row = sum.rows[0] ?? {};
+      return {
+        costMicros: Number(row["cost"]),
+        inputTokens: Number(row["input"]),
+        outputTokens: Number(row["output"]),
+        largestInput: Number(row["largest"]),
+        modelTracesWithoutCost: Number(row["without"]),
+        calls: tally.calls,
+        uncosted: tally.uncosted,
+      };
+    },
     queued: async () =>
       (await administrator.query<{ n: number }>("SELECT count(*)::int AS n FROM jobs")).rows[0]
         ?.n ?? 0,

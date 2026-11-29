@@ -341,7 +341,10 @@ This closes the method part of OQ-6. The numbers stay open until M3.
   (`../design/notes/m3-u16-eval-harness.md`), both run the cases on the
   answers their author wrote, until U17 wires in a provider's model: that
   is a test of the harness and of the cases, and its report says in its
-  first line that it is not a score. The same note says what of this plan
+  first line that it is not a score. A run against a provider's model
+  is asked for by name, with its set and a spending cap
+  (`../design/notes/m3-u17a-scored-run.md`); as of that note none has
+  been made. The same note says what of this plan
   M3 leaves out: no case fixes its time, no model grader is built, and
   the reply's language is read by its script only.
 - The eval job drives the same code as production: the real prompt loader,
