@@ -118,7 +118,7 @@ Not configurable in v1.0. Stated here so that each number has one home.
 | Session inactivity | 24 hours | Session definition |
 | Reply window | 24 hours | US-C9; set by the channel |
 | Message batching window | 3 seconds after the latest inbound message, at most 10 seconds after the first | US-C11, NFR-P5 |
-| Turn cap | 30 assistant replies per session | US-C6, NFR-C2 |
+| Turn cap | 30 assistant replies per session. As built (M3 unit U12; decisions row 55, proposed): 30 turns in which the model was called, so at most 30 replies and at most 150 calls | US-C6, NFR-C2 |
 | Urgent handover email | One for each emergency handover, outside the five-minute throttle; at most 5 per tenant per hour, and one beyond that is covered by the next throttled email, whose subject says urgent | State machines, section 2; guardrail policy, section 6 |
 | Future bookings per contact | 3 | US-B2 |
 | Slots offered at once | 5 | US-B2 |
@@ -155,7 +155,7 @@ Not configurable in v1.0. Stated here so that each number has one home.
 | Invitation and reset links | 7 days and 1 hour, single use | US-D7, US-D10 |
 | Password length | At least 12 characters | US-D10 |
 | Deletion deadline | 24 hours | US-D5, NFR-V3 |
-| Daily token budget per tenant | Not yet set; see open question OQ-7 | US-C6, NFR-C2 |
+| Daily token budget per tenant | Not yet set; see open question OQ-7. As built (M3 unit U12): one number for every tenant, the worker's setting `PSA_DAILY_TOKEN_BUDGET`, off unless set | US-C6, NFR-C2 |
 
 ## Names checked by code
 

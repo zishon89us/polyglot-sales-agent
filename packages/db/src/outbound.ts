@@ -30,6 +30,7 @@ import {
   TOOL_RUN_TIMEOUT_MS,
   TOOL_STATEMENT_TIMEOUT_MS,
   type ToolOutcome,
+  TURN_CAP,
   UNCONFIRMED,
 } from "@polyglot-sales-agent/core";
 import { type Database, poolOf } from "./connect.ts";
@@ -187,8 +188,10 @@ export function beginTurn(
            AND unknown_outcomes = 0
            AND $2::timestamptz - greatest(created_at, send_not_before)
                <= $3::double precision * interval '1 millisecond'
+           -- At the turn cap no other answer will be made: the one that waits is sent.
+           AND (SELECT count(DISTINCT turn_id) FROM ai_traces WHERE session_id = $1) < $4
          RETURNING id`,
-        [session.id, at, SEND_EXPIRES_MS],
+        [session.id, at, SEND_EXPIRES_MS, TURN_CAP],
       );
       if (dropped.rowCount > 0) {
         await tx.query(
@@ -282,6 +285,8 @@ export async function finishTurn(
       readonly reasons: readonly HandoverReason[];
       readonly tell: HandoverTell;
       readonly answerIsAutomated?: boolean;
+      /** A reply that still waits to be sent is sent all the same (the turn cap, the budget). */
+      readonly keepReplies?: boolean;
       readonly done?: (result: HandoverResult) => void;
     };
     /**
@@ -369,6 +374,7 @@ export async function finishTurn(
         ...(handover.answerIsAutomated === undefined
           ? {}
           : { answerIsAutomated: handover.answerIsAutomated }),
+        ...(handover.keepReplies === true ? { keepReplies: true } : {}),
       });
       if (made?.checks !== undefined) {
         await insertChecks(tx, tenantId, turn.sessionId, made.turnId, at, made.checks);
@@ -838,6 +844,39 @@ export function applyRateLimit(
     });
     await drop();
     return "pause-started";
+  });
+}
+
+/**
+ * What a session and its tenant have used of the model (design note M3
+ * U12b): the turns of the session in which the model was called, and the
+ * tokens of the tenant's calls since its day began, in its time zone.
+ * Read from the record every call leaves.
+ */
+export function modelUse(
+  app: Database,
+  tenantId: string,
+  sessionId: string,
+  now?: Date,
+): Promise<{ readonly turns: number; readonly tokensToday: number }> {
+  return withTenant(poolOf(app), tenantId, async (tx) => {
+    const at = await stamp(tx, now);
+    const used = await tx.query<{ turns: number; tokens: string }>(
+      `SELECT (SELECT count(DISTINCT a.turn_id)::int FROM ai_traces a
+               WHERE a.tenant_id = t.id AND a.session_id = $2) AS turns,
+              (SELECT coalesce(sum(coalesce(a.input_tokens, 0) + coalesce(a.output_tokens, 0)), 0)
+               FROM ai_traces a
+               WHERE a.tenant_id = t.id
+                 AND a.started_at >= date_trunc('day', $3::timestamptz AT TIME ZONE t.time_zone)
+                                     AT TIME ZONE t.time_zone)::text AS tokens
+       FROM tenants t WHERE t.id = $1`,
+      [tenantId, sessionId, at],
+    );
+    const row = used.rows[0];
+    if (row === undefined) {
+      throw new Error("model use for a tenant that is not there");
+    }
+    return { turns: row.turns, tokensToday: Number(row.tokens) };
   });
 }
 

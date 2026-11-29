@@ -2,7 +2,7 @@
 
 Living progress log. The agent updates this at the end of every session.
 
-## Current milestone: M3 AI core (U1 to U11 built, U12 under way; what each left open is in its follow-up issue)
+## Current milestone: M3 AI core (U1 to U12 built; what each left open is in its follow-up issue)
 
 Exit criteria: grounded multilingual answers pass the eval thresholds; the
 eval job runs in CI. The plan is `plans/m3-ai-core.md`. M2 is tagged
@@ -865,6 +865,22 @@ M0 Inception met its exit criteria on 2026-11-16; see
   pause and send its notice), four Medium, and 2 of 12 mutants alive.
   Fixed, each with a test, **checked by the author only**. What is
   left is #347.
+- **M3 U12, second part** (#311, pull request #348, which closes the
+  unit's issue). The design note (`design/notes/m3-u12b-turn-cap.md`)
+  was reviewed by a second agent before any code
+  (`reviews/2026-11-29-m3-u12b-design.md`): four High findings (turns
+  that stored no reply, and turns tried again, were not counted, so a
+  session had no ceiling; the last reply could be discarded by the
+  handover; a reached budget tells customers something false). The
+  note was rewritten and **not reviewed again as a note**. Built: a
+  session is handed over, reason `limit`, before a thirty-first turn
+  calls the model, counted in turns from the traces (at most 150 calls
+  a session; decisions row 55); and a daily token budget, one number
+  for every tenant from the worker's settings, **off unless set, with
+  no measured number (OQ-7)**: while it is off the budget half of
+  NFR-C2 is not met. **Both end in a handover nobody can answer before
+  M4.** Not built: the alert of #157, and a budget of each tenant's
+  own.
 
 ## Next
 

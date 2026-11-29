@@ -34,6 +34,7 @@ import {
   priceText,
   type ReplyCheck,
   TOOL_ROUNDS_MAX,
+  TURN_CAP,
 } from "@polyglot-sales-agent/core";
 import {
   abandonTurn,
@@ -50,6 +51,7 @@ import {
   joinHandover,
   loadBusinessProfile,
   markNotAnswering,
+  modelUse,
   packOf,
   type ReplyChecksRecord,
   raiseEmergency,
@@ -96,6 +98,11 @@ export interface TurnModel {
    * Without them that flag is dropped like the others; for tests.
    */
   readonly texts?: FixedTextSet;
+  /**
+   * The daily token budget, one number for every tenant, from the
+   * worker's settings. Left out: no budget.
+   */
+  readonly dailyTokenBudget?: number;
 }
 
 /** The business, as the model is given it: the profile, with each price written out. */
@@ -255,6 +262,8 @@ export type TurnOutcome =
       readonly blocked?: string;
       /** The session was handed over by this turn, or reasons were added: the reasons it now has. */
       readonly handedOver?: readonly string[];
+      /** The handover was made because a limit was reached: which. */
+      readonly limit?: "turn-cap" | "token-budget";
     }
   /** Nothing is answered and the batch is marked as dealt with; `code` says why. */
   | {
@@ -434,7 +443,7 @@ async function turnItself(
   /** Hands the session over: there is no reply, and the telling is stored with the turn's end. */
   const handOver = async (
     reasons: readonly HandoverReason[],
-    with_: { checks?: ReplyChecksRecord; answerIsAutomated?: boolean } = {},
+    with_: { checks?: ReplyChecksRecord; answerIsAutomated?: boolean; keepReplies?: boolean } = {},
   ): Promise<TurnOutcome> => {
     let made: readonly string[] | undefined;
     const ended = await end(undefined, {
@@ -445,6 +454,7 @@ async function turnItself(
         reasons,
         tell: tell as HandoverTell,
         answerIsAutomated: with_.answerIsAutomated === true,
+        ...(with_.keepReplies === true ? { keepReplies: true } : {}),
         done: (result) => {
           made = result.reasons;
         },
@@ -618,6 +628,24 @@ async function turnItself(
     if (!hasText) {
       // The tap alone: handed over without the model.
       return handOver(["requested"]);
+    }
+    if (tell !== undefined) {
+      // The model is about to be called: the turn cap and the daily token
+      // budget (US-C6, 4). Both are read from the record every call left.
+      const used = await modelUse(app, tenantId, sessionId, now);
+      const limit =
+        used.turns >= TURN_CAP
+          ? "turn-cap"
+          : model.dailyTokenBudget !== undefined && used.tokensToday >= model.dailyTokenBudget
+            ? "token-budget"
+            : undefined;
+      if (limit !== undefined) {
+        // No other answer will be made: one that still waits is sent first.
+        const handed = await handOver([...(tapped ? (["requested"] as const) : []), "limit"], {
+          keepReplies: true,
+        });
+        return handed.kind === "ended" && handed.end === "stored" ? { ...handed, limit } : handed;
+      }
     }
     const pack = packNamed(model.packs, await packOf(app, tenantId));
     if (pack === undefined) {

@@ -214,7 +214,7 @@ A session carries these independent marks while active:
 | Awaiting retry | Machine 8 | Machine 8 |
 | Consecutive guardrail fallbacks (0, 1, 2; as built in M3 unit U9 the count moves when the channel accepts the message, and goes on past 2 until the handover is built) | A fallback sent because an output check failed | Any assistant reply that passes; reaching 2 hands over |
 | Consecutive unreadable batches (0 to 3) | A batch with no text | Any text; reaching 3 hands over |
-| Assistant reply count | Each assistant reply | Never; reaching the turn cap hands over |
+| Assistant reply count | Each assistant reply. As built in M3 unit U12 (`notes/m3-u12b-turn-cap.md`): the turns of the session in which the model was called, counted from the traces, whether or not each left a reply (decisions row 55) | Never; reaching the turn cap hands over, before the next call to the model. A reply that still waits then is sent first |
 
 When a session ends: an attached handover moves as in machine 2; an
 `awaiting-retry` mark is dropped; and the session record of US-C19 is

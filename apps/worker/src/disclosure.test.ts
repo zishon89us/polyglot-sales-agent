@@ -25,6 +25,7 @@ import {
   RATE_WINDOW_MINUTES,
   REPLY_MAX,
   readProfileFile,
+  TURN_CAP,
 } from "@polyglot-sales-agent/core";
 import {
   APP_ROLE,
@@ -3202,5 +3203,218 @@ describe("one sender's rate limit and pause (M3 unit U12, first part; US-C17)", 
     await expect(
       administrator.query("UPDATE messages SET rate_paused = true WHERE handled_at IS NULL"),
     ).rejects.toThrow(/messages_rate_paused_is_the_customers/);
+  });
+});
+
+describe("the turn cap and the daily token budget (M3 unit U12, second part; US-C6, 4)", () => {
+  const WILL_REPLY = ENGLISH["handover-in-hours"];
+  const step = (value: Record<string, unknown>): FakeStep => ({
+    kind: "answer",
+    value: { claims: [], flags: [], toolCalls: [], language: "en", ...value },
+  });
+  async function batch(...parts: string[]): Promise<void> {
+    serial += 1;
+    await storeInbound(
+      app,
+      tenant,
+      NUMBER,
+      parts.map((part, index) => ({
+        channelMessageId: `wamid.CAP${serial}.${index}`,
+        phone: CUSTOMER,
+        userId: null,
+        kind: part === "TAP" ? "button" : "text",
+        body: part === "TAP" ? null : part,
+        ...(part === "TAP" ? { buttonPayload: "core.person" } : {}),
+        sentAt: new Date(Date.now() - (parts.length - index) * 10),
+      })),
+      [],
+      settled(),
+    );
+  }
+  function handlersFor(script: FakeStep[], budget?: number) {
+    const adapter = new FakeLlmAdapter(script);
+    const handlers = createHandlers({
+      app,
+      channels: { mock },
+      accessToken: MOCK_ACCESS_TOKEN,
+      report: (event, code) => reported.push(`${event} ${code}`),
+      texts: TEXTS,
+      model: {
+        client: bounded(adapter, { record: traceRecorder(app) }),
+        prompt: PROMPT,
+        fragments: {},
+        canary: "testcanary0000000000",
+        packs: { "faq-only": { name: "faq-only" } },
+        texts: TEXTS,
+        ...(budget === undefined ? {} : { dailyTokenBudget: budget }),
+      },
+    });
+    return { adapter, handlers };
+  }
+  async function run(script: FakeStep[] = [], budget?: number): Promise<number> {
+    const { adapter, handlers } = handlersFor(script, budget);
+    for (let runs = 0; runs < 50; runs += 1) {
+      if (!(await workOnce(cross, handlers, { clock: () => new Date(Date.now() + 50) })).ran) {
+        return adapter.calls.length;
+      }
+    }
+    throw new Error("the queue did not empty");
+  }
+  /**
+   * The record of calls that were made: this many turns of the session,
+   * each a call that timed out, so with no reply and no tokens; or one
+   * call that spent tokens, started when `started` says, for a tenant.
+   */
+  const turnsMade = (count: number) =>
+    administrator.query(
+      `INSERT INTO ai_traces (tenant_id, session_id, turn_id, turn_started_at, started_at,
+                              latency_ms, prompt_names, prompt_versions, outcome)
+       SELECT s.tenant_id, s.id, gen_random_uuid(), now(), now(), 0, '{reply}', '{1}', 'timeout'
+       FROM sessions s, generate_series(1, $1::integer)`,
+      [count],
+    );
+  /** Makes the session's first real call have spent this many tokens, started when `started` says. */
+  const spent = (tokens: number, started = "now()") =>
+    administrator.query(
+      `UPDATE ai_traces SET input_tokens = $1::bigint, output_tokens = 0, started_at = ${started}
+       WHERE outcome = 'ok'`,
+      [tokens],
+    );
+  const today = "date_trunc('day', now() AT TIME ZONE 'Asia/Riyadh') AT TIME ZONE 'Asia/Riyadh'";
+  /** Makes the customer's stored messages old, so that the rate limit is not what is tested. */
+  const older = () =>
+    administrator.query(
+      "UPDATE messages SET created_at = created_at - interval '10 minutes' WHERE direction = 'inbound'",
+    );
+
+  test("the cap is the glossary's thirty", () => {
+    expect(TURN_CAP).toBe(30);
+  });
+
+  test("C1 and C2: the thirtieth turn is answered; the next batch is handed over with the reason limit, told, and the model is not called", async () => {
+    await batch("one");
+    expect(await run([step({ reply: "First." })])).toBe(1);
+    await turnsMade(28);
+    await batch("thirty");
+    expect(await run([step({ reply: "Thirtieth." })])).toBe(1);
+    expect(await handovers()).toEqual([]);
+    reported.length = 0;
+    await batch("thirty one");
+    expect(await run([step({ reply: "never" })])).toBe(0);
+    expect(bodies()).toEqual([`${TOLD}\n\nFirst.`, "Thirtieth.", WILL_REPLY]);
+    expect(await handovers()).toEqual([
+      { state: "waiting", reasons: ["limit"], urgent: false, attached: true },
+    ]);
+    expect(reported).toEqual(["limit-reached turn-cap", "handed-over limit"]);
+  });
+
+  test("C3: a tap beside the text at the cap gives both reasons", async () => {
+    await batch("one");
+    await run([step({ reply: "First." })]);
+    await turnsMade(29);
+    await batch("TAP", "please");
+    expect(await run([step({ reply: "never" })])).toBe(0);
+    expect((await handovers()).map((row) => row.reasons)).toEqual([["requested", "limit"]]);
+  });
+
+  test("C6: a turn counts once however many calls it made, and a turn that left no reply counts", async () => {
+    await batch("one");
+    await run([step({ reply: "First." })]);
+    // Twenty-eight turns that timed out, and five more calls of the first turn: twenty-nine turns.
+    await turnsMade(28);
+    await administrator.query(
+      `INSERT INTO ai_traces (tenant_id, session_id, turn_id, turn_started_at, started_at,
+                              latency_ms, prompt_names, prompt_versions, outcome)
+       SELECT a.tenant_id, a.session_id, a.turn_id, now(), now(), 0, '{reply}', '{1}', 'timeout'
+       FROM (SELECT * FROM ai_traces WHERE outcome = 'ok' LIMIT 1) a, generate_series(1, 5)`,
+    );
+    await batch("two");
+    expect(await run([step({ reply: "Second." })])).toBe(1);
+    await batch("three");
+    expect(await run([step({ reply: "never" })])).toBe(0);
+    expect(bodies().at(-1)).toBe(WILL_REPLY);
+  });
+
+  test("C7: a reply of the thirtieth turn that still waits when the customer writes again is sent, and the handover's text after it", async () => {
+    await batch("one");
+    await run([step({ reply: "First." })]);
+    await turnsMade(28);
+    await older();
+    await batch("thirty");
+    // The turn alone: its reply is stored and not yet sent.
+    const { handlers } = handlersFor([step({ reply: "Thirtieth." })]);
+    await workOnce(cross, handlers, { clock: () => new Date(Date.now() + 50) });
+    expect((await outbound()).map((row) => row.status)).toEqual(["sent", "pending"]);
+    await batch("and another thing");
+    expect(await run([step({ reply: "never" })])).toBe(0);
+    expect(bodies()).toEqual([`${TOLD}\n\nFirst.`, "Thirtieth.", WILL_REPLY]);
+    expect((await outbound()).map((row) => row.status)).toEqual(["sent", "sent", "sent"]);
+  });
+
+  test("below the cap a reply that waits is discarded for the newer message, as before", async () => {
+    await batch("one");
+    const { handlers } = handlersFor([step({ reply: "First." })]);
+    await workOnce(cross, handlers, { clock: () => new Date(Date.now() + 50) });
+    await batch("two");
+    expect(await run([step({ reply: "Both." })])).toBe(1);
+    expect((await outbound()).map((row) => row.status)).toEqual(["discarded", "sent"]);
+  });
+
+  test("B1 and B2: with no budget, and under it, the model is called", async () => {
+    await batch("one");
+    await run([step({ reply: "First." })]);
+    await spent(5_000_000);
+    await older();
+    await batch("two");
+    expect(await run([step({ reply: "Second." })])).toBe(1);
+    await older();
+    await batch("three");
+    // The second call's own tokens are no more than a few thousand.
+    await administrator.query(
+      "UPDATE ai_traces SET input_tokens = 0, output_tokens = 0 WHERE input_tokens <> 5000000",
+    );
+    expect(await run([step({ reply: "Third." })], 5_000_001)).toBe(1);
+    expect(await handovers()).toEqual([]);
+  });
+
+  test("B3: at the budget the session is handed over with the reason limit, and the log says which limit", async () => {
+    await batch("one");
+    await run([step({ reply: "First." })]);
+    await spent(1_000);
+    reported.length = 0;
+    await batch("two");
+    // Exactly the budget is the budget reached.
+    expect(await run([step({ reply: "never" })], 1_000)).toBe(0);
+    expect(bodies().at(-1)).toBe(WILL_REPLY);
+    expect((await handovers()).map((row) => row.reasons)).toEqual([["limit"]]);
+    expect(reported).toEqual(["limit-reached token-budget", "handed-over limit"]);
+  });
+
+  test("B4: what was spent before the tenant's day began, in its time zone, is not counted", async () => {
+    await batch("one");
+    await run([step({ reply: "First." })]);
+    await spent(900_000, `${today} - interval '1 second'`);
+    await batch("two");
+    expect(await run([step({ reply: "Second." })], 800_000)).toBe(1);
+    // The same tokens one second later are today's.
+    await administrator.query(
+      `UPDATE ai_traces SET started_at = ${today} WHERE input_tokens = 900000`,
+    );
+    await older();
+    await batch("three");
+    expect(await run([step({ reply: "never" })], 800_000)).toBe(0);
+    expect(reported).toContain("limit-reached token-budget");
+  });
+
+  test("B6: with both reached, one handover and the log names the cap", async () => {
+    await batch("one");
+    await run([step({ reply: "First." })]);
+    await turnsMade(29);
+    await spent(5_000);
+    reported.length = 0;
+    await batch("two");
+    await run([], 1_000);
+    expect(reported).toEqual(["limit-reached turn-cap", "handed-over limit"]);
+    expect(await handovers()).toHaveLength(1);
   });
 });

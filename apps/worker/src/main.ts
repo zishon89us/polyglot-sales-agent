@@ -67,7 +67,8 @@ try {
       | "handed-over"
       | "opted-out"
       | "opted-in"
-      | "staff-notice-not-sent",
+      | "staff-notice-not-sent"
+      | "limit-reached",
     code: string,
   ): void =>
     // A reply that was held back is a warning: one is expected now and then, many are not.
@@ -77,7 +78,8 @@ try {
           ? "info"
           : event === "reply-blocked" ||
               event === "handed-over" ||
-              event === "staff-notice-not-sent"
+              event === "staff-notice-not-sent" ||
+              event === "limit-reached"
             ? "warn"
             : "error",
       event,
@@ -120,6 +122,9 @@ try {
       prompt: loadPrompt(prompts, REPLY_PROMPT.name, REPLY_PROMPT.version),
       fragments,
       canary: config.promptCanary,
+      ...(config.dailyTokenBudget === undefined
+        ? {}
+        : { dailyTokenBudget: config.dailyTokenBudget }),
       packs: PACKS,
       texts,
     },

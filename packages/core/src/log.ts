@@ -29,6 +29,7 @@ export const LOG_EVENTS = [
   "opted-out",
   "opted-in",
   "staff-notice-not-sent",
+  "limit-reached",
 ] as const;
 export type LogEvent = (typeof LOG_EVENTS)[number];
 

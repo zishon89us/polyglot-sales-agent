@@ -44,6 +44,11 @@ export interface HandoverTrigger {
   readonly at: string;
   readonly tell: HandoverTell;
   readonly answerIsAutomated?: boolean;
+  /**
+   * A reply of the assistant that still waits to be sent is left to be
+   * sent: for a handover at a limit, where no other answer will be made.
+   */
+  readonly keepReplies?: boolean;
 }
 
 export interface HandoverResult {
@@ -234,12 +239,14 @@ export async function applyHandoverTrigger(
       "UPDATE sessions SET guardrail_fallbacks = 0, unreadable_batches = 0 WHERE id = $1",
       [trigger.sessionId],
     );
-    await tx.query(
-      `UPDATE messages SET status = 'discarded', send_not_before = NULL
-       WHERE session_id = $1 AND class = 'assistant-reply' AND status = 'pending'
-         AND unknown_outcomes = 0`,
-      [trigger.sessionId],
-    );
+    if (trigger.keepReplies !== true) {
+      await tx.query(
+        `UPDATE messages SET status = 'discarded', send_not_before = NULL
+         WHERE session_id = $1 AND class = 'assistant-reply' AND status = 'pending'
+           AND unknown_outcomes = 0`,
+        [trigger.sessionId],
+      );
+    }
   }
   let told: HandoverResult["told"] = null;
   if (emergency && !(await emergencyToldLately(tx, trigger))) {
