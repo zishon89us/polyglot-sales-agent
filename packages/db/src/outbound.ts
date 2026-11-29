@@ -45,14 +45,14 @@ import {
   tellCustomer,
   waitingHandover,
 } from "./handover.ts";
-import { FORWARD, RECEIPT_LOCK } from "./inbound.ts";
+import { FORWARD, RECEIPT_LOCK, SEND_MESSAGES_JOB } from "./inbound.ts";
 import { enqueueJob } from "./jobs.ts";
 import { holdsLease, releaseLease, renewLease, takeLease } from "./lease.ts";
 import { lockConversation, noteAccepted, openSession, stamp } from "./sessions.ts";
 import { type Tx, withTenant } from "./tenant.ts";
 
 /** Sends what is waiting in one conversation, oldest first. Its subject is the conversation. */
-export const SEND_MESSAGES_JOB = "send-messages";
+export { SEND_MESSAGES_JOB };
 
 const NOW = (n: number) => `coalesce($${n}::timestamptz, clock_timestamp())`;
 
@@ -1447,6 +1447,12 @@ export function claimNextSend(
    * no fixed texts, in a test, leaves it out.
    */
   disclose?: (given: DisclosureFor) => string,
+  /**
+   * How long a message waits for the one before it to be reported
+   * delivered, from when the channel accepted that one (US-C18, 6). Left
+   * out: no wait, for a caller that is not about the order.
+   */
+  deliveryWaitMs = 0,
 ): Promise<NextSend> {
   return withTenant(poolOf(app), tenantId, async (tx) => {
     // Throws for a conversation the tenant does not have, which is a fault
@@ -1515,6 +1521,23 @@ export function claimNextSend(
       }
       if (waiting.due_in !== null && Number(waiting.due_in) > 0) {
         return { kind: "wait", ms: Math.ceil(Number(waiting.due_in)), ...also() };
+      }
+      if (deliveryWaitMs > 0) {
+        // The newest message the channel has and has not reported on: the
+        // next one waits for its delivery, at most this long (NFR-R7). A
+        // message that failed, was discarded or was never sent holds nothing.
+        const before = await tx.query<{ left: string | null }>(
+          `SELECT $3::double precision
+                  - extract(epoch FROM ${NOW(2)} - max(m.sent_at)) * 1000 AS left
+           FROM messages m
+           WHERE m.conversation_id = $1 AND m.direction = 'outbound' AND m.status = 'sent'`,
+          [conversationId, now ?? null, deliveryWaitMs],
+        );
+        // Never longer than the wait itself, whatever a clock says.
+        const left = Math.min(Number(before.rows[0]?.left ?? 0), deliveryWaitMs);
+        if (left > 0) {
+          return { kind: "wait", ms: Math.ceil(left), ...also() };
+        }
       }
       // Decided afresh at each try, in the transaction that marks the
       // message as being sent: the disclosure if the session's customer

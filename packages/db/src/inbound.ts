@@ -12,6 +12,8 @@ import { type Tx, withTenant } from "./tenant.ts";
 
 /** The job that makes a worker look at a conversation. */
 export const PROCESS_CONVERSATION_JOB = "process-conversation";
+/** Sends what waits in one conversation. Named here, where a receipt queues one; the sender is in outbound.ts. */
+export const SEND_MESSAGES_JOB = "send-messages";
 
 export interface IncomingMessage {
   readonly channelMessageId: string;
@@ -305,6 +307,8 @@ export function storeInbound(
       });
     }
     let statusesApplied = 0;
+    /** The conversations in which a message waits and a report has just come for the one before. */
+    const released = new Set<string>();
     // Every identifier's lock first, in one order, before any row a status
     // changes: two webhooks, or a webhook and the record of a send, then
     // never wait for each other in a ring.
@@ -336,6 +340,22 @@ export function storeInbound(
           await tx.query("DELETE FROM early_receipts WHERE created_at < now() - interval '1 day'");
         }
       }
+      if (moved.rowCount > 0 && status.status !== "sent") {
+        // The channel has reported on a message of ours. If its
+        // conversation has one that waits, it need wait no longer for this
+        // one's delivery: a send job, now (US-C18, 6).
+        const waits = await tx.query<{ conversation_id: string }>(
+          `SELECT DISTINCT m.conversation_id FROM messages m
+           WHERE m.channel_message_id = $1 AND m.direction = 'outbound' AND m.tenant_id = $2
+             AND EXISTS (SELECT 1 FROM messages next
+                         WHERE next.conversation_id = m.conversation_id
+                           AND next.status = 'pending')`,
+          [status.channelMessageId, tenantId],
+        );
+        for (const row of waits.rows) {
+          released.add(row.conversation_id);
+        }
+      }
       if (status.status === "failed" && moved.rowCount > 0) {
         // A message the channel accepted and now reports failed told
         // nobody. If it carried the disclosure, the session's mark comes
@@ -355,6 +375,16 @@ export function storeInbound(
           [status.channelMessageId, tenantId],
         );
       }
+    }
+    // One job for a conversation, however many reports the webhook held for it.
+    for (const conversationId of released) {
+      await enqueueJob(tx, {
+        type: SEND_MESSAGES_JOB,
+        tenantId,
+        subjectId: conversationId,
+        payload: { conversationId },
+        ...(now === undefined ? {} : { runAt: now }),
+      });
     }
     return { stored, duplicates, statusesApplied };
   });

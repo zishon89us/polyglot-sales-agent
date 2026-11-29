@@ -29,10 +29,19 @@ function env(name: string): string {
 
 const port = Number(process.env["PSA_MOCK_PORT"] ?? 4010);
 const webhookUrl = process.env["PSA_MOCK_WEBHOOK_URL"];
+// How long after it accepts a message the mock reports it delivered, in
+// milliseconds; "off" for no report, to see the product's own ten seconds.
+const delivered = (process.env["PSA_MOCK_DELIVERED_AFTER_MS"] ?? "").trim();
+if (delivered !== "" && delivered !== "off" && !/^[0-9]{1,6}$/.test(delivered)) {
+  throw new Error("PSA_MOCK_DELIVERED_AFTER_MS must be a number of milliseconds, or off");
+}
+const deliveredAfterMs =
+  delivered === "" ? undefined : delivered === "off" ? null : Number(delivered);
 const app = createMockWhatsApp({
   appSecret: env("PSA_WHATSAPP_APP_SECRET"),
   accessToken: env("PSA_MOCK_ACCESS_TOKEN"),
   ...(webhookUrl === undefined || webhookUrl === "" ? {} : { webhookUrl }),
+  ...(deliveredAfterMs === undefined ? {} : { deliveredAfterMs }),
 });
 const address = await app.listen({
   host,

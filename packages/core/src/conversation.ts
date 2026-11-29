@@ -52,3 +52,10 @@ export const RATE_PAUSE_MINUTES = 15;
  * calls.
  */
 export const TURN_CAP = 30;
+
+/**
+ * How long the next message of a conversation waits for the one before it
+ * to be reported delivered, counted from when the channel accepted that
+ * one (US-C18, 6; NFR-R7).
+ */
+export const DELIVERY_WAIT_MS = 10_000;

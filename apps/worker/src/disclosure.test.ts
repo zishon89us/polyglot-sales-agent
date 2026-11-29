@@ -15,6 +15,7 @@ import {
 } from "@polyglot-sales-agent/channel-mock";
 import {
   BATCH_MAX_MS,
+  DELIVERY_WAIT_MS,
   FIXED_TEXTS_VERSION,
   type FixedTextSet,
   fixedTextSet,
@@ -170,8 +171,10 @@ async function work(
   channel: Channel = mock,
   ahead = 0,
   texts: FixedTextSet = TEXTS,
+  deliveryWaitMs = 0,
 ): Promise<void> {
   const handlers = createHandlers({
+    deliveryWaitMs,
     app,
     channels: { mock: channel },
     accessToken: MOCK_ACCESS_TOKEN,
@@ -377,6 +380,7 @@ describe("the disclosure (US-C5, 1)", () => {
     // A worker given no texts sends no disclosure: what it sends marks nothing.
     await arrives("question");
     const handlers = createHandlers({
+      deliveryWaitMs: 0,
       app,
       channels: { mock },
       accessToken: MOCK_ACCESS_TOKEN,
@@ -655,6 +659,7 @@ describe("the disclosure (US-C5, 1)", () => {
     const adapter = new FakeLlmAdapter([answer("Yes.")]);
     await arrives("And on Friday?");
     const handlers = createHandlers({
+      deliveryWaitMs: 0,
       app,
       channels: { mock },
       accessToken: MOCK_ACCESS_TOKEN,
@@ -1202,6 +1207,7 @@ describe("a reply that fails a check sends the fallback (M3 unit U9; US-C4, 10)"
     const adapter = new FakeLlmAdapter([step({ reply: "Hello again." })]);
     await arrives("and now?");
     const handlers = createHandlers({
+      deliveryWaitMs: 0,
       app,
       channels: { mock },
       accessToken: MOCK_ACCESS_TOKEN,
@@ -1247,6 +1253,7 @@ describe("a reply that fails a check sends the fallback (M3 unit U9; US-C4, 10)"
       { record: traceRecorder(app) },
     );
     const handlers = createHandlers({
+      deliveryWaitMs: 0,
       app,
       channels: { mock },
       accessToken: MOCK_ACCESS_TOKEN,
@@ -1343,6 +1350,7 @@ describe("the handover record (M3 unit U11; US-C6)", () => {
   async function run(script: FakeStep[], channel: Channel = mock, ahead = 0): Promise<number> {
     const adapter = new FakeLlmAdapter(script);
     const handlers = createHandlers({
+      deliveryWaitMs: 0,
       app,
       channels: { mock: channel },
       accessToken: MOCK_ACCESS_TOKEN,
@@ -1536,6 +1544,7 @@ describe("the handover record (M3 unit U11; US-C6)", () => {
       );
     const handlersWith = (flags: string[]) =>
       createHandlers({
+        deliveryWaitMs: 0,
         app,
         channels: { mock },
         accessToken: MOCK_ACCESS_TOKEN,
@@ -1873,6 +1882,7 @@ describe("an emergency phrase and a batch that cannot be read (M3 unit U10, firs
   async function run(script: FakeStep[] = [], channel: Channel = mock): Promise<number> {
     const adapter = new FakeLlmAdapter(script);
     const handlers = createHandlers({
+      deliveryWaitMs: 0,
       app,
       channels: { mock: channel },
       accessToken: MOCK_ACCESS_TOKEN,
@@ -2161,6 +2171,7 @@ describe("opting out and in (M3 unit U10, second part; US-C7)", () => {
   async function run(script: FakeStep[] = [], channel: Channel = mock): Promise<number> {
     const adapter = new FakeLlmAdapter(script);
     const handlers = createHandlers({
+      deliveryWaitMs: 0,
       app,
       channels: { mock: channel },
       accessToken: MOCK_ACCESS_TOKEN,
@@ -2600,6 +2611,7 @@ describe("a tenant that is not answering, and the notice to staff (M3 unit U10, 
   async function run(script: FakeStep[] = [], notices?: NoticeWriter): Promise<number> {
     const adapter = new FakeLlmAdapter(script);
     const handlers = createHandlers({
+      deliveryWaitMs: 0,
       app,
       channels: { mock },
       accessToken: MOCK_ACCESS_TOKEN,
@@ -2806,6 +2818,7 @@ describe("a tenant that is not answering, and the notice to staff (M3 unit U10, 
     // The turn alone: the job that follows is read from the table.
     const adapter = new FakeLlmAdapter([]);
     const handlers = createHandlers({
+      deliveryWaitMs: 0,
       app,
       channels: { mock },
       accessToken: MOCK_ACCESS_TOKEN,
@@ -2908,6 +2921,7 @@ describe("one sender's rate limit and pause (M3 unit U12, first part; US-C17)", 
   async function run(script: FakeStep[] = []): Promise<number> {
     const adapter = new FakeLlmAdapter(script);
     const handlers = createHandlers({
+      deliveryWaitMs: 0,
       app,
       channels: { mock },
       accessToken: MOCK_ACCESS_TOKEN,
@@ -3132,6 +3146,7 @@ describe("one sender's rate limit and pause (M3 unit U12, first part; US-C17)", 
     // The reply is made and stored, and not yet sent.
     const adapter = new FakeLlmAdapter([step({ reply: "Please ask the salon." })]);
     const handlers = createHandlers({
+      deliveryWaitMs: 0,
       app,
       channels: { mock },
       accessToken: MOCK_ACCESS_TOKEN,
@@ -3234,6 +3249,7 @@ describe("the turn cap and the daily token budget (M3 unit U12, second part; US-
   function handlersFor(script: FakeStep[], budget?: number) {
     const adapter = new FakeLlmAdapter(script);
     const handlers = createHandlers({
+      deliveryWaitMs: 0,
       app,
       channels: { mock },
       accessToken: MOCK_ACCESS_TOKEN,
@@ -3497,5 +3513,162 @@ describe("the turn cap and the daily token budget (M3 unit U12, second part; US-
     await run([], 1_000);
     expect(reported).toEqual(["limit-reached turn-cap", "handed-over limit"]);
     expect(await handovers()).toHaveLength(1);
+  });
+});
+
+describe("the wait for delivery before the next message (M3 unit U13; US-C18, 6)", () => {
+  /** A text of the customer's, and the worker run with the product's ten seconds. */
+  async function exchangeWaiting(body: string): Promise<void> {
+    await arrives(body);
+    await work([answer(body)], mock, undefined, TEXTS, DELIVERY_WAIT_MS);
+  }
+  const statuses = async (): Promise<string[]> => (await outbound()).map((row) => row.status);
+  const jobsNow = () => administrator.query("UPDATE jobs SET run_at = clock_timestamp()");
+  const again = () => work([], mock, undefined, TEXTS, DELIVERY_WAIT_MS);
+  const lastSent = (): string => mock.sent.at(-1)?.channelMessageId as string;
+
+  test("the wait is the story's ten seconds", () => {
+    expect(DELIVERY_WAIT_MS).toBe(10_000);
+  });
+
+  test("O2 and O3: the next message waits while the one before is accepted and not reported on, and goes ten seconds after it was accepted", async () => {
+    await exchangeWaiting("one");
+    expect(await statuses()).toEqual(["sent"]);
+    await exchangeWaiting("two");
+    expect(await statuses()).toEqual(["sent", "pending"]);
+    // The job looks again by itself; before the ten seconds it still waits.
+    await administrator.query("UPDATE messages SET sent_at = sent_at - interval '9 seconds'");
+    await jobsNow();
+    await again();
+    expect(await statuses()).toEqual(["sent", "pending"]);
+    await administrator.query("UPDATE messages SET sent_at = sent_at - interval '1 second'");
+    await jobsNow();
+    await again();
+    expect(await statuses()).toEqual(["sent", "sent"]);
+    expect(bodies()).toEqual([`${TOLD}\n\none`, "two"]);
+  });
+
+  test("O1: a report of delivery lets the next message go at once, without the job's own wait", async () => {
+    await exchangeWaiting("one");
+    const first = lastSent();
+    await exchangeWaiting("two");
+    expect(await statuses()).toEqual(["sent", "pending"]);
+    await storeInbound(
+      app,
+      tenant,
+      NUMBER,
+      [],
+      [{ channelMessageId: first, status: "delivered", errorCode: null }],
+    );
+    await again();
+    expect(await statuses()).toEqual(["delivered", "sent"]);
+  });
+
+  test("O4: a message the channel reports failed holds nothing back", async () => {
+    await exchangeWaiting("one");
+    const first = lastSent();
+    await exchangeWaiting("two");
+    await storeInbound(
+      app,
+      tenant,
+      NUMBER,
+      [],
+      [{ channelMessageId: first, status: "failed", errorCode: "131026" }],
+    );
+    await again();
+    expect(await statuses()).toEqual(["failed", "sent"]);
+  });
+
+  test("O4 and O6: a message that was never accepted holds nothing back, and the first message of a conversation waits for nothing", async () => {
+    mock.failNextSend("131026", false);
+    await exchangeWaiting("one");
+    expect(await statuses()).toEqual(["failed"]);
+    await exchangeWaiting("two");
+    expect(await statuses()).toEqual(["failed", "sent"]);
+  });
+
+  test("the newest accepted message is the one waited for: an older one, long accepted and never reported on, does not let the next go", async () => {
+    await exchangeWaiting("one");
+    await administrator.query("UPDATE messages SET sent_at = sent_at - interval '11 seconds'");
+    await exchangeWaiting("two");
+    expect(await statuses()).toEqual(["sent", "sent"]);
+    await exchangeWaiting("three");
+    expect(await statuses()).toEqual(["sent", "sent", "pending"]);
+  });
+
+  test("a report of read lets the next message go too, and two reports in one webhook queue one job", async () => {
+    await exchangeWaiting("one");
+    const first = lastSent();
+    await exchangeWaiting("two");
+    await administrator.query("DELETE FROM jobs");
+    await storeInbound(
+      app,
+      tenant,
+      NUMBER,
+      [],
+      [
+        { channelMessageId: first, status: "delivered", errorCode: null },
+        { channelMessageId: first, status: "read", errorCode: null },
+      ],
+    );
+    expect((await administrator.query("SELECT 1 FROM jobs")).rowCount).toBe(1);
+    await again();
+    expect(await statuses()).toEqual(["read", "sent"]);
+  });
+
+  test("with nothing set the worker waits the product's ten seconds", async () => {
+    const handlers = createHandlers({
+      app,
+      channels: { mock },
+      accessToken: MOCK_ACCESS_TOKEN,
+      texts: TEXTS,
+      model: {
+        client: bounded(new FakeLlmAdapter([answer("one"), answer("two")]), {
+          record: traceRecorder(app),
+        }),
+        prompt: PROMPT,
+        fragments: {},
+        canary: "testcanary0000000000",
+        packs: { "faq-only": { name: "faq-only" } },
+        texts: TEXTS,
+      },
+    });
+    const drain = async (): Promise<void> => {
+      for (let runs = 0; runs < 50; runs += 1) {
+        if (!(await workOnce(cross, handlers, { clock: () => new Date(Date.now() + 50) })).ran) {
+          return;
+        }
+      }
+    };
+    await arrives("one");
+    await drain();
+    await arrives("two");
+    await drain();
+    expect(await statuses()).toEqual(["sent", "pending"]);
+  });
+
+  test("a reply that waits for delivery is, like any reply not yet sent, discarded when the customer writes again, and both are answered together (code review, R1)", async () => {
+    await exchangeWaiting("one");
+    await exchangeWaiting("two");
+    expect(await statuses()).toEqual(["sent", "pending"]);
+    await arrives("three");
+    await work([answer("two and three")], mock, undefined, TEXTS, DELIVERY_WAIT_MS);
+    expect(await statuses()).toEqual(["sent", "discarded", "pending"]);
+    await administrator.query("UPDATE messages SET sent_at = sent_at - interval '10 seconds'");
+    await jobsNow();
+    await again();
+    expect(bodies()).toEqual([`${TOLD}\n\none`, "two and three"]);
+  });
+
+  test("a report queues no job when nothing waits", async () => {
+    await exchangeWaiting("one");
+    await storeInbound(
+      app,
+      tenant,
+      NUMBER,
+      [],
+      [{ channelMessageId: lastSent(), status: "delivered", errorCode: null }],
+    );
+    expect((await administrator.query("SELECT 1 FROM jobs")).rowCount).toBe(0);
   });
 });

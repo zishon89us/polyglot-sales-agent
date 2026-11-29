@@ -2,7 +2,7 @@
 
 Living progress log. The agent updates this at the end of every session.
 
-## Current milestone: M3 AI core (U1 to U12 built; what each left open is in its follow-up issue)
+## Current milestone: M3 AI core (U1 to U13 built; what each left open is in its follow-up issue)
 
 Exit criteria: grounded multilingual answers pass the eval thresholds; the
 eval job runs in CI. The plan is `plans/m3-ai-core.md`. M2 is tagged
@@ -885,6 +885,20 @@ M0 Inception met its exit criteria on 2026-11-16; see
   Medium (a reply that waited was discarded at the budget; tests the
   note promised were missing), and 3 of 16 mutants alive. Fixed,
   **checked by the author only**. What is left is #349.
+- **M3 U13** (#312, pull request #350). The next message of a
+  conversation waits for the one before it to be reported delivered,
+  at most ten seconds from when the channel accepted that one; a
+  report of delivery sends it at once (US-C18, 6; NFR-R7). The
+  stand-in for WhatsApp now reports delivery by itself. The design
+  note (`design/notes/m3-u13-delivery-order.md`) was **not reviewed as
+  a note**: the rule is about the order of our own messages. Order on
+  the customer's phone is still not promised. A third agent reviewed
+  the code and the note together
+  (`reviews/2026-11-29-gate4-u13-delivery-order.md`): one High finding
+  (a reply that waits is discarded when the customer writes again in
+  those seconds), **accepted and said in the note, not changed**; two
+  Medium; 5 of 11 mutants alive. The fixes are **checked by the author
+  only**. What is left is #351.
 
 ## Next
 
