@@ -438,6 +438,32 @@ Per-session mark `awaiting-retry`:
 Provider failures do not count towards the consecutive-guardrail-fallback
 mark of section 3.
 
+**As built in M3 unit U15, first part**
+(`notes/m3-u15a-provider-failure.md`). The service-wide state, the row
+for `degraded` and "attempt every marked session at once" are the second
+part's and are not built. Where what is built differs from the table:
+
+- The two further attempts are a turn's, not each call's: a turn of
+  several calls to the model has two in all.
+- `bad-request` and `refused` are handed over at once with
+  `provider-failure`: the same request would fail the same way.
+  `not-authorised` is not attempted again inside the turn.
+- The 15 minutes are counted from the **oldest** customer message not yet
+  dealt with, not the latest: a customer who keeps writing through an
+  outage is still handed over. The maintainer's to decide (decisions,
+  row 57).
+- A failed turn sets two timers: the next attempt, 60 to 90 seconds later
+  and never after the fifteenth minute, and a turn at the fifteenth
+  minute, which hands the session over without a call if the mark is
+  still set.
+- The mark is cleared by the database when a customer's message of the
+  session is marked as dealt with, whatever dealt with it, and no other
+  waits.
+- A message that was already tried starts no further turn of its own:
+  it waits for the next attempt.
+- A batch with a tap on the person button whose call fails is handed over
+  at once with `requested`.
+
 **Invariant P1.** A marked session is answered or handed over within 15
 minutes of the customer's latest message, in either service state.
 

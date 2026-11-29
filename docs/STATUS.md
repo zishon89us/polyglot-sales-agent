@@ -2,7 +2,7 @@
 
 Living progress log. The agent updates this at the end of every session.
 
-## Current milestone: M3 AI core (U1 to U14 built; what each left open is in its follow-up issue)
+## Current milestone: M3 AI core (U1 to U14 and the first part of U15 built; what each left open is in its follow-up issue)
 
 Exit criteria: grounded multilingual answers pass the eval thresholds; the
 eval job runs in CI. The plan is `plans/m3-ai-core.md`. M2 is tagged
@@ -917,6 +917,28 @@ M0 Inception met its exit criteria on 2026-11-16; see
   unknown shape was thrown as a fault; three shapes of request whose
   fate at the service is unknown), and 4 of 17 mutants alive. Fixed,
   each with a test, **checked by the author only**.
+- **M3 U15, first part** (#314, not closed). When the model's provider
+  fails (US-C15, 1 to 5): a failed call is made again after 1 and 4
+  seconds, twice for a whole turn; a turn that still fails no longer
+  kills its job, but marks the session, stores the fallback text with
+  the person button at most once in fifteen minutes, and sets two
+  timers, the next try in 60 to 90 seconds and a turn at the fifteenth
+  minute that hands the session over without a call. **Degraded mode
+  is not built**: that is the second part. The fifteen minutes are
+  counted from the oldest unanswered message, where the story says the
+  last, and the further tries are a turn's, not each call's: decisions
+  rows 57 and 58. The fallback's words invite the customer to "ask for
+  a person", which the model would have to read; only the button works
+  then. Every customer of an outage ends in a handover nobody answers
+  before M4. Nothing here met a real provider. A second agent reviewed
+  the note before the code (`reviews/2026-11-29-m3-u15a-design.md`):
+  two High findings (no backstop when the retries die; a turn longer
+  than its job), both taken into the rewritten note. A third reviewed
+  the code (`reviews/2026-11-29-gate4-u15a-provider-failure.md`): no
+  High, three Medium (a failed turn for each webhook; no test of a
+  timeout; a test that could not fail), 6 of 24 mutants alive. Fixed,
+  each with a test, **checked by the author only**. What is left is
+  #355.
 
 ## Next
 

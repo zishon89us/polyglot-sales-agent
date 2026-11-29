@@ -16,6 +16,7 @@ import {
   LANGUAGE_UNKNOWN,
   languageSupported,
   type MessageClass,
+  PROVIDER_WAIT_MINUTES,
   RATE_LIMIT_MESSAGES,
   RATE_PAUSE_MINUTES,
   RATE_WINDOW_MINUTES,
@@ -46,7 +47,7 @@ import {
   waitingHandover,
 } from "./handover.ts";
 import { FORWARD, RECEIPT_LOCK, SEND_MESSAGES_JOB } from "./inbound.ts";
-import { enqueueJob } from "./jobs.ts";
+import { enqueueJob, replaceJob } from "./jobs.ts";
 import { holdsLease, releaseLease, renewLease, takeLease } from "./lease.ts";
 import { lockConversation, noteAccepted, openSession, stamp } from "./sessions.ts";
 import { type Tx, withTenant } from "./tenant.ts";
@@ -891,6 +892,190 @@ export function modelUse(
       throw new Error("model use for a tenant that is not there");
     }
     return { turns: row.turns, tokensToday: Number(row.tokens) };
+  });
+}
+
+/** The job that tries a turn again after the provider failed it: a timer, one for a conversation. */
+export const RETRY_TURN_JOB = "retry-turn";
+/** The job that runs a turn at the fifteenth minute, so that a session whose retries died is handed over. */
+export const PROVIDER_DEADLINE_JOB = "provider-deadline";
+
+// The deadline of a session (design note M3 U15a, section 3): its oldest
+// message not yet dealt with, plus the fixed wait. Null with no such message.
+const DEADLINE = (session: string, minutes: string): string => `(
+  SELECT min(m.created_at) + ${minutes}::integer * interval '1 minute'
+  FROM messages m
+  WHERE m.session_id = ${session} AND m.direction = 'inbound' AND m.handled_at IS NULL)`;
+
+/**
+ * Where a session stands with a provider that failed (design note M3
+ * U15a): whether a turn of it failed and its messages still wait
+ * (`marked`), and whether its oldest message not yet dealt with is
+ * fifteen minutes old (`overdue`).
+ */
+export function providerWait(
+  app: Database,
+  tenantId: string,
+  sessionId: string,
+  now?: Date,
+): Promise<{
+  readonly marked: boolean;
+  readonly overdue: boolean;
+  /** Both: the session is to be handed over without a further call. */
+  readonly failed: boolean;
+  /**
+   * Marked, and nothing the customer wrote is newer than the turn that
+   * last failed: everything that waits was already tried, and the retry
+   * is queued.
+   */
+  readonly tried: boolean;
+}> {
+  return withTenant(poolOf(app), tenantId, async (tx) => {
+    const at = await stamp(tx, now);
+    const found = await tx.query<{ marked: boolean; overdue: boolean; tried: boolean }>(
+      `SELECT s.awaiting_retry_since IS NOT NULL AS marked,
+              coalesce(${DEADLINE("s.id", "$2")} <= $3::timestamptz, false) AS overdue,
+              s.awaiting_retry_since IS NOT NULL AND s.provider_failed_at IS NOT NULL
+                AND NOT EXISTS (
+                  SELECT 1 FROM messages m
+                  WHERE m.session_id = s.id AND m.direction = 'inbound'
+                    AND m.handled_at IS NULL AND m.created_at > s.provider_failed_at) AS tried
+       FROM sessions s WHERE s.id = $1`,
+      [sessionId, PROVIDER_WAIT_MINUTES, at],
+    );
+    const row = found.rows[0];
+    if (row === undefined) {
+      throw new Error("a turn for a session that is not there");
+    }
+    return { ...row, failed: row.marked && row.overdue };
+  });
+}
+
+/**
+ * A turn that the provider failed (design note M3 U15a, F1 and F2), in
+ * one transaction: the session is marked, the fallback is stored to be
+ * sent unless one was stored in the last fifteen minutes, and two timers
+ * are set: the retry, never later than the deadline, and the deadline.
+ * The batch is left as it is, for the next try to answer.
+ */
+export function failTurn(
+  app: Database,
+  tenantId: string,
+  conversationId: string,
+  turn: { readonly token: string; readonly sessionId: string },
+  handled: readonly string[],
+  given: {
+    readonly fallback: UnreadableReply;
+    /** How long until the next try. */
+    readonly retryInMs: number;
+    readonly now?: Date;
+  },
+): Promise<
+  | { readonly kind: "waiting"; readonly told: boolean }
+  | { readonly kind: "already-handed-over" | "lost-lease" | "session-over" }
+> {
+  return withTenant(poolOf(app), tenantId, async (tx) => {
+    if (!(await holdsLease(tx, conversationId, turn.token))) {
+      return { kind: "lost-lease" } as const;
+    }
+    const at = await stamp(tx, given.now);
+    const open = await openSession(tx, conversationId, at);
+    if (open?.id !== turn.sessionId) {
+      await releaseLease(tx, conversationId, turn.token);
+      return { kind: "session-over" } as const;
+    }
+    if ((await waitingHandover(tx, turn.sessionId)) !== undefined) {
+      // Handed over while the turn ran (F7): the assistant does not answer.
+      await tx.query(
+        `UPDATE messages SET handled_at = $2::timestamptz
+         WHERE id = ANY($1::uuid[]) AND direction = 'inbound' AND handled_at IS NULL`,
+        [handled, at],
+      );
+      await releaseLease(tx, conversationId, turn.token);
+      return { kind: "already-handed-over" } as const;
+    }
+    const known = await tx.query<{
+      tell: boolean;
+      retry: Date;
+      deadline: Date;
+      session: string | null;
+      contact: string | null;
+      tenant: string;
+    }>(
+      `WITH d AS (SELECT coalesce(${DEADLINE("$1", "$2")}, $3::timestamptz) AS deadline)
+       SELECT s.provider_fallback_sent_at IS NULL
+                OR s.provider_fallback_sent_at + $2::integer * interval '1 minute'
+                   <= $3::timestamptz AS tell,
+              greatest($3::timestamptz,
+                       least($3::timestamptz + $4::integer * interval '1 millisecond',
+                             d.deadline)) AS retry,
+              greatest($3::timestamptz, d.deadline) AS deadline,
+              s.language AS session, p.last_language AS contact, t.default_language AS tenant
+       FROM sessions s
+       JOIN conversations c ON c.id = s.conversation_id
+       JOIN contacts p ON p.id = c.contact_id
+       JOIN tenants t ON t.id = c.tenant_id
+       CROSS JOIN d
+       WHERE s.id = $1
+       FOR UPDATE OF s`,
+      [turn.sessionId, PROVIDER_WAIT_MINUTES, at, Math.round(given.retryInMs)],
+    );
+    const row = known.rows[0];
+    if (row === undefined) {
+      throw new Error("a turn for a session that is not there");
+    }
+    if (row.tell) {
+      const reply = given.fallback({
+        preferred: [row.session, row.contact],
+        tenantDefault: row.tenant,
+      });
+      // A system reply, and not a `fallback`: it is no answer of the
+      // assistant's, and does not count toward two fallbacks in a row.
+      await tx.query(
+        `INSERT INTO messages (tenant_id, conversation_id, session_id, direction, class, kind, body,
+                               status, created_at, buttons)
+         VALUES ($1, $2, $3, 'outbound', 'system-reply', 'text', $4, 'pending', $5::timestamptz,
+                 $6::jsonb)`,
+        [
+          tenantId,
+          conversationId,
+          turn.sessionId,
+          reply.body,
+          at,
+          reply.buttons.length === 0 ? null : JSON.stringify(reply.buttons),
+        ],
+      );
+      await enqueueJob(tx, {
+        type: SEND_MESSAGES_JOB,
+        tenantId,
+        subjectId: conversationId,
+        payload: { conversationId },
+        ...(given.now === undefined ? {} : { runAt: given.now }),
+      });
+    }
+    await tx.query(
+      `UPDATE sessions
+       SET awaiting_retry_since = coalesce(awaiting_retry_since, $2::timestamptz),
+           provider_failed_at = $2::timestamptz,
+           provider_fallback_sent_at = CASE WHEN $3 THEN $2::timestamptz
+                                            ELSE provider_fallback_sent_at END
+       WHERE id = $1`,
+      [turn.sessionId, at, row.tell],
+    );
+    for (const [type, runAt] of [
+      [RETRY_TURN_JOB, row.retry],
+      [PROVIDER_DEADLINE_JOB, row.deadline],
+    ] as const) {
+      await replaceJob(tx, {
+        type,
+        tenantId,
+        subjectId: conversationId,
+        payload: { conversationId },
+        runAt,
+      });
+    }
+    await releaseLease(tx, conversationId, turn.token);
+    return { kind: "waiting", told: row.tell } as const;
   });
 }
 

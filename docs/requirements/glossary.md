@@ -38,7 +38,7 @@ number in this file is the authority.
 | Message status | `sent`: accepted by the channel API. `delivered`, `read`: reported by the channel. `failed`: rejected, or reported failed, with the channel's error code; or, with the code `unconfirmed`, a message whose sending ended without anyone knowing whether the channel accepted it, and which is not sent again. `withheld`: a due business-initiated message that was not attempted, with a reason. The other states: `pending` (created, its pre-send checks not yet run), `held` (waiting for quiet hours to end, for the daily limit, or for the message before it in the conversation to be delivered), `sending` (the call to the channel has started and its result is not yet recorded) and `discarded`, an end (an assistant reply dropped before sending because a newer message arrived or staff took over). A message that waited more than 15 minutes to be sent is `failed` with the code `expired`, or `unconfirmed` if a call for it had ended unknown. Each state is set out in the outbound message machine, `docs/design/state-machines.md`, section 7. |
 | Withheld reason | One of `no-consent`, `opted-out`, `no-template`, `template-unavailable`, `limit-reached`, `too-late`. A message delayed by quiet hours is held, not withheld; it becomes `too-late` only under the rules below. |
 | Degraded mode | The service state in which the model provider is treated as unavailable (US-C15). |
-| Awaiting retry | A mark on a session whose latest customer message could not be answered because the model provider failed, or arrived during degraded mode. It is cleared when the answer is sent, when the session is handed over or ends, or when the message is 15 minutes old, at which point the session is handed over with reason `provider-failure` (US-C15; `docs/design/state-machines.md` section 8). |
+| Awaiting retry | A mark on a session whose latest customer message could not be answered because the model provider failed, or arrived during degraded mode. It is cleared when the answer is sent, when the session is handed over or ends, or when the message is 15 minutes old, at which point the session is handed over with reason `provider-failure` (US-C15; `docs/design/state-machines.md` section 8). As built (M3 unit U15, first part), the 15 minutes are counted from the oldest message not yet dealt with (decisions, row 57), and degraded mode is not built. |
 
 ## Message classes
 
@@ -123,7 +123,7 @@ Not configurable in v1.0. Stated here so that each number has one home.
 | Future bookings per contact | 3 | US-B2 |
 | Slots offered at once | 5 | US-B2 |
 | Per-contact rate limit | More than 20 inbound messages in 5 minutes (the 21st starts it), then a 15-minute pause | US-C17, NFR-S7 |
-| Model call timeout and attempts | 20 seconds, 3 attempts, waits of 1 and 4 seconds | US-C15, NFR-R4 |
+| Model call timeout and attempts | 20 seconds, 3 attempts, waits of 1 and 4 seconds. As built, the two further attempts are a turn's: a turn of several calls has two in all (M3 unit U15) | US-C15, NFR-R4 |
 | Output of one model call | At most 4,096 tokens. Assumes a code point costs at most three tokens, which is not measured; provisional (decisions row 44) | #158 |
 | Reply length | At most 1,200 code points | #158; guardrail policy O7 |
 | Tool calls in one reply | At most 4 rounds, each of at most 4 calls, whose arguments are at most 2,000 code points as JSON and 5 levels deep, and whose identifier is at most 100 code points | #158 |
@@ -132,7 +132,7 @@ Not configurable in v1.0. Stated here so that each number has one home.
 | Prompt file | At most 20,000 code points | #158 |
 | Provider health check | 5 seconds | ADR 0005 |
 | Ceilings on any model call | 60 seconds; 8,192 output tokens | #158 |
-| Awaiting-retry attempts | Every 60 seconds and on the customer's next message, until the message is 15 minutes old; at most one provider-failure fallback per session per 15 minutes | US-C15 |
+| Awaiting-retry attempts | Every 60 seconds and on the customer's next message, until the message is 15 minutes old; at most one provider-failure fallback per session per 15 minutes. As built: 60 seconds plus up to 30 at random, and the 15 minutes are of the oldest message not yet dealt with | US-C15 |
 | Age limit of a tool result used to state a slot or booking time | 10 minutes | US-C4 |
 | Reminder floor | Scheduled no later than 60 minutes before the appointment; accepted by the channel no later than 55 minutes before | US-B3 |
 | Urgent booking-change notice | Appointment starts within 12 hours | US-D12 |

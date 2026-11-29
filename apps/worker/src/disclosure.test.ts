@@ -21,6 +21,12 @@ import {
   fixedTextSet,
   MODEL_FLAGS,
   PART_SEPARATOR,
+  PROVIDER_CODES_FINAL,
+  PROVIDER_CODES_NOT_RETRIED,
+  PROVIDER_RETRY_AFTER_MS,
+  PROVIDER_RETRY_JITTER_MS,
+  PROVIDER_RETRY_WAITS_MS,
+  PROVIDER_WAIT_MINUTES,
   RATE_LIMIT_MESSAGES,
   RATE_PAUSE_MINUTES,
   RATE_WINDOW_MINUTES,
@@ -51,6 +57,7 @@ import {
   HANDOVER_FLAGS,
   REPLY_PROMPT,
   readFlags,
+  type TurnTool,
   todayIn,
   UNREADABLE_KINDS,
 } from "./turn.ts";
@@ -3670,5 +3677,405 @@ describe("the wait for delivery before the next message (M3 unit U13; US-C18, 6)
       [{ channelMessageId: lastSent(), status: "delivered", errorCode: null }],
     );
     expect((await administrator.query("SELECT 1 FROM jobs")).rowCount).toBe(0);
+  });
+});
+
+describe("when the model's provider fails (M3 unit U15, first part; US-C15, 1 to 5)", () => {
+  const WILL_REPLY = ENGLISH["handover-in-hours"];
+  const FALLBACK = ENGLISH.fallback;
+  const down = (code = "unavailable"): FakeStep =>
+    ({ kind: "provider-error", code }) as unknown as FakeStep;
+  const says = (reply: string, toolCalls: unknown[] = []): FakeStep => ({
+    kind: "answer",
+    value: { reply, claims: [], flags: [], toolCalls, language: "en" },
+  });
+  async function batch(...parts: string[]): Promise<void> {
+    serial += 1;
+    await storeInbound(
+      app,
+      tenant,
+      NUMBER,
+      parts.map((part, index) => ({
+        channelMessageId: `wamid.DOWN${serial}.${index}`,
+        phone: CUSTOMER,
+        userId: null,
+        kind: part === "TAP" ? "button" : "text",
+        body: part === "TAP" ? null : part,
+        ...(part === "TAP" ? { buttonPayload: "core.person" } : {}),
+        sentAt: new Date(Date.now() - (parts.length - index) * 10),
+      })),
+      [],
+      settled(),
+    );
+  }
+  /** Runs every job that is due, with no real waits; how many calls the model got. */
+  async function run(
+    script: FakeStep[] = [],
+    tools: Record<string, TurnTool> = {},
+    /** In place of the scripted model: a client of the test's own. */
+    client?: () => unknown,
+  ) {
+    const adapter = new FakeLlmAdapter(script);
+    const handlers = createHandlers({
+      deliveryWaitMs: 0,
+      app,
+      channels: { mock },
+      accessToken: MOCK_ACCESS_TOKEN,
+      report: (event, code) => reported.push(`${event} ${code}`),
+      texts: TEXTS,
+      model: {
+        client:
+          client === undefined
+            ? bounded(adapter, { record: traceRecorder(app) })
+            : ({ generate: client } as never),
+        prompt: PROMPT,
+        fragments: {},
+        canary: "testcanary0000000000",
+        packs: { "faq-only": { name: "faq-only" } },
+        texts: TEXTS,
+        tools,
+        providerRetry: { waitsMs: [0, 0], jitterMs: () => 0 },
+      },
+    });
+    for (let runs = 0; runs < 50; runs += 1) {
+      if (!(await workOnce(cross, handlers, { clock: () => new Date(Date.now() + 50) })).ran) {
+        return adapter.calls.length;
+      }
+    }
+    throw new Error("the queue did not empty");
+  }
+  /** Makes what the customer wrote this much older. */
+  const older = (minutes: number) =>
+    administrator.query(
+      "UPDATE messages SET created_at = created_at - $1 * interval '1 minute' WHERE direction = 'inbound'",
+      [minutes],
+    );
+  /** Lets every timer go now. */
+  const due = () => administrator.query("UPDATE jobs SET run_at = now() WHERE state = 'queued'");
+  /** The queued timers: their types, and in how many seconds each is due. */
+  const timers = async () =>
+    (
+      await administrator.query<{ type: string; seconds: number }>(
+        `SELECT type, round(extract(epoch FROM run_at - now()))::int AS seconds
+         FROM jobs WHERE state = 'queued' ORDER BY type`,
+      )
+    ).rows;
+  const marks = async () =>
+    (
+      await administrator.query<{ marked: boolean; told: boolean }>(
+        `SELECT awaiting_retry_since IS NOT NULL AS marked,
+                provider_fallback_sent_at IS NOT NULL AS told FROM sessions`,
+      )
+    ).rows;
+  const waiting = async (): Promise<number> =>
+    (
+      await administrator.query<{ n: number }>(
+        "SELECT count(*)::int AS n FROM messages WHERE direction = 'inbound' AND handled_at IS NULL",
+      )
+    ).rows[0]?.n as number;
+  const near = (seconds: number, wanted: number) => Math.abs(seconds - wanted) <= 5;
+  /** Makes the last failed turn a minute older, so that a message stored after it is newer. */
+  const earlier = () =>
+    administrator.query(
+      "UPDATE sessions SET provider_failed_at = provider_failed_at - interval '1 minute'",
+    );
+  /** How old a message of `batch` is when its turn runs, in seconds. */
+  const AGE = BATCH_MAX_MS / 1_000 + 1;
+
+  test("the fixed values are the glossary's", () => {
+    expect(PROVIDER_RETRY_WAITS_MS).toEqual([1_000, 4_000]);
+    expect(PROVIDER_RETRY_AFTER_MS).toBe(60_000);
+    expect(PROVIDER_RETRY_JITTER_MS).toBe(30_000);
+    expect(PROVIDER_WAIT_MINUTES).toBe(15);
+    expect(PROVIDER_CODES_FINAL).toEqual(["bad-request", "refused"]);
+    expect(PROVIDER_CODES_NOT_RETRIED).toEqual(["bad-request", "refused", "not-authorised"]);
+  });
+
+  test("criterion 1: two failures and then an answer are three calls of one turn; the customer sees only the answer", async () => {
+    await batch("hello");
+    expect(await run([down(), down("rate-limited"), says("Hello.")])).toBe(3);
+    expect(bodies()).toEqual([`${TOLD}\n\nHello.`]);
+    expect(await marks()).toEqual([{ marked: false, told: false }]);
+    expect(reported).toEqual([]);
+    const traces = await administrator.query<{ turns: number; calls: number }>(
+      "SELECT count(DISTINCT turn_id)::int AS turns, count(*)::int AS calls FROM ai_traces",
+    );
+    expect(traces.rows[0]).toEqual({ turns: 1, calls: 3 });
+  });
+
+  test("F1: three failures store the fallback with the person button, mark the session, set both timers, and leave the batch and the job alone", async () => {
+    await batch("hello");
+    expect(await run([down(), down("other"), down()])).toBe(3);
+    expect(bodies()).toEqual([`${TOLD}\n\n${FALLBACK}`]);
+    expect(mock.sent[0]?.buttons).toEqual([
+      { payload: "core.person", title: TEXTS.pick(["en"], "en").buttons.person },
+    ]);
+    const stored = await administrator.query(
+      "SELECT class, fallback FROM messages WHERE direction = 'outbound'",
+    );
+    expect(stored.rows).toEqual([{ class: "system-reply", fallback: false }]);
+    expect(await marks()).toEqual([{ marked: true, told: true }]);
+    expect(await waiting()).toBe(1);
+    const queued = await timers();
+    expect(queued.map((job) => job.type)).toEqual(["provider-deadline", "retry-turn"]);
+    expect(near(queued[0]?.seconds as number, 15 * 60 - AGE)).toBe(true);
+    expect(near(queued[1]?.seconds as number, 60)).toBe(true);
+    expect((await administrator.query("SELECT 1 FROM jobs WHERE state = 'dead'")).rowCount).toBe(0);
+    expect(reported).toEqual(["provider-failed unavailable"]);
+  });
+
+  test("the two further tries are the turn's, not each call's", async () => {
+    const tool: TurnTool = {
+      offer: {
+        name: "find_times",
+        description: "Free times on a day.",
+        argumentsSchema: { type: "object", properties: { day: { type: "string" } } },
+      },
+      run: async () => ({ outcome: "done", result: "none" }),
+    };
+    await batch("hello");
+    const asked = says("", [{ id: "c1", name: "find_times", arguments: { day: "Thursday" } }]);
+    // A fifth call would find no step and throw.
+    expect(await run([down(), asked, down(), down()], { find_times: tool })).toBe(4);
+    expect(await marks()).toEqual([{ marked: true, told: true }]);
+    expect((await administrator.query("SELECT 1 FROM jobs WHERE state = 'dead'")).rowCount).toBe(0);
+  });
+
+  test.each(["bad-request", "refused"])(
+    "%s is not tried again: the session is handed over at once with provider-failure",
+    async (code) => {
+      await batch("hello");
+      expect(await run([down(code)])).toBe(1);
+      expect(bodies()).toEqual([`${TOLD}\n\n${WILL_REPLY}`]);
+      expect(await handovers()).toEqual([
+        { state: "waiting", reasons: ["provider-failure"], urgent: false, attached: true },
+      ]);
+      expect(await marks()).toEqual([{ marked: false, told: false }]);
+      expect(await timers()).toEqual([]);
+      expect(reported).toEqual([`provider-failed ${code}`, "handed-over provider-failure"]);
+    },
+  );
+
+  test("not-authorised is not tried again in the turn, and is a failed turn like an outage", async () => {
+    await batch("hello");
+    expect(await run([down("not-authorised")])).toBe(1);
+    expect(bodies()).toEqual([`${TOLD}\n\n${FALLBACK}`]);
+    expect(await marks()).toEqual([{ marked: true, told: true }]);
+    expect(reported).toEqual(["provider-failed not-authorised"]);
+  });
+
+  test("F2: the fallback is stored once in fifteen minutes, and again after them", async () => {
+    await batch("hello");
+    await run([down(), down(), down()]);
+    await administrator.query("DELETE FROM jobs WHERE type = 'provider-deadline'");
+    await due();
+    expect(await run([down(), down(), down()])).toBe(3);
+    expect(bodies()).toEqual([`${TOLD}\n\n${FALLBACK}`]);
+    expect(reported).toEqual(["provider-failed unavailable", "provider-failed unavailable"]);
+    await administrator.query(
+      "UPDATE sessions SET provider_fallback_sent_at = now() - interval '15 minutes'",
+    );
+    await administrator.query("DELETE FROM jobs WHERE type = 'provider-deadline'");
+    await due();
+    await run([down(), down(), down()]);
+    expect(bodies()).toEqual([`${TOLD}\n\n${FALLBACK}`, FALLBACK]);
+    // One chain: each failure replaced the timers of the one before.
+    expect((await timers()).map((job) => job.type)).toEqual(["provider-deadline", "retry-turn"]);
+  });
+
+  test("F3: the retry answers what waited, and the mark is cleared; the deadline's job then finds nothing to do", async () => {
+    await batch("hello");
+    await run([down(), down(), down()]);
+    await administrator.query(
+      "UPDATE jobs SET run_at = now() WHERE state = 'queued' AND type = 'retry-turn'",
+    );
+    expect(await run([says("Back now.")])).toBe(1);
+    expect(bodies()).toEqual([`${TOLD}\n\n${FALLBACK}`, "Back now."]);
+    expect(await marks()).toEqual([{ marked: false, told: true }]);
+    expect(await waiting()).toBe(0);
+    await older(16);
+    await due();
+    expect(await run([])).toBe(0);
+    expect(await handovers()).toEqual([]);
+  });
+
+  test("F3: a message the customer writes in the outage is answered with what waited", async () => {
+    await batch("hello");
+    await run([down(), down(), down()]);
+    await earlier();
+    await batch("are you there");
+    expect(await run([says("Both answered.")])).toBe(1);
+    expect(bodies()).toEqual([`${TOLD}\n\n${FALLBACK}`, "Both answered."]);
+    expect(await waiting()).toBe(0);
+    expect(await marks()).toEqual([{ marked: false, told: true }]);
+  });
+
+  test("F4: at the deadline the session is handed over with no call, by the deadline's job alone", async () => {
+    await batch("hello");
+    await run([down(), down(), down()]);
+    reported.length = 0;
+    // The retry died: only the deadline's job is left.
+    await administrator.query("DELETE FROM jobs WHERE type = 'retry-turn'");
+    await older(15);
+    await due();
+    expect(await run([])).toBe(0);
+    expect(bodies()).toEqual([`${TOLD}\n\n${FALLBACK}`, WILL_REPLY]);
+    expect(await handovers()).toEqual([
+      { state: "waiting", reasons: ["provider-failure"], urgent: false, attached: true },
+    ]);
+    expect(await marks()).toEqual([{ marked: false, told: true }]);
+    expect(await waiting()).toBe(0);
+    expect(reported).toEqual(["handed-over provider-failure"]);
+  });
+
+  test("F4: the fifteen minutes are counted from the oldest message that waits, not the newest", async () => {
+    await batch("hello");
+    await run([down(), down(), down()]);
+    await older(15);
+    await batch("still there?");
+    expect(await run([])).toBe(0);
+    expect((await handovers()).map((row) => row.reasons)).toEqual([["provider-failure"]]);
+  });
+
+  test("F4: before the deadline a marked session is tried, not handed over", async () => {
+    await batch("hello");
+    await run([down(), down(), down()]);
+    await older(14);
+    await administrator.query("DELETE FROM jobs WHERE type = 'provider-deadline'");
+    await due();
+    expect(await run([says("In time.")])).toBe(1);
+    expect(await handovers()).toEqual([]);
+  });
+
+  test("F4: a tap beside the text gives both reasons", async () => {
+    await batch("hello");
+    await run([down(), down(), down()]);
+    await older(15);
+    await batch("TAP");
+    expect(await run([])).toBe(0);
+    expect((await handovers()).map((row) => row.reasons)).toEqual([
+      ["requested", "provider-failure"],
+    ]);
+  });
+
+  test("F5: a turn that fails after the deadline is handed over with no fallback", async () => {
+    await batch("hello");
+    await older(16);
+    expect(await run([down(), down(), down()])).toBe(3);
+    expect(bodies()).toEqual([`${TOLD}\n\n${WILL_REPLY}`]);
+    expect((await handovers()).map((row) => row.reasons)).toEqual([["provider-failure"]]);
+    expect(await timers()).toEqual([]);
+    expect(reported).toEqual(["provider-failed unavailable", "handed-over provider-failure"]);
+  });
+
+  test("a message that only waited long, with no failed try, is answered", async () => {
+    await batch("hello");
+    await older(16);
+    expect(await run([says("Sorry for the wait.")])).toBe(1);
+    expect(await handovers()).toEqual([]);
+    expect(bodies()).toEqual([`${TOLD}\n\nSorry for the wait.`]);
+  });
+
+  test("the retry is never queued for later than the deadline", async () => {
+    await batch("hello");
+    await older(14.5);
+    await run([down(), down(), down()]);
+    const queued = await timers();
+    expect(queued.map((job) => job.type)).toEqual(["provider-deadline", "retry-turn"]);
+    expect(near(queued[0]?.seconds as number, 30 - AGE)).toBe(true);
+    expect(near(queued[1]?.seconds as number, 30 - AGE)).toBe(true);
+  });
+
+  test("a tap beside the text when the call fails: handed over at once with requested, no further try", async () => {
+    await batch("hello", "TAP");
+    expect(await run([down()])).toBe(1);
+    expect((await handovers()).map((row) => row.reasons)).toEqual([["requested"]]);
+    expect(await marks()).toEqual([{ marked: false, told: false }]);
+    expect(await timers()).toEqual([]);
+    // The operator still sees that the provider failed.
+    expect(reported).toEqual(["provider-failed unavailable", "handed-over requested"]);
+  });
+
+  test("criterion 1: a call that times out is tried again like a provider's error, and fails the turn the same way", async () => {
+    await batch("hello");
+    let calls = 0;
+    await run([], {}, async () => {
+      calls += 1;
+      return { kind: "timeout" };
+    });
+    expect(calls).toBe(3);
+    expect(bodies()).toEqual([`${TOLD}\n\n${FALLBACK}`]);
+    expect(await marks()).toEqual([{ marked: true, told: true }]);
+    expect(reported).toEqual(["provider-failed timeout"]);
+    expect((await administrator.query("SELECT 1 FROM jobs WHERE state = 'dead'")).rowCount).toBe(0);
+  });
+
+  test("R1: messages that came in several webhooks are one failed turn, not one each", async () => {
+    await batch("hello");
+    await batch("are you there");
+    await batch("anyone");
+    expect(await run([down(), down(), down()])).toBe(3);
+    expect(reported).toEqual(["provider-failed unavailable"]);
+    expect(await waiting()).toBe(3);
+    expect((await timers()).map((job) => job.type)).toEqual(["provider-deadline", "retry-turn"]);
+    // The retry answers all of them.
+    await administrator.query("UPDATE jobs SET run_at = now() WHERE type = 'retry-turn'");
+    expect(await run([says("All three.")])).toBe(1);
+    expect(await waiting()).toBe(0);
+  });
+
+  test("R3: a second failure, from a newer message, replaces the timers: one chain", async () => {
+    await batch("hello");
+    await run([down(), down(), down()]);
+    await earlier();
+    await batch("are you there");
+    expect(await run([down(), down(), down()])).toBe(3);
+    expect((await timers()).map((job) => job.type)).toEqual(["provider-deadline", "retry-turn"]);
+    expect(bodies()).toEqual([`${TOLD}\n\n${FALLBACK}`]);
+  });
+
+  test("R4: a keyword dealt with beside the batch that waits does not clear the mark", async () => {
+    await batch("hello");
+    await run([down(), down(), down()]);
+    await older(15);
+    await batch("STOP");
+    expect(await run([])).toBe(0);
+    expect((await handovers()).map((row) => row.reasons)).toEqual([["provider-failure"]]);
+    expect(await marks()).toEqual([{ marked: false, told: true }]);
+  });
+
+  test("F6: the mark is cleared when what waited is dealt with by any path", async () => {
+    await batch("hello");
+    await run([down(), down(), down()]);
+    // An emergency phrase needs no model: the batch is handed over.
+    await batch("I can't breathe");
+    expect(await run([])).toBe(0);
+    expect(await marks()).toEqual([{ marked: false, told: true }]);
+    expect((await handovers()).map((row) => row.reasons)).toEqual([["emergency"]]);
+    // And by the database itself, whoever marks the message.
+    await administrator.query(
+      "UPDATE sessions SET awaiting_retry_since = now(); UPDATE messages SET handled_at = NULL WHERE direction = 'inbound'",
+    );
+    expect((await marks())[0]?.marked).toBe(true);
+    await administrator.query("UPDATE messages SET handled_at = now() WHERE direction = 'inbound'");
+    expect((await marks())[0]?.marked).toBe(false);
+  });
+
+  test("a second failure does not move the mark", async () => {
+    await batch("hello");
+    await run([down(), down(), down()]);
+    await administrator.query(
+      "UPDATE sessions SET awaiting_retry_since = awaiting_retry_since - interval '5 minutes'",
+    );
+    const before = await administrator.query(
+      "SELECT awaiting_retry_since::text AS at FROM sessions",
+    );
+    await administrator.query("DELETE FROM jobs WHERE type = 'provider-deadline'");
+    await due();
+    await run([down(), down(), down()]);
+    const after = await administrator.query(
+      "SELECT awaiting_retry_since::text AS at FROM sessions",
+    );
+    expect(after.rows).toEqual(before.rows);
   });
 });
