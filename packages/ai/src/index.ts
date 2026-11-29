@@ -1,3 +1,4 @@
+export * from "./adapter-names.ts";
 export * from "./batch.ts";
 export * from "./bounded.ts";
 export * from "./fake.ts";

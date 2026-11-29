@@ -107,6 +107,12 @@ try {
     fileURLToPath(new URL("../../../texts/", import.meta.url)),
     FIXED_TEXTS_VERSION,
   );
+  // A stand-in that calls nothing (the settings refuse it in production),
+  // or Amazon Bedrock, whose library is loaded only when it is the one set.
+  const adapter =
+    config.bedrock === undefined
+      ? standInEcho()
+      : (await import("@polyglot-sales-agent/ai/bedrock")).bedrockAdapter(config.bedrock);
   const handlers = createHandlers({
     app,
     texts,
@@ -114,8 +120,7 @@ try {
     accessToken: config.whatsappAccessToken,
     report,
     model: {
-      // The one adapter there is: a stand-in that calls nothing (config refuses it in production).
-      client: bounded(standInEcho(), {
+      client: bounded(adapter, {
         record: traceRecorder(app),
         prices: config.modelPrices,
       }),
