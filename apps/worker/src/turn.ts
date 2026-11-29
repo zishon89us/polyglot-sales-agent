@@ -293,6 +293,11 @@ export type TurnOutcome =
       readonly end: "waiting" | "handed-over" | "session-over";
       readonly told: boolean;
     }
+  /**
+   * Nothing was done: everything that waits was tried and failed at the
+   * provider, and the retry that is queued answers it.
+   */
+  | { readonly kind: "awaits-retry" }
   /** Nothing is answered and the batch is marked as dealt with; `code` says why. */
   | {
       readonly kind: "no-reply";
@@ -313,9 +318,10 @@ const failure = (code: string): Error =>
 
 /**
  * Runs the turn `beginTurn` started. Throws, with the lease given back,
- * when the call may be worth making again: a timeout, a provider's
- * failure, a trace that could not be stored. The job is then tried again,
- * and each try calls the model again.
+ * for a fault: a trace that could not be stored, a pack that is not
+ * known. The job is then tried again, and each try calls the model
+ * again. A timeout or a provider's failure is not thrown: the turn ends
+ * with `provider-failed`, and a retry is queued (M3 unit U15).
  */
 export async function runTurn(
   app: Database,
@@ -418,6 +424,13 @@ interface TurnAt {
   readonly token: string;
   readonly sessionId: string;
   readonly messages: readonly UnhandledMessage[];
+  /**
+   * The job is the retry after a provider's failure, or the turn at the
+   * fifteenth minute. Any other job starts no turn for a batch whose
+   * every message was already tried and failed: one job is queued for
+   * each webhook, and each would fail in turn (U15a, code review R1).
+   */
+  readonly retry?: boolean;
 }
 
 /** The turn after step 5: the batch without its consent messages. */
@@ -658,7 +671,13 @@ async function turnItself(
       return handOver(["requested"]);
     }
     if (tell !== undefined) {
-      if ((await providerWait(app, tenantId, sessionId, now)).failed) {
+      const waited = await providerWait(app, tenantId, sessionId, now);
+      if (!waited.failed && waited.tried && at.retry !== true && !tapped) {
+        // Tried already, and the retry is queued: it answers this batch.
+        await abandonTurn(app, tenantId, conversationId, token);
+        return { kind: "awaits-retry" };
+      }
+      if (waited.failed) {
         // A turn of this session failed at the provider, and its oldest
         // message has waited fifteen minutes (US-C15, 4): no further call.
         // Before the pack is looked up, so nothing but the database is needed.
@@ -720,16 +739,17 @@ async function turnItself(
       let result = await model.client.generate({ ...request, messages }, place);
       const texts = model.texts;
       while (result.kind === "timeout" || result.kind === "provider-error") {
+        const code = result.kind === "timeout" ? "timeout" : result.code;
         if (tapped) {
           // The tap needs no model: the customer is handed over now, not
           // when the provider is back. The text beside it goes unread.
-          return handOver(["requested"]);
+          const handed = await handOver(["requested"]);
+          return handed.kind === "ended" ? { ...handed, providerFailed: code } : handed;
         }
         if (tell === undefined || texts === undefined) {
           // No fixed texts (a test of an earlier unit): nothing can be told.
           throw failure(`model-${result.kind}`);
         }
-        const code = result.kind === "timeout" ? "timeout" : result.code;
         const wait = PROVIDER_CODES_NOT_RETRIED.includes(code) ? undefined : waits.shift();
         if (wait !== undefined) {
           await new Promise((resolve) => setTimeout(resolve, wait));

@@ -202,7 +202,7 @@ export function createHandlers(options: HandlerOptions): Record<string, JobHandl
       const outcome = await runTurn(
         options.app,
         options.model,
-        { tenantId, conversationId, ...turn },
+        { tenantId, conversationId, ...turn, retry: job.type !== PROCESS_CONVERSATION_JOB },
         options.clock,
         // A contact opted out of the business's messages, or back in: what,
         // and by a keyword, a tap or the model's flag. Nothing of the
@@ -213,6 +213,9 @@ export function createHandlers(options: HandlerOptions): Record<string, JobHandl
           }
         },
       );
+      if (outcome.kind === "awaits-retry") {
+        return undefined;
+      }
       if (outcome.kind === "not-answering" || outcome.kind === "lost-lease") {
         options.report?.(
           "turn-skipped",

@@ -923,12 +923,23 @@ export function providerWait(
   readonly overdue: boolean;
   /** Both: the session is to be handed over without a further call. */
   readonly failed: boolean;
+  /**
+   * Marked, and nothing the customer wrote is newer than the turn that
+   * last failed: everything that waits was already tried, and the retry
+   * is queued.
+   */
+  readonly tried: boolean;
 }> {
   return withTenant(poolOf(app), tenantId, async (tx) => {
     const at = await stamp(tx, now);
-    const found = await tx.query<{ marked: boolean; overdue: boolean }>(
+    const found = await tx.query<{ marked: boolean; overdue: boolean; tried: boolean }>(
       `SELECT s.awaiting_retry_since IS NOT NULL AS marked,
-              coalesce(${DEADLINE("s.id", "$2")} <= $3::timestamptz, false) AS overdue
+              coalesce(${DEADLINE("s.id", "$2")} <= $3::timestamptz, false) AS overdue,
+              s.awaiting_retry_since IS NOT NULL AND s.provider_failed_at IS NOT NULL
+                AND NOT EXISTS (
+                  SELECT 1 FROM messages m
+                  WHERE m.session_id = s.id AND m.direction = 'inbound'
+                    AND m.handled_at IS NULL AND m.created_at > s.provider_failed_at) AS tried
        FROM sessions s WHERE s.id = $1`,
       [sessionId, PROVIDER_WAIT_MINUTES, at],
     );
@@ -1045,6 +1056,7 @@ export function failTurn(
     await tx.query(
       `UPDATE sessions
        SET awaiting_retry_since = coalesce(awaiting_retry_since, $2::timestamptz),
+           provider_failed_at = $2::timestamptz,
            provider_fallback_sent_at = CASE WHEN $3 THEN $2::timestamptz
                                             ELSE provider_fallback_sent_at END
        WHERE id = $1`,

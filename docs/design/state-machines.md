@@ -456,8 +456,11 @@ part's and are not built. Where what is built differs from the table:
   and never after the fifteenth minute, and a turn at the fifteenth
   minute, which hands the session over without a call if the mark is
   still set.
-- The mark is cleared by the database whenever a customer's message of
-  the session is marked as dealt with, whatever dealt with it.
+- The mark is cleared by the database when a customer's message of the
+  session is marked as dealt with, whatever dealt with it, and no other
+  waits.
+- A message that was already tried starts no further turn of its own:
+  it waits for the next attempt.
 - A batch with a tap on the person button whose call fails is handed over
   at once with `requested`.
 

@@ -3709,7 +3709,12 @@ describe("when the model's provider fails (M3 unit U15, first part; US-C15, 1 to
     );
   }
   /** Runs every job that is due, with no real waits; how many calls the model got. */
-  async function run(script: FakeStep[] = [], tools: Record<string, TurnTool> = {}) {
+  async function run(
+    script: FakeStep[] = [],
+    tools: Record<string, TurnTool> = {},
+    /** In place of the scripted model: a client of the test's own. */
+    client?: () => unknown,
+  ) {
     const adapter = new FakeLlmAdapter(script);
     const handlers = createHandlers({
       deliveryWaitMs: 0,
@@ -3719,7 +3724,10 @@ describe("when the model's provider fails (M3 unit U15, first part; US-C15, 1 to
       report: (event, code) => reported.push(`${event} ${code}`),
       texts: TEXTS,
       model: {
-        client: bounded(adapter, { record: traceRecorder(app) }),
+        client:
+          client === undefined
+            ? bounded(adapter, { record: traceRecorder(app) })
+            : ({ generate: client } as never),
         prompt: PROMPT,
         fragments: {},
         canary: "testcanary0000000000",
@@ -3766,6 +3774,11 @@ describe("when the model's provider fails (M3 unit U15, first part; US-C15, 1 to
       )
     ).rows[0]?.n as number;
   const near = (seconds: number, wanted: number) => Math.abs(seconds - wanted) <= 5;
+  /** Makes the last failed turn a minute older, so that a message stored after it is newer. */
+  const earlier = () =>
+    administrator.query(
+      "UPDATE sessions SET provider_failed_at = provider_failed_at - interval '1 minute'",
+    );
   /** How old a message of `batch` is when its turn runs, in seconds. */
   const AGE = BATCH_MAX_MS / 1_000 + 1;
 
@@ -3889,6 +3902,7 @@ describe("when the model's provider fails (M3 unit U15, first part; US-C15, 1 to
   test("F3: a message the customer writes in the outage is answered with what waited", async () => {
     await batch("hello");
     await run([down(), down(), down()]);
+    await earlier();
     await batch("are you there");
     expect(await run([says("Both answered.")])).toBe(1);
     expect(bodies()).toEqual([`${TOLD}\n\n${FALLBACK}`, "Both answered."]);
@@ -3978,6 +3992,56 @@ describe("when the model's provider fails (M3 unit U15, first part; US-C15, 1 to
     expect((await handovers()).map((row) => row.reasons)).toEqual([["requested"]]);
     expect(await marks()).toEqual([{ marked: false, told: false }]);
     expect(await timers()).toEqual([]);
+    // The operator still sees that the provider failed.
+    expect(reported).toEqual(["provider-failed unavailable", "handed-over requested"]);
+  });
+
+  test("criterion 1: a call that times out is tried again like a provider's error, and fails the turn the same way", async () => {
+    await batch("hello");
+    let calls = 0;
+    await run([], {}, async () => {
+      calls += 1;
+      return { kind: "timeout" };
+    });
+    expect(calls).toBe(3);
+    expect(bodies()).toEqual([`${TOLD}\n\n${FALLBACK}`]);
+    expect(await marks()).toEqual([{ marked: true, told: true }]);
+    expect(reported).toEqual(["provider-failed timeout"]);
+    expect((await administrator.query("SELECT 1 FROM jobs WHERE state = 'dead'")).rowCount).toBe(0);
+  });
+
+  test("R1: messages that came in several webhooks are one failed turn, not one each", async () => {
+    await batch("hello");
+    await batch("are you there");
+    await batch("anyone");
+    expect(await run([down(), down(), down()])).toBe(3);
+    expect(reported).toEqual(["provider-failed unavailable"]);
+    expect(await waiting()).toBe(3);
+    expect((await timers()).map((job) => job.type)).toEqual(["provider-deadline", "retry-turn"]);
+    // The retry answers all of them.
+    await administrator.query("UPDATE jobs SET run_at = now() WHERE type = 'retry-turn'");
+    expect(await run([says("All three.")])).toBe(1);
+    expect(await waiting()).toBe(0);
+  });
+
+  test("R3: a second failure, from a newer message, replaces the timers: one chain", async () => {
+    await batch("hello");
+    await run([down(), down(), down()]);
+    await earlier();
+    await batch("are you there");
+    expect(await run([down(), down(), down()])).toBe(3);
+    expect((await timers()).map((job) => job.type)).toEqual(["provider-deadline", "retry-turn"]);
+    expect(bodies()).toEqual([`${TOLD}\n\n${FALLBACK}`]);
+  });
+
+  test("R4: a keyword dealt with beside the batch that waits does not clear the mark", async () => {
+    await batch("hello");
+    await run([down(), down(), down()]);
+    await older(15);
+    await batch("STOP");
+    expect(await run([])).toBe(0);
+    expect((await handovers()).map((row) => row.reasons)).toEqual([["provider-failure"]]);
+    expect(await marks()).toEqual([{ marked: false, told: true }]);
   });
 
   test("F6: the mark is cleared when what waited is dealt with by any path", async () => {

@@ -525,7 +525,7 @@ cannot outlive the state it belongs to.
 | Timer | Job created when | Cancelled when |
 | --- | --- | --- |
 | Batching window | An inbound message is stored. As built: a webhook queues one job for each conversation it stored a message for, due 3 seconds later, and the turn checks the window, so a job is never moved | It runs |
-| Awaiting-retry attempt, 15-minute expiry | The mark is set | The mark is cleared |
+| Awaiting-retry attempt, 15-minute expiry | The mark is set | The mark is cleared. As built (M3 unit U15, first part) they are not cancelled: each runs, re-reads the state and finds nothing to do |
 | Reminder | A booking is created or moved | The booking is cancelled or moved |
 | Escalation | A handover becomes `waiting` or `detached` | It leaves both, or a follow-up is accepted |
 | Follow-up expiry (7 days), detached expiry (14 days) | The handover enters the state | It leaves the state |
