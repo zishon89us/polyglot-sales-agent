@@ -188,8 +188,8 @@ whose job dies leaves the tenant marked as told (#357).
 
 ## 6. What is not built
 
-- The operator's command (third part). Until it exists nothing sets
-  `operator_hold` but a test.
+- The operator's command: built since, in the third part
+  (`ops service degraded on` and `off`; ADR 0011).
 - Mail. A page that shows the state. An alert.
 - More than one provider: the state is the service's.
 

@@ -11,6 +11,7 @@
 import { createHash } from "node:crypto";
 import {
   contactLike,
+  errorCode,
   PROFILE_BUDGET,
   priceText,
   profileSize,
@@ -25,6 +26,7 @@ import {
 import {
   connectChannel,
   createTenant,
+  holdDegraded,
   listDeadJobs,
   listTenants,
   readOperatorLog,
@@ -68,6 +70,7 @@ export const USAGE = `ops: the operator's commands. Each needs --as <your name>.
   ops log show [--limit <1 to ${LOG_LIMIT_MAX}>] --as <name>
   ops profile load --tenant <tenant id> --file <path, or - for standard input> --as <name>
   ops profile show --tenant <tenant id> --as <name>
+  ops service degraded <on|off> --as <name>
 
 --as        your name: letters without accents, digits, spaces, dots, hyphens
             and underscores, at most 64. It is a claim, not proof.
@@ -88,6 +91,15 @@ profile show
             prints what the assistant is given about the business, and every
             link, address and long number in it, which the assistant may send.
             These two commands also need PSA_DB_APP_URL.
+service degraded
+            on: puts the whole service into degraded mode and holds it there,
+            for every tenant. No model is called: a customer who writes gets
+            the fallback text, and every session that waits is handed over
+            after 15 minutes. Until staff can answer handovers (M4), nobody
+            is told of one: those customers get no answer. A healthy provider
+            does not end it.
+            off: releases the hold. The service stays degraded until the next
+            health check succeeds; the worker makes one every 30 seconds.
 jobs retry  queues the job again with its retries restored. A job that sends
             messages will not send those that have waited over 15 minutes:
             they are marked as expired.
@@ -351,7 +363,18 @@ export function prepare(argv: readonly string[], readFile: FileReader): Prepared
     return ready(
       { jobId },
       async (cross) => {
-        const type = await retryDeadJob(cross, jobId);
+        const type = await retryDeadJob(cross, jobId).catch((error: unknown) => {
+          if (errorCode(error) === "23505") {
+            // The health check's job: only one may be queued or running.
+            throw Object.assign(
+              new Error(
+                "ops: a job of that type is already queued or running, and only one may be",
+              ),
+              { code: "already-queued" },
+            );
+          }
+          throw error;
+        });
         if (type === undefined) {
           throw Object.assign(new Error("ops: there is no dead job with that identifier"), {
             code: "no-dead-job",
@@ -360,6 +383,44 @@ export function prepare(argv: readonly string[], readFile: FileReader): Prepared
         return { value: type, subjectId: jobId };
       },
       (type, output) => output.out(`job queued again: ${jobId} (${type})`),
+    );
+  }
+
+  if (command === "service degraded") {
+    only(parsed, ["as"], 3);
+    const to = parsed.words[2];
+    if (to !== "on" && to !== "off") {
+      throw new UsageError("service degraded takes on or off");
+    }
+    return ready(
+      { to },
+      async (cross) => ({ value: await holdDegraded(cross, to === "on") }),
+      (result, output) => {
+        if (to === "on") {
+          output.out(
+            result.wasHeld && result.was === "degraded"
+              ? "degraded mode was already held: nothing changed"
+              : result.was === "degraded"
+                ? "degraded mode is now held: the service was degraded already, and a healthy provider no longer ends it"
+                : "degraded mode is on and held, for every tenant",
+          );
+          output.out(
+            "no model is called; every session that waits is handed over after 15 minutes",
+          );
+          output.out("nobody is told of a handover yet (M4): those customers get no answer");
+          output.out("to release it: ops service degraded off");
+        } else if (!result.wasHeld) {
+          output.out(
+            result.was === "degraded"
+              ? "degraded mode was not held: nothing changed. The service is degraded, and stays so until a health check succeeds (the worker makes one every 30 seconds)"
+              : "degraded mode was not held: nothing changed. The service is normal",
+          );
+        } else {
+          output.out(
+            "the hold is released; the service stays degraded until a health check succeeds (the worker makes one every 30 seconds)",
+          );
+        }
+      },
     );
   }
 

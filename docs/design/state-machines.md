@@ -465,8 +465,12 @@ part's and are not built. Where what is built differs from the table:
   at once with `requested`.
 
 **As built in M3 unit U15, second part** (`notes/m3-u15b-degraded-mode.md`).
-The service-wide state is built; the operator's command that holds it is
-the third part's. Where what is built differs from the tables:
+The service-wide state is built, and with the third part the operator's
+command that holds it (`ops service degraded on` and `off`, ADR 0011).
+Turning it on from `normal` makes the state `degraded` at once; turning
+it off changes nothing but the hold. A held degraded mode hands every
+session that waits over after 15 minutes: that is what it does, to
+every tenant (#227). Where what is built differs from the tables:
 
 - The trigger counts the sessions that **are marked** and have failed
   since the count last began, with no window of two minutes: a worker
