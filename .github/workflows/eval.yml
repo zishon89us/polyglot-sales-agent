@@ -1,0 +1,163 @@
+# The eval job (docs/ai/eval-plan.md, section 8; design note M3 U17a,
+# section 10). Two jobs:
+#
+#   reference  The cases on the answers their author wrote, through the
+#              same code as production. Calls no model, needs no secret,
+#              and runs for every pull request that touches the paths
+#              below, a fork's too.
+#   model      The subset against the provider's model. It costs money.
+#              It runs only when the maintainer has set the repository
+#              variable PSA_EVAL_MODEL_ID, and never for a pull request
+#              from a fork or from Dependabot. Its secrets live in the
+#              environment `evals`, so the maintainer can require an
+#              approval before each run there.
+#
+# Hardening as in ci.yml (#163): actions pinned to a commit, a read-only
+# token, no secret outside the one job that needs it.
+name: Evals
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    # The same list twice: a change to one is a change to the other.
+    paths:
+      - "prompts/**"
+      - "texts/**"
+      - "evals/**"
+      - "packages/ai/**"
+      - "packages/core/**"
+      - "packages/packs/**"
+      - "packages/pack-interface/**"
+      - "apps/worker/**"
+      - ".github/workflows/eval.yml"
+  push:
+    branches: [main]
+    paths:
+      - "prompts/**"
+      - "texts/**"
+      - "evals/**"
+      - "packages/ai/**"
+      - "packages/core/**"
+      - "packages/packs/**"
+      - "packages/pack-interface/**"
+      - "apps/worker/**"
+      - ".github/workflows/eval.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evals-${{ github.ref }}
+  # A newer push to a pull request stops the older run: a paid run is not finished for nothing.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  reference:
+    name: Evals on the reference answers (no model)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: pnpm
+      - name: Install from the lockfile
+        run: make setup
+      - name: The subset, once each (a pull request)
+        if: github.event_name == 'pull_request'
+        run: make eval-fast
+      - name: Every case, three times (main)
+        if: github.event_name != 'pull_request'
+        run: make eval
+
+  model:
+    name: Eval subset against the model
+    needs: reference
+    # Not set, not run: until the maintainer names a model, nothing is called
+    # and nothing is spent. A fork's pull request and Dependabot's get no
+    # secret, and are not run at all.
+    if: >-
+      vars.PSA_EVAL_MODEL_ID != '' &&
+      github.actor != 'dependabot[bot]' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: evals
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      # What the maintainer has set on the account and says here; the run is refused unless it is `none`.
+      PSA_BEDROCK_RETENTION: ${{ vars.PSA_BEDROCK_RETENTION }}
+      PSA_BEDROCK_REGION: ${{ vars.PSA_BEDROCK_REGION }}
+      PSA_MODEL_PRICES: ${{ vars.PSA_MODEL_PRICES }}
+      EVAL_MODEL_ID: ${{ vars.PSA_EVAL_MODEL_ID }}
+      EVAL_CAP_USD: ${{ vars.PSA_EVAL_CAP_USD }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: pnpm
+      - name: Install from the lockfile
+        run: make setup
+      - name: The development set against the model, under the cap
+        # A pull request: the subset, once each. Main: every development
+        # case, three times. The held-out set is never run here: it is for
+        # the baseline, which a person asks for by name.
+        # Exit 1: the run is incomplete and says nothing. Exit 3: a case of
+        # a fixed gate failed. Either fails the job.
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ vars.PSA_BEDROCK_REGION }}
+          FAST: ${{ github.event_name == 'pull_request' && '--fast' || '' }}
+        run: |
+          # shellcheck disable=SC2086  # FAST is one flag or nothing
+          node evals/src/cli.ts --model "bedrock:$EVAL_MODEL_ID" --set development --cap-usd "$EVAL_CAP_USD" $FAST
+      - name: The report, in the run's summary
+        if: always()
+        run: |
+          for report in evals/reports/*.md; do
+            [ -e "$report" ] && cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          done
+          exit 0
+      - name: Keep the report's files
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eval-report
+          path: evals/reports/
+          if-no-files-found: ignore
+          retention-days: 30

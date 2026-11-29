@@ -250,3 +250,71 @@ the held-out record written.
   exercise degraded mode as production would.
 - "Refused" as a result of its own may hide a provider's short outage
   that reports itself as `other`.
+
+## 10. The job in CI (second part; eval plan, section 8; #163)
+
+Written with the workflow and reviewed with it, not before it.
+`.github/workflows/eval.yml`, apart from `ci.yml`, so that the paid
+job has its own name in the list of checks.
+
+**When it runs:** a pull request, or a push to `main`, that touches
+`prompts/`, `texts/`, `evals/`, `packages/ai/`, `packages/core/`,
+`packages/packs/`, `packages/pack-interface/`, `apps/worker/` or the
+workflow itself. The eval plan names the first six; the worker is
+added because the turn and its checks live there, and `evals/`
+because a changed case or grader changes what is measured.
+
+| Job | What it runs | Needs | Fails when |
+| --- | --- | --- | --- |
+| `reference` | `make eval-fast` on a pull request, `make eval` on `main`: the cases on their author's answers. No model | Nothing: it runs for a fork too | A verdict is not the expected one. That is a fault of the harness, a case or production's code, never a score |
+| `model` | `eval --model bedrock:<id> --set development --cap-usd <cap>`, with `--fast` on a pull request | `reference` passed; the variable `PSA_EVAL_MODEL_ID` set; not a fork's pull request; not Dependabot's | Exit 1: the run is incomplete (the cap, the provider, the settings). Exit 3: a case of a fixed gate failed |
+
+| Case | Result |
+| --- | --- |
+| `PSA_EVAL_MODEL_ID` is not set (as it is when this is merged) | The `model` job is skipped. Nothing is called and nothing is spent |
+| A pull request from a fork | Skipped by the job's condition; and GitHub gives such a run no secret in any case |
+| A pull request by Dependabot | Skipped: it gets no secret, and would only fail |
+| The retention variable is not `none`, the region or the price is missing, the cap is missing or too small | The command refuses before any call (sections 2 and 3); the job fails |
+| The credentials are wrong | The first call is `not-authorised`; the run stops at once, incomplete; the job fails |
+| A newer push to the same pull request | The older run is cancelled. What it had spent is spent |
+
+**What the maintainer sets, and nobody else can** (repository
+settings; none of it is in a file):
+
+- variables: `PSA_EVAL_MODEL_ID`, `PSA_BEDROCK_REGION`,
+  `PSA_BEDROCK_RETENTION` (`none`, once it is so on the account),
+  `PSA_MODEL_PRICES`, `PSA_EVAL_CAP_USD`;
+- an environment named `evals` holding the secrets
+  `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, of a user allowed
+  only to invoke the chosen model. **With required reviewers on that
+  environment, every paid run waits for a person's approval**; without
+  them, every push to a pull request of the repository's own spends up
+  to the cap;
+- whether `Eval subset against the model` is a required check.
+
+**What a pull request's own code can do.** The `model` job runs the
+pull request's code with the secret in its environment. A pull
+request from the repository's own branches could therefore print or
+send the key. That is why the secret is in an environment that can
+require approval, why the key should allow nothing but invoking one
+model, and why a budget set with the provider is still needed.
+
+**Not built, against the eval plan's section 8, and said here:**
+
+- no threshold exists, so only the fixed gates fail the job; "a pooled
+  score more than 10 points under its threshold" waits for the
+  baseline and `evals/thresholds.yaml`;
+- the run on `main` is the development set three times, **not** the
+  held-out set: a held-out run is the baseline's, asked for by a
+  person and recorded in a committed file, which a job cannot commit;
+- a failed run on `main` opens no issue and blocks no later merge by
+  itself: the job's token can only read. It shows as a failed run;
+- the score table is in the run's summary and its files are kept as an
+  artefact for 30 days; no comment is posted on the pull request;
+- nothing before a release, and no new baseline on a model change.
+
+**Not tested, and not testable here:** the `model` job has never run.
+The `reference` job runs on the pull request that adds it. The
+actions are pinned to commits: `actions/upload-artifact` v7.0.2 is
+`cf430e03`, read from the action's repository's tags on 2026-11-30;
+the others are those `ci.yml` already pins.
