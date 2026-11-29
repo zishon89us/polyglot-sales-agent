@@ -376,15 +376,17 @@ describe("the walking skeleton, end to end (M2 exit criterion)", () => {
         expect(line).not.toContain('"invalid"');
       }
     }
-    // The run so far (US-C10, 3): the customer's number; the words of the
-    // customer's messages, but for the two one-word ones (STOP and Start,
-    // which are settings' and events' words too); and the replies that are
-    // echoed, scripted, the fallback, the disclosure, the automated-assistant
-    // text and the handover's. Not looked for: the emergency text and the
-    // two confirmations of opting out and in, whose words the events' own
-    // names share.
+    // The run so far (US-C10, 3). Looked for: the customer's number; one
+    // fragment of each message a customer sent, the title of the button
+    // tapped among them, but for STOP and Start (events have "stopped" and
+    // "start" in their names); and one fragment of each reply that is
+    // echoed or scripted, of the fallback, the disclosure, the
+    // automated-assistant text and the handover's. A fragment, not every
+    // word: a line that held another part of a message would pass. Not
+    // looked for at all: the emergency text and the two confirmations of
+    // opting out and in.
     expect(printed).not.toMatch(
-      /5550142|end to end|anyone|local-only|[Hh]aircut|[Mm]anicure|[Rr]obot|\d SAR|not breathing|could not answer|not a person|chatting with|person will reply|We are closed/,
+      /5550142|end to end|anyone|local-only|[Hh]aircut|[Mm]anicure|[Rr]obot|\d SAR|not breathing|Talk to a person|could not answer|not a person|chatting with|person will reply|We are closed/,
     );
   });
 

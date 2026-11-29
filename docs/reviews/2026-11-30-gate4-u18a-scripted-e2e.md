@@ -115,3 +115,51 @@ fix is **checked by the author only**.
 | R5 | Low | Said in the reader's comment: the shape only |
 | R6 | Note | Not changed: no test restarts the mock inside a round trip |
 | R7 | Note | The empty element is passed over. The two readers of the latest texts are now one |
+
+## The narrow review of the High fix
+
+A second independent agent, reading only, compared every text of the
+run with the new pattern and the new comment. Its report, unedited:
+
+R1 does not hold: one gap remains, narrow. Everything else in the new comment checks out against the file. Reading only; nothing run.
+
+Customer texts before the scan, and the alternative that matches each:
+- default "end to end <letters>" x4 (tools/e2e.ts l.56): `end to end`
+- "is the haircut 5 SAR?": `[Hh]aircut`, `\d SAR`
+- "How much is a haircut?" / "how much is a haircut": `[Hh]aircut`
+- "How much is a manicure?": `[Mm]anicure`
+- "Are you a robot?": `[Rr]obot`
+- "anyone?" (to the unknown number) and "hello, anyone": `anyone`
+- "is it 7 SAR then?": `\d SAR`
+- "please help he is not breathing": `not breathing`
+- "STOP", "Start.": not matched, named in the comment as excepted
+- Button tap POST (id "core.person", title "Talk to a person", replyTo): NOT matched, NOT named
+
+Replies:
+- disclosure + echo: `chatting with`, `end to end`
+- echoes: `end to end`
+- fallback (x3): `could not answer`
+- "A haircut is 120 SAR." x2: `[Hh]aircut`, `\d SAR`
+- "This is an automated assistant, not a person...": `not a person`
+- handover, both variants: `person will reply` (closed variant also `We are closed`)
+- emergency text and the two opt-out/opt-in confirmations: not matched, named as not looked for
+
+Uncovered and unnamed: the button tap's title "Talk to a person". No alternative matches it ("not a person" and "person will reply" do not), and the comment's only stated exceptions among customer messages are STOP and Start. The same title goes out as the fallback's button, but the fallback body is matched, so the reply side is fine.
+
+New findings:
+- N1, Low (same kind as R1, much smaller): the comment's "the words of the customer's messages, but for the two one-word ones" is untrue for the tap. Fix by adding `Talk to a person` to the pattern or naming the tap as not looked for. The id "core.person" is an identifier and reasonably left out.
+- N2, Nit: "the words of" overstates. Each message is caught by one fragment, so a log holding only "please help" or "hello" would pass.
+- N3, Nit: the reason "whose words the events' own names share" is confirmed only for stop/start (events "stopped", "could-not-start", code "rate-pause-started"). My grep found no event or code containing "emergency"; that grep covered only literal `event: "..."` / `code: "..."` forms, so this is unconfirmed rather than refuted.
+
+False-match risk: none found. `\d SAR`, `chatting with`, `end to end`, `not breathing`, `could not answer`, `not a person`, `person will reply` and `We are closed` all need a space, which the fixed JSON shape with hyphenated identifiers cannot contain. `anyone`, `robot` and `local-only` appear in apps/api, apps/worker and packages sources only in code comments and in `PLACEHOLDER_MARK = "local-only"` (packages/core/src/environment.ts l.20), not in any event, code or names literal. `5550142` against a UUID or `n` is negligible and unchanged by this commit.
+
+### Author's response to the narrow review
+
+The gap it found is closed, and **this last change is checked by the
+author only**: no third review was made.
+
+| Finding | Response |
+| --- | --- |
+| N1 | Fixed: the tapped button's title is in the pattern, and the comment names it |
+| N2 | Fixed in the words: "one fragment of each message", and that a line holding another part of a message would pass |
+| N3 | Fixed: the unconfirmed reason is gone. The comment says only that the emergency text and the two confirmations are not looked for |
