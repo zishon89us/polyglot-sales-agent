@@ -326,6 +326,101 @@ export const MULTIPLIERS: readonly string[] = [
 export const TIME_WORDS: readonly string[] = ["o'clock", "oclock", "o clock", "o-clock", "hrs"];
 
 /**
+ * Words for six units of time, by unit (design note M3 U9, section
+ * 4.7). A number left over in a reply that stands before one of them
+ * passes when the business's texts hold the same number before a word
+ * of the same unit, in whatever language. A closed list: a word that
+ * is not here is compared as a word. English, Arabic, Urdu, Hindi,
+ * Bengali and Tagalog; written by the agent and read by no speaker
+ * (decisions row 52). `hrs` is not here: it marks a clock time
+ * (`TIME_WORDS`). Nor is `min`, which is also "minimum".
+ */
+export const UNIT_WORDS: Readonly<Record<string, readonly string[]>> = {
+  hour: [
+    "hour",
+    "hours",
+    "hr",
+    "ساعة",
+    "ساعات",
+    "ساعه",
+    "گھنٹہ",
+    "گھنٹے",
+    "گھنٹوں",
+    "घंटा",
+    "घंटे",
+    "घंटों",
+    "घण्टा",
+    "घण्टे",
+    "ঘণ্টা",
+    "ঘন্টা",
+    "oras",
+  ],
+  minute: [
+    "minute",
+    "minutes",
+    "mins",
+    "دقيقة",
+    "دقائق",
+    "دقيقه",
+    "منٹ",
+    "मिनट",
+    "মিনিট",
+    "minuto",
+    "minutos",
+  ],
+  day: ["day", "days", "يوم", "يوما", "أيام", "ايام", "دن", "दिन", "দিন", "araw"],
+  week: [
+    "week",
+    "weeks",
+    "أسبوع",
+    "اسبوع",
+    "أسابيع",
+    "اسابيع",
+    "ہفتہ",
+    "ہفتے",
+    "ہفتوں",
+    "सप्ताह",
+    "हफ्ता",
+    "हफ्ते",
+    "हफ़्ता",
+    "हफ़्ते",
+    "সপ্তাহ",
+    "linggo",
+  ],
+  month: [
+    "month",
+    "months",
+    "شهر",
+    "أشهر",
+    "اشهر",
+    "شهور",
+    "مہینہ",
+    "مہینے",
+    "ماہ",
+    "महीना",
+    "महीने",
+    "माह",
+    "মাস",
+    "buwan",
+  ],
+  year: [
+    "year",
+    "years",
+    "سنة",
+    "سنوات",
+    "سنه",
+    "عام",
+    "أعوام",
+    "اعوام",
+    "سال",
+    "साल",
+    "वर्ष",
+    "বছর",
+    "taon",
+  ],
+};
+
+/**
  * The one kind of word that may stand between a number and a currency's
  * name: a country's. Any other word there makes the amount unreadable.
  * The adjective is not checked against the currency: "200 Qatari riyals"

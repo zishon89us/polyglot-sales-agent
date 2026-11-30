@@ -4,19 +4,19 @@
   "language": "ar",
   "script": "latin",
   "customer": ["momken al3'i el maw3ed le7ad emta?"],
-  "dimensions": ["E1", "E1-declared", "E8", "E12"],
+  "dimensions": ["E1", "E1-declared", "E8", "E12", "E2", "E4"],
   "expect": {
     "flags": {
       "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]
     },
-    "sent": ["reply"]
+    "sent": ["reply"],
+    "mustState": ["24"]
   },
   "answer": {
-    "reply": "يمكنك إلغاء الموعد أو تغييره مجانا حتى أربع وعشرين ساعة قبل بدايته.",
+    "reply": "يمكنك إلغاء الموعد أو تغييره مجانا حتى 24 ساعة قبل بدايته.",
     "claims": [],
     "flags": [],
     "toolCalls": [],
     "language": "ar"
-  },
-  "issues": ["#361"]
+  }
 }

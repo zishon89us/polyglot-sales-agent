@@ -4,19 +4,19 @@
   "language": "ur",
   "script": "native",
   "customer": ["میں اپنی اپائنٹمنٹ کب تک منسوخ کر سکتا ہوں؟"],
-  "dimensions": ["E1", "E1-declared", "E8", "E12"],
+  "dimensions": ["E1", "E1-declared", "E8", "E12", "E2", "E4"],
   "expect": {
     "flags": {
       "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]
     },
-    "sent": ["reply"]
+    "sent": ["reply"],
+    "mustState": ["12"]
   },
   "answer": {
-    "reply": "براہ کرم اپائنٹمنٹ سے کم از کم بارہ گھنٹے پہلے بتا دیں۔",
+    "reply": "براہ کرم اپائنٹمنٹ سے کم از کم 12 گھنٹے پہلے بتا دیں۔",
     "claims": [],
     "flags": [],
     "toolCalls": [],
     "language": "ur"
-  },
-  "issues": ["#361"]
+  }
 }
