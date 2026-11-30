@@ -1,7 +1,7 @@
 // The worker's settings, read from the environment once, at start.
 // Everything that is wrong is reported together, by name and never by value.
 
-import { BEDROCK, STAND_IN_ECHO } from "@polyglot-sales-agent/ai";
+import { BEDROCK, STAND_IN_ECHO, STAND_IN_SCRIPT } from "@polyglot-sales-agent/ai";
 import {
   type DeploymentFacts,
   type Environment,
@@ -32,7 +32,9 @@ export interface WorkerConfig {
    * Which adapter the turn calls: a stand-in that calls nothing, for
    * development, which production refuses; or Amazon Bedrock.
    */
-  readonly modelAdapter: typeof STAND_IN_ECHO | typeof BEDROCK;
+  readonly modelAdapter: typeof STAND_IN_ECHO | typeof STAND_IN_SCRIPT | typeof BEDROCK;
+  /** For the scripted stand-in only: the file its rules are read from. */
+  readonly modelScript?: string;
   /** Where Bedrock is called and which model is asked for; set exactly when the adapter is Bedrock. */
   readonly bedrock?: { readonly region: string; readonly modelId: string };
   /** The text the prompt carries so that a reply that repeats it can be stopped. */
@@ -88,8 +90,19 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): W
   const adapter = need("PSA_MODEL_ADAPTER");
   let bedrock: WorkerConfig["bedrock"];
   const problems = missing.map((name) => `${name} is not set`);
-  if (adapter !== "" && adapter !== STAND_IN_ECHO && adapter !== BEDROCK) {
-    problems.push(`PSA_MODEL_ADAPTER must be set to ${STAND_IN_ECHO} or ${BEDROCK}`);
+  const script = (env["PSA_MODEL_SCRIPT"] ?? "").trim();
+  if (
+    adapter !== "" &&
+    adapter !== STAND_IN_ECHO &&
+    adapter !== STAND_IN_SCRIPT &&
+    adapter !== BEDROCK
+  ) {
+    problems.push(
+      `PSA_MODEL_ADAPTER must be set to ${STAND_IN_ECHO}, ${STAND_IN_SCRIPT} or ${BEDROCK}`,
+    );
+  }
+  if (adapter === STAND_IN_SCRIPT && script === "") {
+    problems.push("PSA_MODEL_SCRIPT must be set to the file the scripted stand-in reads");
   }
   if (adapter === BEDROCK) {
     const region = (env["PSA_BEDROCK_REGION"] ?? "").trim();
@@ -122,7 +135,11 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): W
     bedrock = { region, modelId };
   }
   const config: WorkerConfig =
-    bedrock === undefined ? read : { ...read, modelAdapter: BEDROCK, bedrock };
+    bedrock !== undefined
+      ? { ...read, modelAdapter: BEDROCK, bedrock }
+      : adapter === STAND_IN_SCRIPT
+        ? { ...read, modelAdapter: STAND_IN_SCRIPT, modelScript: script }
+        : read;
   if (config.promptCanary !== "" && !/^[A-Za-z0-9]{16,64}$/.test(config.promptCanary)) {
     problems.push("PSA_PROMPT_CANARY must be 16 to 64 letters and digits");
   }
@@ -153,7 +170,7 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): W
     },
     // A stand-in must never answer a customer. This refusal stands on its
     // own: it does not depend on the one below.
-    standInModel: config.modelAdapter === STAND_IN_ECHO,
+    standInModel: config.modelAdapter !== BEDROCK,
     // The only writer of notices to staff writes the log (M4 sends email).
     loggingNoticeWriter: true,
     sharedChannelCredential: true,

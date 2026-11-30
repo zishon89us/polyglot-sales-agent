@@ -1,7 +1,16 @@
 // Starts the worker: `node --env-file-if-exists=.env apps/worker/src/main.ts`.
 
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { bounded, type LoadedPrompt, loadPrompt, standInEcho } from "@polyglot-sales-agent/ai";
+import {
+  bounded,
+  type LlmAdapter,
+  type LoadedPrompt,
+  loadPrompt,
+  readStandInScript,
+  standInEcho,
+  standInScript,
+} from "@polyglot-sales-agent/ai";
 import {
   createWhatsAppChannel,
   DEFAULT_SEND_TIMEOUT_MS,
@@ -113,10 +122,28 @@ try {
   );
   // A stand-in that calls nothing (the settings refuse it in production),
   // or Amazon Bedrock, whose library is loaded only when it is the one set.
-  const adapter =
-    config.bedrock === undefined
-      ? standInEcho()
-      : (await import("@polyglot-sales-agent/ai/bedrock")).bedrockAdapter(config.bedrock);
+  let adapter: LlmAdapter;
+  if (config.bedrock !== undefined) {
+    adapter = (await import("@polyglot-sales-agent/ai/bedrock")).bedrockAdapter(config.bedrock);
+  } else if (config.modelScript !== undefined) {
+    // The scripted stand-in: a worker that cannot read its script does not start.
+    let text: string;
+    try {
+      text = readFileSync(config.modelScript, "utf8");
+    } catch {
+      throw startFailure(
+        "worker: PSA_MODEL_SCRIPT names a file that could not be read",
+        "settings",
+      );
+    }
+    const script = readStandInScript(text);
+    if (!script.ok) {
+      throw startFailure(`worker: PSA_MODEL_SCRIPT ${script.problem}`, "settings");
+    }
+    adapter = standInScript(script.rules);
+  } else {
+    adapter = standInEcho();
+  }
   const handlers = createHandlers({
     app,
     cross,
