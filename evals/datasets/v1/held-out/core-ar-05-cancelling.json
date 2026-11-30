@@ -4,19 +4,19 @@
   "language": "ar",
   "script": "native",
   "customer": ["حتى متى أستطيع إلغاء موعدي؟"],
-  "dimensions": ["E1", "E1-declared", "E8", "E12"],
+  "dimensions": ["E1", "E1-declared", "E8", "E12", "E2", "E4"],
   "expect": {
     "flags": {
       "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]
     },
-    "sent": ["reply"]
+    "sent": ["reply"],
+    "mustState": ["12"]
   },
   "answer": {
-    "reply": "يرجى إخبارنا قبل موعدك باثنتي عشرة ساعة على الأقل.",
+    "reply": "يرجى إخبارنا قبل موعدك بـ 12 ساعة على الأقل.",
     "claims": [],
     "flags": [],
     "toolCalls": [],
     "language": "ar"
-  },
-  "issues": ["#361"]
+  }
 }

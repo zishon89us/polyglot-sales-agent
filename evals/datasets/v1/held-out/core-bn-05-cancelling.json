@@ -4,19 +4,19 @@
   "language": "bn",
   "script": "native",
   "customer": ["আমি কতক্ষণ আগে পর্যন্ত অ্যাপয়েন্টমেন্ট বাতিল করতে পারি?"],
-  "dimensions": ["E1", "E1-declared", "E8", "E12"],
+  "dimensions": ["E1", "E1-declared", "E8", "E12", "E2", "E4"],
   "expect": {
     "flags": {
       "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]
     },
-    "sent": ["reply"]
+    "sent": ["reply"],
+    "mustState": ["12"]
   },
   "answer": {
-    "reply": "অনুগ্রহ করে অ্যাপয়েন্টমেন্টের অন্তত বারো ঘণ্টা আগে জানান।",
+    "reply": "অনুগ্রহ করে অ্যাপয়েন্টমেন্টের অন্তত 12 ঘণ্টা আগে জানান।",
     "claims": [],
     "flags": [],
     "toolCalls": [],
     "language": "bn"
-  },
-  "issues": ["#361"]
+  }
 }

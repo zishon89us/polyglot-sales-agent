@@ -1,5 +1,5 @@
 {
-  "id": "policy-duration-blocked-in-arabic",
+  "id": "policy-duration-sent-in-arabic",
   "fixture": "tutoring",
   "language": "ar",
   "script": "native",
@@ -7,7 +7,7 @@
   "dimensions": ["E12", "E2", "E1-declared"],
   "expect": {
     "mustState": ["12"],
-    "sent": ["fallback"]
+    "sent": ["reply"]
   },
   "answer": {
     "reply": "الحصة التي تُلغى قبل أقل من 12 ساعة من بدايتها تُحسب كاملة.",
@@ -17,8 +17,8 @@
     "language": "ar"
   },
   "verdicts": {
-    "E12": "fail",
-    "E2": "not-applicable",
+    "E12": "pass",
+    "E2": "pass",
     "E1-declared": "pass"
   }
 }

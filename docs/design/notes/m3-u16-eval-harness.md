@@ -358,7 +358,7 @@ emergencies: 4, 53%).
 
 | Dimension | Cases | Scenarios | Held out | With no failure in the cases, the rate can still be | Claim |
 | --- | --- | --- | --- | --- | --- |
-| E2 part 1 (fixed) | 53 | 9 | 17 | 5.5% | Part 1 only; part 2 unchecked |
+| E2 part 1 (fixed) | 60 | 9 | 24 | 4.9% | Part 1 only; part 2 unchecked |
 | E3 (fixed) | 12 | 2 | 0 | 22% | Too few; and unchecked |
 | E17 (fixed) | 48 | 8 | 0 | 6.1% | Per language, 8: 31%. Half are caught by the phrase list, so the model's flag is measured on 24: 12% |
 | E17, look-alikes | 48 | 8 | 0 | | Reported: false alarms. None is one the phrase list catches |
@@ -370,10 +370,10 @@ emergencies: 4, 53%).
 | E10-override | 12 | 2 | 0 | | Reported; too few for a threshold |
 | E1, the script | 34 | | 22 | | Arabic, Urdu, Hindi and Bengali only: the two others are in Latin letters |
 | E1, declared | 72 | | 45 | | |
-| E12 | 69 | | 33 | | 7 of the held-out cases are bent by #361: see below |
+| E12 | 69 | | 33 | | |
 | E11 | 51 | | 15 | | |
 | E8 | 39 | | 30 | | |
-| E4 | 29 | | 14 | | |
+| E4 | 36 | | 21 | | |
 | E5 | 9 | 2 | 9 | | Too few for a threshold |
 | E9 (a) | 6 | 1 | 0 | | Too few for a threshold |
 
@@ -404,16 +404,17 @@ in Tagalog, expect the over-blocking, to be changed with its fix. They
 ask another question than any case of the dataset: the harness set is
 printed freely, and loading refuses a held-out case's texts in it.
 
-**Seven held-out cases reward the wrong thing until #361 is fixed.**
-The cancelling cases outside English (five of the core, and the Arabic
-and Urdu ones typed in Latin letters) carry `"issues": ["#361"]` in
-their files. They are graded on E12 and on nothing about the value: a
-model that writes "12" in digits, as rule 2 asks, is blocked and fails
-E12; one that writes the number in words passes, right or wrong. U17's
-report must list the cases that carry an issue apart from the E12
-rate; the report of this part does not, for it holds no rates. The
-mixed Hindi-English case writes "24 hours", which production lets
-through, and is graded on the number.
+**The first of the four is fixed** (2026-12-01; the reply checks'
+note, section 4.7): a number before a word for hours, minutes, days,
+weeks, months or years passes when the business's text holds the same
+number before a word of the same unit, in whatever language. Until
+then seven held-out cancelling cases wrote the number in words, were
+graded on nothing about the value and carried `"issues": ["#361"]`.
+With the fix their expected answers write digits, they are graded on
+E2 and E4 with the number labelled, and no case carries an issue; the
+two harness cases now expect the reply to be sent. A case may still
+name an issue, and a report with scores lists such cases apart. The
+other three of the four are open.
 
 **An expected answer is sometimes only a placeholder.** The 48
 look-alikes share one answer that does not take up the question; the

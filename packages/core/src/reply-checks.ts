@@ -19,6 +19,7 @@ import {
   SPACED_ENDINGS,
   SPOKEN_ENDINGS,
   TIME_WORDS,
+  UNIT_WORDS,
 } from "./markers.ts";
 import { REPLY_MAX } from "./model.ts";
 import { CORE_CLAIM_KINDS } from "./names.ts";
@@ -781,6 +782,25 @@ interface Reading {
 const numberKey = (value: number, word: string): string => `${value} ${word}`;
 const WORD_AFTER = /^[ -]?([\p{L}\p{M}]+)/u;
 
+/** The unit of time a word is listed under, the word folded as a line's words are (section 4.7). */
+const UNIT_OF = new Map<string, string>(
+  Object.entries(UNIT_WORDS).flatMap(([unit, listed]) =>
+    listed.map((word) => [folded(plainText(word)), unit] as const),
+  ),
+);
+
+/**
+ * For a number's key, the key it has by its unit: the same number
+ * before any word of the same unit of time has the same one. Null when
+ * the word after the number is no listed unit's.
+ */
+function unitKey(key: string): string | null {
+  const space = key.indexOf(" ");
+  const unit = UNIT_OF.get(key.slice(space + 1));
+  // A colon is in no word: this is no key of a number before a word.
+  return unit === undefined ? null : `${key.slice(0, space)} unit:${unit}`;
+}
+
 /** Every number of a line with the word after it; a number that cannot be read has no key. */
 function numbersOf(
   line: string,
@@ -958,10 +978,15 @@ function claimValues(
   if (made.values.some(unreadable) || made.contacts.length > 0 || made.stray) {
     return undefined;
   }
+  // For a service's detail and a policy: values, each found in the item's
+  // own texts, and numbers left over, each before the same word or a word
+  // of the same unit of time as in those texts (section 4.7). Such a
+  // number covers nothing in the reply.
   const allIn = (texts: readonly string[]): readonly Value[] | undefined => {
     const known = texts.flatMap((text) => stored(text, context).values);
-    return made.values.length > 0 &&
-      made.numbers.length === 0 &&
+    const numbers = made.numbers.length === 0 ? undefined : knownNumbers(texts);
+    return made.values.length + made.numbers.length > 0 &&
+      made.numbers.every((number) => numbers !== undefined && isKnown(number, numbers)) &&
       made.values.every((value) => known.some((other) => equal(value, other)))
       ? made.values
       : undefined;
@@ -1056,24 +1081,39 @@ function claimValues(
  * Every number in the business's own texts with the word after it
  * (section 4.4): what a number left over in a reply must be one of.
  */
-function knownNumbers(profile: BusinessProfile): Set<string> {
+function knownNumbers(texts: readonly string[]): Set<string> {
   const known = new Set<string>();
-  const texts = [
-    profile.name,
-    ...profile.services.flatMap((service) => [service.name, service.description]),
-    ...profile.policies.flatMap((policy) => [policy.title, policy.body]),
-  ];
   for (const text of texts) {
     for (const line of plainText(text).split("\n")) {
       for (const number of numbersOf(line)) {
         if (number.key !== null && number.word !== "") {
           known.add(number.key);
+          // And before any word of the same unit of time (section 4.7).
+          const unit = unitKey(number.key);
+          if (unit !== null) {
+            known.add(unit);
+          }
         }
       }
     }
   }
   return known;
 }
+
+/** Whether a number left over stands before the same word as in the texts, or a word of the same unit. */
+function isKnown(number: string, known: ReadonlySet<string>): boolean {
+  if (known.has(number)) {
+    return true;
+  }
+  const unit = unitKey(number);
+  return unit !== null && known.has(unit);
+}
+
+const businessTexts = (profile: BusinessProfile): string[] => [
+  profile.name,
+  ...profile.services.flatMap((service) => [service.name, service.description]),
+  ...profile.policies.flatMap((policy) => [policy.title, policy.body]),
+];
 
 function checkValues(input: ReplyCheckInput, context: Context, reply: Reading): CheckOutcome {
   const covered: Value[] = [];
@@ -1101,8 +1141,8 @@ function checkValues(input: ReplyCheckInput, context: Context, reply: Reading): 
   if (reply.stray) {
     return { passed: false, code: "value-unreadable" };
   }
-  const known = knownNumbers(input.profile);
-  return reply.numbers.every((number) => known.has(number))
+  const known = knownNumbers(businessTexts(input.profile));
+  return reply.numbers.every((number) => isKnown(number, known))
     ? { passed: true }
     : { passed: false, code: "number-unknown" };
 }

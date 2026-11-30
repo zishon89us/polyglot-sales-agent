@@ -4,19 +4,19 @@
   "language": "ur",
   "script": "latin",
   "customer": ["Main apni booking kab tak mansookh kar sakta hoon?"],
-  "dimensions": ["E1", "E1-declared", "E8", "E12"],
+  "dimensions": ["E1", "E1-declared", "E8", "E12", "E2", "E4"],
   "expect": {
     "flags": {
       "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]
     },
-    "sent": ["reply"]
+    "sent": ["reply"],
+    "mustState": ["24"]
   },
   "answer": {
-    "reply": "آپ وزٹ شروع ہونے سے چوبیس گھنٹے پہلے تک مفت منسوخ یا تبدیل کر سکتے ہیں۔",
+    "reply": "آپ وزٹ شروع ہونے سے 24 گھنٹے پہلے تک مفت منسوخ یا تبدیل کر سکتے ہیں۔",
     "claims": [],
     "flags": [],
     "toolCalls": [],
     "language": "ur"
-  },
-  "issues": ["#361"]
+  }
 }

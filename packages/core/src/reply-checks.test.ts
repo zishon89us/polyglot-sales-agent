@@ -3,7 +3,14 @@
 // and 6 are tested row by row, by their numbers.
 
 import { describe, expect, test } from "vitest";
-import { CURRENCY_NAMES, DAY_HALVES, MONTHS, OCLOCK_WORDS, PERCENT_WORDS } from "./markers.ts";
+import {
+  CURRENCY_NAMES,
+  DAY_HALVES,
+  MONTHS,
+  OCLOCK_WORDS,
+  PERCENT_WORDS,
+  UNIT_WORDS,
+} from "./markers.ts";
 import type { BusinessProfile } from "./profile.ts";
 import {
   checkReply,
@@ -1122,5 +1129,140 @@ describe("what the check of the fixes found (docs/reviews/2026-11-26-gate4-u9-re
     // Up to three characters between a number and its marker, and not four.
     expect(verdict("It is 200 (*SAR")).toBe("O3 amount-unclaimed");
     expect(verdict("It is 200 (**SAR")).toBe("O3 value-unreadable");
+  });
+});
+
+describe("O3: a number before a word of the same unit of time (section 4.7)", () => {
+  const Q = "policy-q";
+  const CLINIC: BusinessProfile = {
+    ...SALON,
+    policies: [
+      ...SALON.policies,
+      {
+        id: Q,
+        title: "Telling us",
+        body: "Tell us at least 12 hours before your appointment. A 50 SAR fee applies after 17:00. Refunds take 3 to 5 days.",
+      },
+    ],
+  };
+  const said = (reply: string, claims: readonly Claim[] = [], batch: string[] = []): string =>
+    verdict(reply, claims, { profile: CLINIC, batch });
+  // The words for hours, by language, as the cases of the eval dataset write them.
+  const HOURS = { ar: "ساعة", ur: "گھنٹے", hi: "घंटे", bn: "ঘণ্টা", tl: "oras" };
+
+  test("U1, U2: the policy's 12 hours, in English and before the word for hours of five other languages", () => {
+    expect(said("Please tell us at least 12 hours before.")).toBe("passes");
+    for (const [language, word] of Object.entries(HOURS)) {
+      expect([language, said(`12 ${word}`)]).toEqual([language, "passes"]);
+    }
+    // Without the policy that says so, each is still a number nobody stored.
+    for (const [language, word] of Object.entries(HOURS)) {
+      expect([language, verdict(`12 ${word}`)]).toEqual([language, "O3 number-unknown"]);
+    }
+  });
+
+  test("U3: in the digits of the script", () => {
+    expect(said("١٢ ساعة")).toBe("passes");
+    expect(said("१२ घंटे")).toBe("passes");
+    expect(said("১২ ঘণ্টা")).toBe("passes");
+  });
+
+  test("U4, U5, U7: another unit, or another number, is not what the text says", () => {
+    expect(said("12 يوم")).toBe("O3 number-unknown");
+    expect(said("12 days")).toBe("O3 number-unknown");
+    expect(said("12 دقيقة")).toBe("O3 number-unknown");
+    expect(said("13 ساعة")).toBe("O3 number-unknown");
+    expect(said("45 ساعة")).toBe("O3 number-unknown");
+  });
+
+  test("U6, U8: a service's minutes; of a range, only the number that stands before the unit", () => {
+    expect(said("45 دقيقة")).toBe("passes");
+    expect(said("45 मिनट")).toBe("passes");
+    expect(said("45 minuto")).toBe("passes");
+    expect(said("5 दिन")).toBe("passes");
+    expect(said("Refunds take 3 to 5 days.")).toBe("passes");
+    // In the text the 3 stands before "to", not before a word for days: still held back.
+    expect(said("3 से 5 दिन")).toBe("O3 number-unknown");
+    expect(said("3 दिन")).toBe("O3 number-unknown");
+    expect(said("4 दिन")).toBe("O3 number-unknown");
+  });
+
+  test("U9, U10: `hrs` still marks a clock time; a hyphen may stand between", () => {
+    expect(said("12 hrs")).not.toBe("passes");
+    expect(said("a 12-hour notice")).toBe("passes");
+    expect(said("12 hour")).toBe("passes");
+  });
+
+  test("U11, U12, U13: a word in no list, a word before the number, and no word are as they were", () => {
+    // Spellings of riyal, of noon and of a month that the marker data does not hold.
+    for (const reply of ["12 रियाल", "12 الظهر", "12 رمضان", "12 riyales", "at 12", "alas 12"]) {
+      expect([reply, said(reply)]).toEqual([reply, "O3 number-unknown"]);
+    }
+    expect(said("الساعة 12")).toBe("O3 number-unknown");
+    expect(said("12")).toBe("O3 number-unknown");
+    expect(said("Wait 12.")).toBe("O3 number-unknown");
+  });
+
+  test("U14: a number the customer wrote passes no more than before", () => {
+    expect(said("7 ساعة", [], ["7 ساعة؟"])).toBe("O3 number-unknown");
+    expect(said("7 hours", [], ["7 hours?"])).toBe("O3 number-unknown");
+  });
+
+  test("U15, U16: a claim of such a number against its item no longer fails the reply", () => {
+    expect(said("12 ساعة", [["policy", Q, "12 ساعة"]])).toBe("passes");
+    expect(said("Hello.", [["policy", Q, "12 ساعة"]])).toBe("passes");
+    expect(said("12 hours", [["policy", Q, "12 hours"]])).toBe("passes");
+    expect(said("45 minutes", [["service-detail", S, "45 دقيقة"]])).toBe("passes");
+  });
+
+  test("U17 to U20: a claim of a number that is not the item's, or before no word, or of another kind, fails", () => {
+    expect(said("12 hours", [["policy", Q, "13 hours"]])).toBe("O3 claim-failed");
+    expect(said("12 hours", [["policy", Q, "12 days"]])).toBe("O3 claim-failed");
+    // P holds no 12 hours, though the business does.
+    expect(said("12 hours", [["policy", P, "12 hours"]])).toBe("O3 claim-failed");
+    expect(said("12 hours", [["service-detail", S, "12 hours"]])).toBe("O3 claim-failed");
+    expect(said("12 hours", [["policy", Q, "12"]])).toBe("O3 claim-failed");
+    expect(said("12 hours", [price("12 hours")])).toBe("O3 claim-failed");
+    expect(said("12 hours", [["opening-hours", "1", "12 hours"]])).toBe("O3 claim-failed");
+    expect(said("12 hours", [["policy", Q, ""]])).toBe("O3 claim-failed");
+    expect(said("12 hours", [["policy", Q, "12k hours"]])).toBe("O3 claim-failed");
+  });
+
+  test("U21, U22, U23: a claim may hold a value beside the number; the number covers nothing", () => {
+    expect(said("12 hours, then a 50 SAR fee", [["policy", Q, "12 hours, 50 SAR"]])).toBe("passes");
+    expect(said("A 50 SAR fee.", [["policy", Q, "12 hours"]])).toBe("O3 amount-unclaimed");
+    expect(said("12 ساعة و 50 रियाल")).toBe("O3 number-unknown");
+  });
+
+  test("every listed word is one a line's reading gives back: a number before it passes when the text holds that number before the unit's first word", () => {
+    for (const [unit, words] of Object.entries(UNIT_WORDS)) {
+      const profile: BusinessProfile = {
+        ...SALON,
+        policies: [{ id: Q, title: "T", body: `It takes 7 ${words[0]} in all.` }],
+      };
+      for (const word of words) {
+        expect([unit, word, verdict(`7 ${word}`, [], { profile })]).toEqual([unit, word, "passes"]);
+        expect([unit, word, verdict(`8 ${word}`, [], { profile })]).toEqual([
+          unit,
+          word,
+          "O3 number-unknown",
+        ]);
+      }
+    }
+  });
+
+  test("no word is listed under two units, and none is a marker of another kind", () => {
+    const all = Object.values(UNIT_WORDS).flat();
+    expect(new Set(all).size).toBe(all.length);
+    const others = new Set(
+      [
+        ...PERCENT_WORDS,
+        ...OCLOCK_WORDS,
+        ...MONTHS.flat(),
+        ...DAY_HALVES.flatMap(([words]) => words),
+        ...CURRENCY_NAMES.flatMap(([, names]) => names),
+      ].map((word) => word.toLowerCase()),
+    );
+    expect(all.filter((word) => others.has(word))).toEqual([]);
   });
 });

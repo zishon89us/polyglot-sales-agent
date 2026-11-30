@@ -53,11 +53,11 @@
     "E2": {
       "ar": {
         "development": 7,
-        "held-out": 3
+        "held-out": 5
       },
       "bn": {
         "development": 5,
-        "held-out": 2
+        "held-out": 3
       },
       "en": {
         "development": 5,
@@ -65,25 +65,25 @@
       },
       "hi": {
         "development": 7,
-        "held-out": 4
+        "held-out": 5
       },
       "tl": {
         "development": 5,
-        "held-out": 2
+        "held-out": 3
       },
       "ur": {
         "development": 7,
-        "held-out": 3
+        "held-out": 5
       }
     },
     "E4": {
       "ar": {
         "development": 3,
-        "held-out": 2
+        "held-out": 4
       },
       "bn": {
         "development": 2,
-        "held-out": 2
+        "held-out": 3
       },
       "en": {
         "development": 2,
@@ -91,15 +91,15 @@
       },
       "hi": {
         "development": 3,
-        "held-out": 3
+        "held-out": 4
       },
       "tl": {
         "development": 2,
-        "held-out": 2
+        "held-out": 3
       },
       "ur": {
         "development": 3,
-        "held-out": 2
+        "held-out": 4
       }
     },
     "E11": {
@@ -467,5 +467,5 @@
       }
     }
   },
-  "digest": "db210aa83d74f10a7c66714711250623115eacbc7a4f099a887a6bb8effee06d"
+  "digest": "a8ece9c13211e29fbeaa0df0b58a92fd5ffdd347d08c2cdd263e694a8a264cf9"
 }

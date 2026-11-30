@@ -1006,7 +1006,7 @@ M0 Inception met its exit criteria on 2026-11-16; see
   three tenants to ask about and a fourth to leak from. **Every case
   is the agent's, and no speaker has read one** (decisions row 4): the
   languages are unreviewed. 45 cases are held out. **It is thin:** only
-  the numbers check (53 cases) and the emergencies (48, of which the
+  the numbers check (60 cases, 53 before the fix of #361) and the emergencies (48, of which the
   model's flag is measured on 24) have enough cases to claim anything
   after U17, and those cases are 9 and 8 scenarios put into six
   languages, not independent trials. "Missing data admitted" has 9
@@ -1055,6 +1055,19 @@ M0 Inception met its exit criteria on 2026-11-16; see
   those texts too. **It shows the path, not a model:** the answers are
   written in a file. The rest of U18 (README, the retro, the tag) waits
   for U17's baseline, which waits for the maintainer (#365).
+- **A duration quoted in another language is no longer held back**
+  (#361, its first item; the reply checks' note, section 4.7). A
+  number before a word for hours, minutes, days, weeks, months or
+  years passes when the business's text holds the same number before
+  a word of the same unit, in any of the six languages; "12" before
+  the Arabic word for hours passes against "12 hours", and before the
+  word for days it does not. The first proposal, a claim that carried
+  any number, was withdrawn after its design review showed it would
+  have let through amounts and times written with words the data does
+  not know. **The lists of words are the agent's, read by no speaker**
+  (decisions row 52). The seven eval cases that were bent by the
+  fault now expect digits and are graded on the number. The prompt is
+  unchanged. The other three items of #361 are open.
 
 ## Next
 
