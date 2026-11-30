@@ -825,8 +825,33 @@ const FRACTION = new RegExp(
 );
 /** A sign or a hyphen directly before a number. */
 const SIGN = /[-+\u2212\u2010-\u2015]/u;
-/** Where a sentence ends inside a line: a full stop that is no decimal point, and the other marks that end one. */
-const SENTENCE_END = /(?<![0-9])\.|\.(?![0-9])|[;!?\u061b\u061f\u06d4\u0964]/gu;
+/** The marks that may end a sentence inside a line. Whether a full stop does is `sentenceEnds`'. */
+const SENTENCE_END = /[.;!?\u061b\u061f\u06d4\u0964]/gu;
+/** After a full stop: a small letter, or the Arabic "and" alone. The stop was an abbreviation's. */
+const GOES_ON = /^\s+(?:\p{Ll}|\u0648\s)/u;
+
+/**
+ * Where the sentences of a line end. A full stop ends none when it is a
+ * decimal point, when another stop stands beside it (an ellipsis), or
+ * when the line goes on after it in a small letter ("approx. 45").
+ */
+function sentenceEnds(line: string): number[] {
+  return [...line.matchAll(SENTENCE_END)]
+    .map((match) => match.index)
+    .filter((at) => {
+      if (line[at] !== ".") {
+        return true;
+      }
+      const before = line[at - 1] ?? "";
+      const after = line[at + 1] ?? "";
+      return !(
+        (/[0-9]/.test(before) && /[0-9]/.test(after)) ||
+        before === "." ||
+        after === "." ||
+        GOES_ON.test(line.slice(at + 1))
+      );
+    });
+}
 
 /** Where the word after a number ends on its line; the number's own end if no word follows. */
 function wordEnd(line: string, number: { end: number; word: string }): number {
@@ -887,7 +912,7 @@ function leftover(
     if (!whole) {
       sentence += 1;
     }
-    const ends = [...line.matchAll(SENTENCE_END)].map((match) => match.index);
+    const ends = sentenceEnds(line);
     const sentenceAt = (position: number): number =>
       sentence + ends.filter((end) => end < position).length;
     [...ends, line.length].forEach((end, index) => {

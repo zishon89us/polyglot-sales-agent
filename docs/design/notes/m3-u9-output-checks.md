@@ -337,10 +337,12 @@ word, **or a word of the same unit**":
     "12 hours 45");
   - when its sentence holds another number before a word of a unit of
     time, however far off and whatever the unit ("12 hours and 45
-    minutes" is one duration). A sentence ends at a full stop that is
-    no decimal point and at `;`, `!`, `?` and their Arabic, Urdu and
-    Hindi forms; in the business's text also at a new line, in a reply
-    not;
+    minutes" is one duration). A sentence ends at `;`, `!`, `?` and
+    their Arabic, Urdu and Hindi forms, and at a full stop that is no
+    decimal point, has no other stop beside it (an ellipsis) and is
+    not followed by a small letter or the Arabic "and" (an
+    abbreviation's stop); in the business's text also at a new line,
+    in a reply not;
   - when a word for a half, a third or a quarter (a second closed
     list) stands **anywhere in the reply**, or, for a number of the
     business's text, in its sentence. The words are looked for without
@@ -356,8 +358,10 @@ word, **or a word of the same unit**":
   two durations in one sentence ("open 24 hours, 7 days a week" gives
   neither), and every duration in a reply that anywhere holds a word
   of the second list: "half price" in the next sentence holds back
-  "12" before the word for hours, and the Urdu word for a quarter
-  more is also "besides".
+  "12" before the word for hours. Words of that list mean other
+  things too, and hold back as well: the Urdu word for a quarter more
+  is also "besides", the short Arabic word for a half is also "text",
+  and "third" is also an ordinal ("the third visit").
 
 No claim is needed, and none carries a number: nothing in 4.3 about
 what covers a value changes. One thing in 4.6 does: for a claim of
@@ -402,6 +406,13 @@ joined to is held back; seven digits left over fail.
   second part of a duration written in words ("12 hours and thirty
   minutes"), a duration whose parts stand in two sentences, and "twice
   12 hours". In the data's own language all of these passed before.
+- What ends a sentence is judged by its mark, so a duration cut in two
+  by a mark that ends none for a reader passes in part: "12 hours!
+  and 45 minutes"; an abbreviation's stop before a capital or a
+  digit. And in the business's text a new line ends a sentence: a
+  duration that is wrapped over two lines there ("12 hours" and, on
+  the next line, "and 45 minutes") gives "12 hours" as if it stood
+  alone.
 - New: the same number of the same unit anywhere in the business's
   texts is enough: "24 hours" in a policy about cancelling lets a
   reply say "open 24" before the Arabic word for hours.

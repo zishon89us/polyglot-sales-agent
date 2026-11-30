@@ -195,3 +195,74 @@ of being promised.
 | N2 | Fixed for digits: a number does not pass by its unit when its sentence holds another number before a word of a unit of time, however far off, and in a reply a new line ends no sentence. A second part written in words, or in another sentence, is listed under what is let through |
 | N3 | Fixed as proposed: in the business's text the half and the second duration bar a number only in its own sentence, and only a number before a unit of time is a second duration. The salon fixture's text is a test, and the full eval run (all 304 cases, three times) passes |
 | N4 | Said in the note |
+
+## The second narrow review
+
+The first fix had not held, so the second was checked too, by a third
+independent agent with the same limits. It was asked a narrower
+question, and the file says so: since the note now states that a list
+of words cannot be whole, a new spelling that passes is no longer a
+High finding by itself; a High finding is a kind of wrong duration the
+note does not describe, a false statement, or a duration broken that
+the note says passes. Its report, unedited:
+
+NARROW RE-CHECK of commit 4bbea02 (a half anywhere in the reply, a second duration by sentence)
+
+HIGH CRITERIA
+(a) A changed duration passing in a kind the note does not list: none found that is clearly outside the list. One borderline case is M1 below; I rate it Medium because the note's own definition of a sentence covers it.
+(b) Note or tests asserting something false: none found. Every U24–U31 row and rule bullet I probed is true of the code.
+(c) The fix breaking a duration the note says passes: none found. Full eval: 304 cases x 3, 1962 of 1962 verdicts as expected, 0 faults, "Nothing differed". Unit tests: 127 passed.
+
+MEDIUM
+M1. A dot that ends no sentence still splits a compound duration in digits. These pass as 12 hours:
+- "12 ساعة... و 45 دقيقة", "12 ساعة… 45 دقيقة", "12 ساعة .. 45 دقيقة" (ellipsis)
+- "12 ساعة approx. 45 دقيقة", "12 ساعة و approx. 45 دقيقة", "12 ساعة (approx.) و 45 دقيقة", "12 ساعة e.g. 45 دقيقة" (abbreviation dot between the parts)
+- "12 ساعة! و 45 دقيقة"
+By the note's rule ("a full stop that is no decimal point") these are two sentences, so they fall under "parts in two sentences" mechanically, but a reader would not take them so, and the N2 response says "fixed for digits".
+Change: in `SENTENCE_END`, do not count a dot that is next to another dot, or that is followed by a space and then a lower-case letter or a bare Arabic "و". Add "an abbreviation's dot or an ellipsis between the parts" to "What it lets through". Abbreviations cannot be closed fully.
+
+M2. Stored side: a new line or an abbreviation dot inside one stored duration gives a unit key for a part.
+- "Duration: 12 hours\nand 45 minutes" and "12 hours approx. 45 minutes" both let the reply "12 ساعة" pass.
+- The right reply "12 ساعة و 45 دقيقة" is held back for the same stored text (one sentence in the reply).
+- "12 hours\n45 minutes" gives both keys, which is right for a list and wrong for a wrapped line; the code cannot tell which.
+- The note states the newline rule, but its "lets through" list says nothing of a hard-wrapped stored duration.
+Change: on the stored side, do not end a sentence at a new line when the next line begins with a lower-case letter or a joining word; or list it.
+
+LOW
+L1. Unstated costs of the fraction list. "third" as an ordinal holds back the reply ("the third visit … 12 ساعة", "third-party"). So does "نص" in its sense of "text" ("12 ساعة النص", "نصا"), and "Half-day". The note names only "half price" and the Urdu "besides"; these are the same kind and worth naming.
+L2. `NOT_BEFORE_WORD` holds: "halfway", "quarterly", "headquarter", "on behalf", "والربيع", "ونصيحة", "سواء", "ثلاثاء" do not trigger. No over-matching from the prefix or the trailing alef was found.
+
+CHECKS 1–3, AS ASKED
+1. All 18 N1 forms and the five N2 digit forms fail with `number-unknown`. The spelt-out "وثلاثين دقيقة" passes, as listed. N3 behaves as the response says: salon text passes "24 ساعة"; "Open 24 hours, 7 days a week." gives neither 24 nor 7; "2 sessions, 45 minutes" and "45 minutes (2 sessions)" pass 45.
+2. Held back, correctly: "،", "-", "—", brackets, colon, emoji, bullet, "/", "+", a blank line between, "approx." before both parts, "12.5", "12,5", "12 ساعة.45", and mixed-language pairs. "12 hrs. 45" and glued "و45" give `value-unreadable`. Passing as two sentences, as listed: ";", "؛", "؟", "۔", "।", ".\n", and a numbered list "1. …\n2. …".
+3. "3 से 5 दिन", "3-5 दिन", "3 – 5 दिन", "5 दिन", "3 दिन" fail. "12 ساعة" and "12-ساعة" pass (U10's rule). "(12) ساعة", "12، ساعة", "12: ساعة", "12 - ساعة", "+12", "12 ساعة 45", "45 أو 12 ساعة" fail. "~12 ساعة" passes, as noted in the earlier review.
+
+MUTANTS (4, all killed by reply-checks.test.ts)
+- fraction judged by sentence in a reply: killed (U24–27)
+- `other.unit` sentence rule dropped: killed (U24–27, U30)
+- `fractionForm` normalisation dropped: killed (U24–27)
+- new line ends a sentence in replies: killed (U24–27)
+
+MORE WORDS FOR THE LIST
+"ونصفها", "بنصف", "فنصف" (other Arabic prefixes and suffixes), "أرباع", "halves", "quarters".
+
+WHAT I RAN
+- `node evals/src/cli.ts` (52 s) and `pnpm exec vitest run packages/core/src/reply-checks.test.ts`.
+- A temporary probe of about 140 replies and stored texts through `checkReply`, now deleted.
+- Four mutants, restored. `git status` is clean.
+
+COULD NOT JUDGE
+- Whether any word or form in Arabic, Urdu, Hindi, Bengali or Tagalog is natural or correct, including the new list entries (آدھے, आधे, পौन, سওয়া and the rest) and my own probe strings.
+- How often a model writes an ellipsis or an abbreviation inside a duration.
+- `profile.name` is typed as a non-null string, so a reply is always read as "whole"; I did not test an empty name.
+
+### Author's response to the second narrow review
+
+No High finding. What follows is **checked by the author only**.
+
+| Finding | Response |
+| --- | --- |
+| M1 | Fixed in part, as proposed: a full stop with another beside it, or followed by a small letter or the Arabic "and", ends no sentence. An abbreviation's stop before a digit or a capital, and "!" inside a duration, still do: said under what is let through |
+| M2 | Said under what is let through: a duration wrapped over two lines of the business's text |
+| L1 | Said in the note |
+| More words | Not added: the list is for a speaker to read (decisions row 60), and the note says it cannot be whole |

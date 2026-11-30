@@ -1297,6 +1297,15 @@ describe("O3: a number before a word of the same unit of time (section 4.7)", ()
     }
     // Glued to the number, the "and" makes it one that cannot be read.
     expect(said("12 ساعة و45 دقيقة")).toBe("O3 value-unreadable");
+    // A stop that ends no sentence: an ellipsis, and an abbreviation's.
+    for (const reply of [
+      "12 ساعة... و 45 دقيقة",
+      "12 ساعة .. 45 دقيقة",
+      "12 ساعة approx. و 45 دقيقة",
+      "12 ساعة. و 45 دقيقة",
+    ]) {
+      expect([reply, said(reply)]).toEqual([reply, "O3 number-unknown"]);
+    }
     // Two sentences are two things said, and each passes.
     expect(said("يجب الإلغاء قبل 12 ساعة من الموعد. مدة قص الشعر 45 دقيقة.")).toBe("passes");
     expect(said("12 घंटे पहले बताएं। बाल काटने में 45 मिनट लगते हैं।")).toBe("passes");
@@ -1337,6 +1346,9 @@ describe("O3: a number before a word of the same unit of time (section 4.7)", ()
     expect(verdict("12 ساعة", [], withBody("It takes 12 hours and a half."))).toBe(
       "O3 number-unknown",
     );
+    // A decimal point ends no sentence: 12.5 hours is no 12 hours, and no 5.
+    expect(verdict("12 ساعة", [], withBody("It takes 12.5 hours."))).toBe("O3 number-unknown");
+    expect(verdict("12.5 ساعة", [], withBody("It takes 12.5 hours."))).toBe("passes");
     // A new line in a stored text ends a sentence.
     expect(verdict("12 ساعة", [], withBody("Notice: 12 hours\nHalf price on Mondays"))).toBe(
       "passes",
