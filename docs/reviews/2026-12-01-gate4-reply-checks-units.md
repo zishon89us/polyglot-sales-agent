@@ -122,3 +122,76 @@ with digits folded to ASCII (`evals/src/numbers.ts`); a second
 fallback in a row hands the session over (the fallback's note). The
 doubted spellings stay in the lists and are named in the note for a
 speaker.
+
+## The narrow review of the High fix
+
+A second independent agent, with the same limits, checked only the
+fix of R1 and R2 (commit `fix(core): a number passes by its unit only
+when it stands alone`). Its report, unedited:
+
+NARROW RE-CHECK of commit b30aa8d (a number passes by its unit only when it stands alone)
+
+VERDICT
+- R1 does not hold. Every probe named in the finding now fails, but the same changed duration still passes in other spellings and layouts (N1, N2).
+- R2 (the two fixed parts) holds. "ika-5 araw ng buwan" gives `number-unknown`; "17:00 hours" stored gives no key for 17 or 0. "17.30 hours" still passes as 17.3, as the note lists.
+- The fix also takes back #361 for the salon fixture (N3).
+
+N1. High. Half and quarter words outside the closed list still pass as 12 hours, and the note lists none of them.
+- Hindi without nukta: "साढे 12 घंटे"; also "पौन 12 घंटे".
+- Urdu with the other heh or misspelt: "ساڑهے 12 گھنٹے", "ساڑے 12 گھنٹے".
+- Bengali: "সওয়া 12 ঘণ্টা".
+- Arabic: "12 ساعة ونص", "و نص", "والنصف", "ونصفاً", "وثلث", "الا ثلث".
+- Tagalog: "12 oras at kalahating oras".
+- The plain word for half after the unit, in no list: "12 घंटे और आधा (घंटा)", "12 گھنٹے اور آدھا", "12 ঘণ্টা এবং আধা", "12 ঘণ্টা ও অর্ধেক".
+- A line break between the fraction word and the number: "साढ़े\n12 घंटे".
+Change: match fraction words over the whole reply, not the line. Fold nukta and heh variants on both sides. Allow Arabic prefixes (و, ال, وال) and a trailing ا. Add نص, ثلث, आधा, آدھا, আধা, অর্ধেক, সওয়া, पौन, kalahating. A speaker must read the list.
+
+N2. High by your definition (unlisted), though less likely to be written. A compound duration passes once the gap exceeds six characters, crosses a line, or the second number is spelt out. U27 calls this "two things said".
+- "12 ساعة بالإضافة إلى 45 دقيقة", "12 گھنٹے اور مزید 45 منٹ", "12 घंटे और साथ में 45 मिनट", "12 oras at saka 45 minuto".
+- "12 ساعة\nو 45 دقيقة".
+- "12 ساعة وثلاثين دقيقة", "12 घंटे तीस मिनट", "12 oras at tatlumpung minuto".
+Change: on the reply side, treat two unit numbers of different units as one duration unless sentence punctuation stands between them, and look across the line break. Or list it under "lets through". Spelt-out numbers can only be listed.
+
+N3. Medium (fails closed, but undoes the purpose). `parted` is line-wide and applies to stored text.
+- salon.json's policy has "24 hours" and "half the price" on one line, so it gives no unit key. Run directly through `checkReply`, held-out latin-ar-06's answer ("حتى 24 ساعة") gives `number-unknown`; with the second sentence removed it passes.
+- `--fast` does not show this.
+- Any non-duration number nearby also kills a stored key: "60 minutes. 24 hours notice", "Open 24 hours, 7 days", "2 sessions, 45 minutes", "45 minutes (2 sessions)", "For ages 5 and up; 45 minutes".
+- clinic and tutoring durations are unaffected.
+Change: on the stored side, scope the fraction test and the gap to the sentence (split on . ; ؛ ۔ ।), and count as a neighbour only a number that itself has a unit word. Add a test on the salon fixture's text.
+
+N4. Low. The Urdu fraction word "سوا" also means "besides": "اس کے سوا 12 گھنٹے پہلے بتائیں" is held back.
+
+ANSWERS TO THE NUMBERED POINTS
+- English same-word path is unchanged: "12 hours and a half", "12 hours and 45 minutes", "-12 hours" and the "half-price offers" sentence all pass. "12 and a half hours" fails, as before.
+- The Arabic reply with "نصف السعر" is held back; the rule's bullet states this.
+- "12 ساعة، 45 دقيقة" and "12 ساعة. 45 دقيقة" are held back; stated ("two durations close together").
+- Fixed as claimed: 12.5, 12½, 12 1/2, glued "साढ़े12", Urdu digits, "12 ساعات ونصف", "12 oras at 30 minuto", "و45" glued, "12 hours 45", −, –, —, +, "(-12)", x12, 2×12.
+- `wordEnd`: no fault. The word begins at `end + 1` at the earliest and `indexOf` finds that first occurrence; "12 ساعة ساعة 45 دقيقة" is held back.
+- U24 to U29 and the reworded bullets are true of the code and tested, subject to N1 to N3.
+
+NOTED ONLY (number unchanged)
+- These pass: ~12, ≈12, <12, >12, ≥12, ±12, *12, "- 12" with a space, less than / more than / about 12.
+- These also pass: "double 12 ساعة", "12 ساعة مرتين" (twice), "डेढ़ गुना 12 घंटे" (one and a half times).
+
+WHAT I RAN
+- `vitest run packages/core/src/reply-checks.test.ts`: 126 passed.
+- `node evals/src/cli.ts --fast`: 190 cases, 300 of 300 as expected, 0 faults.
+- A temporary probe test of about 150 replies and 23 stored-text cases, and a script on the salon fixture's policy text. Both are deleted; `git status` is clean.
+
+COULD NOT JUDGE
+- Whether the forms in N1 and N2 are natural or correct in Arabic, Urdu, Hindi, Bengali or Tagalog: I cannot vouch for the words.
+- Whether the full (non-fast) eval runs held-out through the checks and would show N3: not run.
+- Mutants: none run.
+
+### Author's response to the narrow review
+
+The first fix did not hold. It was changed as the reviewer proposed,
+and what a list of words cannot close is now said in the note instead
+of being promised.
+
+| Finding | Response |
+| --- | --- |
+| N1 | Fixed as proposed: the words are looked for in the whole reply, without the dot under a letter, with one form of the Urdu h and with the Arabic "and" or article before them; the proposed words are added. Each form of the finding is a test. **And said in the note: the list cannot be whole**, so a half in a word it does not hold passes |
+| N2 | Fixed for digits: a number does not pass by its unit when its sentence holds another number before a word of a unit of time, however far off, and in a reply a new line ends no sentence. A second part written in words, or in another sentence, is listed under what is let through |
+| N3 | Fixed as proposed: in the business's text the half and the second duration bar a number only in its own sentence, and only a number before a unit of time is a second duration. The salon fixture's text is a test, and the full eval run (all 304 cases, three times) passes |
+| N4 | Said in the note |

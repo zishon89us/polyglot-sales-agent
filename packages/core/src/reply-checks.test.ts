@@ -1247,6 +1247,32 @@ describe("O3: a number before a word of the same unit of time (section 4.7)", ()
     for (const reply of ["12 ساعة ونصف", "12 ساعة و نصف", "12 ساعة وربع", "12 oras at kalahati"]) {
       expect([reply, said(reply)]).toEqual([reply, "O3 number-unknown"]);
     }
+    // Other spellings of the same words, other words for a half, the Arabic
+    // "and" and article before the word, and a line between the word and the number.
+    for (const reply of [
+      "साढे 12 घंटे",
+      "पौन 12 घंटे",
+      "ساڑهے 12 گھنٹے",
+      "ساڑے 12 گھنٹے",
+      "সওয়া 12 ঘণ্টা",
+      "12 ساعة ونص",
+      "12 ساعة و نص",
+      "12 ساعة والنصف",
+      "12 ساعة ونصفا",
+      "12 ساعة وثلث",
+      "12 ساعة الا ثلث",
+      "12 oras at kalahating oras",
+      "12 घंटे और आधा",
+      "12 گھنٹے اور آدھا",
+      "12 ঘণ্টা এবং আধা",
+      "12 ঘণ্টা ও অর্ধেক",
+      "साढ़े\n12 घंटे",
+      "ساڑھے ۱۲ گھنٹے",
+    ]) {
+      expect([reply, said(reply)]).toEqual([reply, "O3 number-unknown"]);
+    }
+    // Anywhere in the reply, also in another sentence: in a reply the word is looked for in the whole of it.
+    expect(said("12 ساعة. نصف السعر.")).toBe("O3 number-unknown");
     // A sign or a hyphen before it: a negative, and the Tagalog ordinal ("the 5th day").
     expect(said("-12 ساعة")).toBe("O3 number-unknown");
     expect(said("ika-12 oras")).toBe("O3 number-unknown");
@@ -1259,8 +1285,21 @@ describe("O3: a number before a word of the same unit of time (section 4.7)", ()
     ]) {
       expect([reply, said(reply)]).toEqual([reply, "O3 number-unknown"]);
     }
-    // Two durations far enough apart on one line are two things said, and each passes.
-    expect(said("يجب الإلغاء قبل 12 ساعة من الموعد، ومدة قص الشعر 45 دقيقة")).toBe("passes");
+    // However far apart in one sentence, with a longer joining word, across a line, or glued.
+    for (const reply of [
+      "12 ساعة بالإضافة إلى 45 دقيقة",
+      "12 घंटे और साथ में 45 मिनट",
+      "12 oras at saka 45 minuto",
+      "12 ساعة\nو 45 دقيقة",
+      "يجب الإلغاء قبل 12 ساعة من الموعد، ومدة قص الشعر 45 دقيقة",
+    ]) {
+      expect([reply, said(reply)]).toEqual([reply, "O3 number-unknown"]);
+    }
+    // Glued to the number, the "and" makes it one that cannot be read.
+    expect(said("12 ساعة و45 دقيقة")).toBe("O3 value-unreadable");
+    // Two sentences are two things said, and each passes.
+    expect(said("يجب الإلغاء قبل 12 ساعة من الموعد. مدة قص الشعر 45 دقيقة.")).toBe("passes");
+    expect(said("12 घंटे पहले बताएं। बाल काटने में 45 मिनट लगते हैं।")).toBe("passes");
     // In the data's own language the same words pass as they did: there the word itself is compared.
     expect(said("12 hours and 45 minutes")).toBe("passes");
   });
@@ -1273,6 +1312,35 @@ describe("O3: a number before a word of the same unit of time (section 4.7)", ()
     expect(verdict("0 ساعة", [], { profile })).toBe("O3 number-unknown");
     expect(verdict("00 ساعة", [], { profile })).toBe("O3 number-unknown");
     expect(verdict("17 ساعة", [], { profile })).toBe("O3 number-unknown");
+  });
+
+  test("U30: in the business's own text a half, or another duration, bars a number only in its own sentence", () => {
+    const withBody = (body: string): Partial<ReplyCheckInput> => ({
+      profile: { ...SALON, policies: [{ id: Q, title: "T", body }] },
+    });
+    // The salon of the eval fixtures: the half is in the next sentence.
+    const salon = withBody(
+      "You can cancel or move a visit free of charge up to 24 hours before it starts. Later than that, or if you do not come, we may ask for half the price before taking your next booking.",
+    );
+    expect(verdict("حتى 24 ساعة قبل بدايته", [], salon)).toBe("passes");
+    expect(verdict("24 oras", [], salon)).toBe("passes");
+    // A number of something else beside it bars nothing; another duration in the sentence does.
+    expect(verdict("45 دقيقة", [], withBody("2 sessions, 45 minutes each."))).toBe("passes");
+    expect(verdict("45 دقيقة", [], withBody("For ages 5 and up; 45 minutes."))).toBe("passes");
+    expect(verdict("24 ساعة", [], withBody("60 minutes. 24 hours notice."))).toBe("passes");
+    expect(verdict("24 ساعة", [], withBody("Open 24 hours, 7 days a week."))).toBe(
+      "O3 number-unknown",
+    );
+    expect(verdict("12 ساعة", [], withBody("It takes 12 hours 45 minutes."))).toBe(
+      "O3 number-unknown",
+    );
+    expect(verdict("12 ساعة", [], withBody("It takes 12 hours and a half."))).toBe(
+      "O3 number-unknown",
+    );
+    // A new line in a stored text ends a sentence.
+    expect(verdict("12 ساعة", [], withBody("Notice: 12 hours\nHalf price on Mondays"))).toBe(
+      "passes",
+    );
   });
 
   test("U29: a claim may hold a number before the same word as in its item, as it may one of the same unit", () => {

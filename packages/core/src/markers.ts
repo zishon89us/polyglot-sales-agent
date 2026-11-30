@@ -426,25 +426,40 @@ export const UNIT_WORDS: Readonly<Record<string, readonly string[]>> = {
  * for a half more, a quarter more and a quarter less in Urdu, Hindi and
  * Bengali. On a line with one of them no number passes by its unit
  * (section 4.7): only the word after a number is read, so the half
- * would go unseen. The agent's list, read by no speaker.
+ * would go unseen. The agent's list, read by no speaker, and it
+ * cannot be whole: a half said in a word that is not here is not seen.
+ * Matched without the dot under a letter, with one form of the Urdu
+ * h, and with the Arabic "and" or article before the word.
  */
 export const FRACTION_WORDS: readonly string[] = [
   "half",
   "quarter",
+  "third",
   "نصف",
-  "ونصف",
+  "نص",
   "ربع",
-  "وربع",
+  "ثلث",
   "ساڑھے",
+  "ساڑے",
   "سوا",
   "پونے",
+  "پون",
+  "آدھا",
+  "آدھے",
   "साढ़े",
   "सवा",
   "पौने",
+  "पौन",
+  "आधा",
+  "आधे",
   "সাড়ে",
   "সোয়া",
+  "সওয়া",
   "পৌনে",
+  "আধা",
+  "অর্ধেক",
   "kalahati",
+  "kalahating",
 ];
 
 /**

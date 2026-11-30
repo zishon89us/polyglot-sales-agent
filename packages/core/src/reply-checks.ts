@@ -804,14 +804,29 @@ function unitKey(key: string): string | null {
   return unit === undefined ? null : `${key.slice(0, space)} unit:${unit}`;
 }
 
-const FRACTION_ON_LINE = new RegExp(
-  `${NOT_AFTER_WORD}(?:${words(FRACTION_WORDS)})${NOT_BEFORE_WORD}`,
+/**
+ * A text as words for a half or a quarter are looked for in it: folded,
+ * without the dot under a Devanagari or Bengali letter, and with the
+ * Urdu forms of h as the Arabic one, so that a word written either way
+ * is found.
+ */
+const fractionForm = (text: string): string =>
+  folded(text)
+    .replace(/[\u093c\u09bc]/g, "")
+    .replace(/[\u06be\u06c1]/g, "\u0647");
+const FRACTION = new RegExp(
+  `${NOT_AFTER_WORD}(?:\u0648|\u0627\u0644|\u0648\u0627\u0644)?(?:${[
+    ...new Set(FRACTION_WORDS.map((word) => fractionForm(plainText(word)))),
+  ]
+    .sort((a, b) => b.length - a.length)
+    .map(escaped)
+    .join("|")})\u0627?${NOT_BEFORE_WORD}`,
   "u",
 );
 /** A sign or a hyphen directly before a number. */
 const SIGN = /[-+\u2212\u2010-\u2015]/u;
-/** Two numbers with this many characters or fewer between the first one's word and the second are one thing said. */
-const COMPOUND_GAP = 6;
+/** Where a sentence ends inside a line: a full stop that is no decimal point, and the other marks that end one. */
+const SENTENCE_END = /(?<![0-9])\.|\.(?![0-9])|[;!?\u061b\u061f\u06d4\u0964]/gu;
 
 /** Where the word after a number ends on its line; the number's own end if no word follows. */
 function wordEnd(line: string, number: { end: number; word: string }): number {
@@ -850,6 +865,7 @@ function numbersOf(
 function leftover(
   rest: string,
   context: Context,
+  whole: boolean,
 ): { numbers: string[]; byUnit: boolean[]; stray: boolean } {
   const currency = currencyPatterns(context.currency);
   const strayWords = new RegExp(
@@ -859,16 +875,27 @@ function leftover(
     "u",
   );
   const numbers: string[] = [];
-  const byUnit: boolean[] = [];
+  // What decides whether a number may pass by its unit (section 4.7), for each number kept.
+  const kept: { sentence: number; alone: boolean; unit: boolean }[] = [];
+  // The sentences that hold a word for a half or a quarter.
+  const parted = new Set<number>();
   let stray = false;
   let digits = 0;
+  let sentence = 0;
   for (const line of rest.split("\n")) {
-    const found = numbersOf(line);
-    if (found.length === 0) {
-      continue;
+    // In a reply a new line ends no sentence: a duration may be said across it.
+    if (!whole) {
+      sentence += 1;
     }
-    // A word for a half or a quarter anywhere on the line: the number beside it is not the whole of what is said.
-    const parted = FRACTION_ON_LINE.test(folded(line));
+    const ends = [...line.matchAll(SENTENCE_END)].map((match) => match.index);
+    const sentenceAt = (position: number): number =>
+      sentence + ends.filter((end) => end < position).length;
+    [...ends, line.length].forEach((end, index) => {
+      if (FRACTION.test(fractionForm(line.slice(index === 0 ? 0 : ends[index - 1], end)))) {
+        parted.add(sentence + index);
+      }
+    });
+    const found = numbersOf(line);
     for (const [index, number] of found.entries()) {
       if (
         number.key === null ||
@@ -879,25 +906,43 @@ function leftover(
         stray = true;
       } else {
         numbers.push(number.key);
-        // By its unit only when it stands alone: no sign or hyphen before it
-        // ("-12", "ika-5"), and no other number close after its word or
-        // close before it ("12 hours and 45 minutes" is one duration).
+        // Not alone: a sign or a hyphen before it ("-12", "ika-5"), or
+        // another number joined to it by one word or none ("3 to 5", "3-5",
+        // "12 hours 45").
         const before = found[index - 1];
         const after = found[index + 1];
-        byUnit.push(
-          !parted &&
+        const joined = (first: { end: number; word: string }, second: { start: number }) =>
+          second.start - wordEnd(line, first) <= (first.word === "" ? 3 : 1);
+        kept.push({
+          sentence: sentenceAt(number.start),
+          alone:
             !SIGN.test(line[number.start - 1] ?? "") &&
-            (before === undefined || number.start - wordEnd(line, before) > COMPOUND_GAP) &&
-            (after === undefined || after.start - wordEnd(line, number) > COMPOUND_GAP),
-        );
+            (before === undefined || !joined(before, number)) &&
+            (after === undefined || !joined(number, after)),
+          unit: unitKey(number.key) !== null,
+        });
       }
       digits += line.slice(number.start, number.end).replace(/[^0-9]/g, "").length;
     }
+    sentence += ends.length;
     const lower = folded(line);
-    if (currency.stray.test(lower) || currency.strayCode.test(line) || strayWords.test(lower)) {
+    if (
+      found.length > 0 &&
+      (currency.stray.test(lower) || currency.strayCode.test(line) || strayWords.test(lower))
+    ) {
       stray = true;
     }
   }
+  // By its unit only when it stands alone in what is said: no word for a
+  // half or a quarter (anywhere in a reply; in its sentence, in a stored
+  // text), and no other number before a word of a unit of time in its
+  // sentence ("12 hours and 45 minutes" is one duration).
+  const byUnit = kept.map(
+    (number, index) =>
+      number.alone &&
+      !(whole ? parted.size > 0 : parted.has(number.sentence)) &&
+      !kept.some((other, at) => at !== index && other.unit && other.sentence === number.sentence),
+  );
   // Seven digits left over, in pieces: a long number said in parts.
   return { numbers, byUnit, stray: stray || digits >= LONG_NUMBER_DIGITS };
 }
@@ -920,7 +965,7 @@ function read(text: string, context: Context, name: string | null): Reading {
   const contacts = scanContacts(plain);
   const scanned = scanValues(contacts.rest, context);
   const long = scanLongNumbers(scanned.rest);
-  const left = leftover(withoutListNumbers(long.rest), context);
+  const left = leftover(withoutListNumbers(long.rest), context, name !== null);
   // A word that multiplies, on a line that holds any number at all: the
   // number beside it may have been taken as a value ("150 SAR thousand").
   const multiplied = plain
