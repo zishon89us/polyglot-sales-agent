@@ -421,6 +421,33 @@ export const UNIT_WORDS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
+ * Words that add a part to the number beside them or take one away:
+ * "12 and a half hours", and the words that stand before the number
+ * for a half more, a quarter more and a quarter less in Urdu, Hindi and
+ * Bengali. On a line with one of them no number passes by its unit
+ * (section 4.7): only the word after a number is read, so the half
+ * would go unseen. The agent's list, read by no speaker.
+ */
+export const FRACTION_WORDS: readonly string[] = [
+  "half",
+  "quarter",
+  "نصف",
+  "ونصف",
+  "ربع",
+  "وربع",
+  "ساڑھے",
+  "سوا",
+  "پونے",
+  "साढ़े",
+  "सवा",
+  "पौने",
+  "সাড়ে",
+  "সোয়া",
+  "পৌনে",
+  "kalahati",
+];
+
+/**
  * The one kind of word that may stand between a number and a currency's
  * name: a country's. Any other word there makes the amount unreadable.
  * The adjective is not checked against the currency: "200 Qatari riyals"

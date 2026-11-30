@@ -313,7 +313,9 @@ findings) showed by probes that an amount, a time or a date written
 with a marker the data does not know ("12" before a spelling of riyal,
 of noon or of Ramadan that is in no list) is a number left over today,
 and would have passed on such a claim. This section is the rule that
-replaced it. **It was not reviewed again before its code.**
+replaced it. **It was not reviewed again before its code.** The
+code's review (`docs/reviews/2026-12-01-gate4-reply-checks-units.md`,
+one High finding) added the conditions under "standing alone" below.
 
 **The rule.** The marker data gets a closed list of words for six
 **units of time**: hour, minute, day, week, month and year, in the
@@ -326,10 +328,23 @@ word, **or a word of the same unit**":
   the same number before any listed word of **that same unit**;
 - so "12" before the Arabic word for hours passes when a policy says
   "12 hours"; before the Arabic word for days it does not;
+- **only a number that stands alone passes by its unit**, since only
+  the one word after a number is read. Not when its line holds a word
+  for a half or a quarter (a second closed list: "12 hours and a
+  half", and the words that stand before the number in Urdu, Hindi and
+  Bengali); not with a sign or a hyphen directly before it ("-12", the
+  Tagalog "ika-5"); and not when another number left over stands
+  within six characters after its word, or it stands within six after
+  another's ("12 hours and 45 minutes" is one duration, and so are the
+  two numbers of a range). The same holds for a number of the
+  business's text: it gives its unit only if it stands alone there;
+- in the business's texts a number counts for its unit only if it is
+  left over once the text's values are taken out: the minutes of
+  "17:00 hours" are no number of hours;
 - a word that is in no list is compared as a word, as before. A count
   ("3 sessions", "2 people") in another language than the data's is
-  still held back, and so is the first number of a range ("3 to 5
-  days"), which stands before "to" and not before the unit.
+  still held back, and so are both numbers of a range ("3 to 5
+  days") and two durations said close together.
 
 No claim is needed, and none carries a number: nothing in 4.3 about
 what covers a value changes. One thing in 4.6 does: for a claim of
@@ -354,8 +369,18 @@ joined to is held back; seven digits left over fail.
 - New: the words of the list are the author's, read by no speaker
   (decisions row 52). A word listed under the wrong unit, or a word
   that also means something else, equates two things that differ.
-  Known of the list: the Tagalog words for day and month also mean
-  sun and moon; the Arabic word listed for year also means "general".
+  Known of the list: the Arabic word for hour is also a clock and a
+  watch ("we have 12" of them passes against "12 hours"); the Urdu
+  word for week is also Saturday and the Tagalog one Sunday; the
+  Tagalog words for day, month and hour also mean sun, moon and time;
+  the Bengali word for day is also "give"; the Arabic word listed for
+  year also means "general". Doubted by the code's reviewer as
+  spellings: the Arabic forms ending in ه, the second Bengali
+  spelling of hour, the Tagalog `minutos`. Common forms that are not
+  listed are held back, as before.
+- As before in the data's language, and new across languages: a
+  number of the text that is itself a clock time written without its
+  marker ("close at 17.30 hours") passes as that many hours.
 - New: the same number of the same unit anywhere in the business's
   texts is enough: "24 hours" in a policy about cancelling lets a
   reply say "open 24" before the Arabic word for hours.
@@ -378,7 +403,7 @@ write them.
 | U5 | "13" before the Arabic word for hours | none | fails, `number-unknown` |
 | U6 | "45" before the Arabic word for minutes | none | passes (S) |
 | U7 | "45" before the Arabic word for hours | none | fails |
-| U8 | "5" before the Hindi word for days; "3", the Hindi word for "to", "5" and that word | none | the first passes; the second fails, `number-unknown` on 3: in Q the 3 stands before "to", not before a word for days |
+| U8 | "5" before the Hindi word for days; "3", the Hindi word for "to", "5" and that word | none | both fail, `number-unknown`: in Q the two numbers stand close together and neither stands alone. "3 to 5 days" in English passes as before |
 | U9 | "12 hrs" | none | fails as before: `hrs` is a marker of a clock time (4.1), not a word of this list |
 | U10 | "12-hour" (a hyphen) | none | passes: one space or hyphen may stand between, as in 4.4 |
 | U11 | "12" before a spelling of riyal, of noon or of Ramadan that no list knows | none | fails, `number-unknown`, as before |
@@ -390,10 +415,16 @@ write them.
 | U17 | "12 hours" | policy, Q, "13 hours" | fails, `claim-failed` |
 | U18 | "12 hours" | policy, P, "12 hours" | fails, `claim-failed`: P holds no such number |
 | U19 | "12 hours" | policy, Q, "12" | fails, `claim-failed`: a number before no word |
-| U20 | "12 hours" | price, S, "12 hours"; opening-hours, 1, "12 hours" | each fails, `claim-failed`: only the two kinds take such a number |
+| U20 | "12 hours" | price, S, "12 hours"; opening-hours, 1, "12 hours" | each fails, `claim-failed`: S's price is not 12, and an hour's claim holds clock times only. Neither kind is changed |
 | U21 | "12 hours" and "50 SAR" | policy, Q, "12 hours, 50 SAR" | passes |
 | U22 | "50 SAR" | policy, Q, "12 hours" | fails, `amount-unclaimed`: the number in the claim covers nothing |
 | U23 | "12" before the Arabic word for hours and "50" before a spelling of riyal no list knows | none | fails on 50 |
+| U24 | the Urdu, Hindi or Bengali word for "and a half more" and then "12" before the word for hours; "12", the word for hours and "and a half" in Arabic or Tagalog | none | each fails, `number-unknown` |
+| U25 | "-12" before the Arabic word for hours; "ika-12" before the Tagalog one | none | each fails |
+| U26 | "12", the word for hours, "and", "45", the word for minutes, in Arabic, Hindi or Tagalog | none | fails: one duration, and not one the text holds. In English, "12 hours and 45 minutes" passes as before |
+| U27 | a line that says "12" before the Arabic word for hours and, more than six characters on, "45" before the word for minutes | none | passes: two things said |
+| U28 | "0" or "17" before the Arabic word for hours, when the only text says "17:00 hours" | none | fails |
+| U29 | "3 to 5 days" | policy, Q, "3 to 5 days"; policy, Q, "3 to 6 days" | passes; fails, `claim-failed` |
 
 ## 5. Where a pack registers a claim kind
 

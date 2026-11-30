@@ -6,9 +6,13 @@ import { describe, expect, test } from "vitest";
 import {
   CURRENCY_NAMES,
   DAY_HALVES,
+  DAY_PARTS,
+  FRACTION_WORDS,
   MONTHS,
+  MULTIPLIERS,
   OCLOCK_WORDS,
   PERCENT_WORDS,
+  TIME_WORDS,
   UNIT_WORDS,
 } from "./markers.ts";
 import type { BusinessProfile } from "./profile.ts";
@@ -1175,13 +1179,14 @@ describe("O3: a number before a word of the same unit of time (section 4.7)", ()
     expect(said("45 ساعة")).toBe("O3 number-unknown");
   });
 
-  test("U6, U8: a service's minutes; of a range, only the number that stands before the unit", () => {
+  test("U6, U8: a service's minutes; neither number of a range passes by its unit", () => {
     expect(said("45 دقيقة")).toBe("passes");
     expect(said("45 मिनट")).toBe("passes");
     expect(said("45 minuto")).toBe("passes");
-    expect(said("5 दिन")).toBe("passes");
     expect(said("Refunds take 3 to 5 days.")).toBe("passes");
-    // In the text the 3 stands before "to", not before a word for days: still held back.
+    // In the text the two numbers stand close together and are one thing said: "5 days"
+    // alone would not be what the policy says, and the 3 stands before "to".
+    expect(said("5 दिन")).toBe("O3 number-unknown");
     expect(said("3 से 5 दिन")).toBe("O3 number-unknown");
     expect(said("3 दिन")).toBe("O3 number-unknown");
     expect(said("4 दिन")).toBe("O3 number-unknown");
@@ -1234,6 +1239,49 @@ describe("O3: a number before a word of the same unit of time (section 4.7)", ()
     expect(said("12 ساعة و 50 रियाल")).toBe("O3 number-unknown");
   });
 
+  test("U24 to U27: a half, a quarter, a sign or a second number beside it, and the number does not pass by its unit", () => {
+    // Twelve and a half hours, a quarter past and a quarter to, as Urdu, Hindi and Bengali say them: the word stands before the number.
+    for (const reply of ["ساڑھے 12 گھنٹے", "साढ़े 12 घंटे", "সাড়ে 12 ঘণ্টা", "सवा 12 घंटे", "पौने 12 घंटे"]) {
+      expect([reply, said(reply)]).toEqual([reply, "O3 number-unknown"]);
+    }
+    for (const reply of ["12 ساعة ونصف", "12 ساعة و نصف", "12 ساعة وربع", "12 oras at kalahati"]) {
+      expect([reply, said(reply)]).toEqual([reply, "O3 number-unknown"]);
+    }
+    // A sign or a hyphen before it: a negative, and the Tagalog ordinal ("the 5th day").
+    expect(said("-12 ساعة")).toBe("O3 number-unknown");
+    expect(said("ika-12 oras")).toBe("O3 number-unknown");
+    // Twelve hours and forty-five minutes is another duration than either.
+    for (const reply of [
+      "12 ساعة و 45 دقيقة",
+      "12 घंटे और 45 मिनट",
+      "12 oras at 45 minuto",
+      "12 ساعة 45 دقيقة",
+    ]) {
+      expect([reply, said(reply)]).toEqual([reply, "O3 number-unknown"]);
+    }
+    // Two durations far enough apart on one line are two things said, and each passes.
+    expect(said("يجب الإلغاء قبل 12 ساعة من الموعد، ومدة قص الشعر 45 دقيقة")).toBe("passes");
+    // In the data's own language the same words pass as they did: there the word itself is compared.
+    expect(said("12 hours and 45 minutes")).toBe("passes");
+  });
+
+  test("U28: the minutes of a clock time in the business's text are no number of hours", () => {
+    const profile: BusinessProfile = {
+      ...SALON,
+      policies: [{ id: Q, title: "Closing", body: "We close at 17:00 hours on Fridays." }],
+    };
+    expect(verdict("0 ساعة", [], { profile })).toBe("O3 number-unknown");
+    expect(verdict("00 ساعة", [], { profile })).toBe("O3 number-unknown");
+    expect(verdict("17 ساعة", [], { profile })).toBe("O3 number-unknown");
+  });
+
+  test("U29: a claim may hold a number before the same word as in its item, as it may one of the same unit", () => {
+    expect(said("Refunds take 3 to 5 days.", [["policy", Q, "3 to 5 days"]])).toBe("passes");
+    expect(said("Refunds take 3 to 5 days.", [["policy", Q, "3 to 6 days"]])).toBe(
+      "O3 claim-failed",
+    );
+  });
+
   test("every listed word is one a line's reading gives back: a number before it passes when the text holds that number before the unit's first word", () => {
     for (const [unit, words] of Object.entries(UNIT_WORDS)) {
       const profile: BusinessProfile = {
@@ -1254,15 +1302,22 @@ describe("O3: a number before a word of the same unit of time (section 4.7)", ()
   test("no word is listed under two units, and none is a marker of another kind", () => {
     const all = Object.values(UNIT_WORDS).flat();
     expect(new Set(all).size).toBe(all.length);
+    // Compared as a line's words are: made plain, and in lower case.
+    const plain = (word: string): string => plainText(word).toLowerCase();
     const others = new Set(
       [
         ...PERCENT_WORDS,
         ...OCLOCK_WORDS,
+        ...TIME_WORDS,
+        ...MULTIPLIERS,
+        ...FRACTION_WORDS,
         ...MONTHS.flat(),
         ...DAY_HALVES.flatMap(([words]) => words),
+        ...DAY_PARTS.flatMap(([words]) => words),
         ...CURRENCY_NAMES.flatMap(([, names]) => names),
-      ].map((word) => word.toLowerCase()),
+      ].map(plain),
     );
-    expect(all.filter((word) => others.has(word))).toEqual([]);
+    expect(all.map(plain).filter((word) => others.has(word))).toEqual([]);
+    expect(new Set(all.map(plain)).size).toBe(all.length);
   });
 });
