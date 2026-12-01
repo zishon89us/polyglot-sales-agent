@@ -1068,6 +1068,16 @@ M0 Inception met its exit criteria on 2026-11-16; see
   (decisions row 52). The seven eval cases that were bent by the
   fault now expect digits and are graded on the number. The prompt is
   unchanged. The other three items of #361 are open.
+- **A raw control or format character in a tracked file now fails
+  the check** (#326, G13; promised by the M2 retro): a byte-order
+  mark, a zero-width or directional mark, a soft hyphen, a carriage
+  return or another control character, a line separator, a
+  private-use character, and a file that is no UTF-8. Each is named
+  by its code point and line. One file holds one such character by a
+  listed exception: a reviewer's own example in a report that is kept
+  as returned. It reads the working tree, so a clone that turns line
+  ends into CRLF fails it on every file; odd spaces and variation
+  selectors are not looked for.
 
 ## Next
 
