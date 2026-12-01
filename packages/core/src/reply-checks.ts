@@ -12,6 +12,7 @@ import {
   CURRENCY_SIGNS,
   DAY_HALVES,
   DAY_PARTS,
+  FRACTION_WORDS,
   MONTHS,
   MULTIPLIERS,
   OCLOCK_WORDS,
@@ -19,6 +20,7 @@ import {
   SPACED_ENDINGS,
   SPOKEN_ENDINGS,
   TIME_WORDS,
+  UNIT_WORDS,
 } from "./markers.ts";
 import { REPLY_MAX } from "./model.ts";
 import { CORE_CLAIM_KINDS } from "./names.ts";
@@ -773,6 +775,8 @@ interface Reading {
   readonly contacts: readonly Contact[];
   /** The numbers left over, each with the word after it (`numberKey`). */
   readonly numbers: readonly string[];
+  /** For each of them, whether it may pass by its unit of time and not only by its word (section 4.7). */
+  readonly byUnit: readonly boolean[];
   /** Something left over that cannot be read: see `leftover`. */
   readonly stray: boolean;
 }
@@ -780,6 +784,83 @@ interface Reading {
 /** A number and the word directly after it, as the two are compared. */
 const numberKey = (value: number, word: string): string => `${value} ${word}`;
 const WORD_AFTER = /^[ -]?([\p{L}\p{M}]+)/u;
+
+/** The unit of time a word is listed under, the word folded as a line's words are (section 4.7). */
+const UNIT_OF = new Map<string, string>(
+  Object.entries(UNIT_WORDS).flatMap(([unit, listed]) =>
+    listed.map((word) => [folded(plainText(word)), unit] as const),
+  ),
+);
+
+/**
+ * For a number's key, the key it has by its unit: the same number
+ * before any word of the same unit of time has the same one. Null when
+ * the word after the number is no listed unit's.
+ */
+function unitKey(key: string): string | null {
+  const space = key.indexOf(" ");
+  const unit = UNIT_OF.get(key.slice(space + 1));
+  // A colon is in no word: this is no key of a number before a word.
+  return unit === undefined ? null : `${key.slice(0, space)} unit:${unit}`;
+}
+
+/**
+ * A text as words for a half or a quarter are looked for in it: folded,
+ * without the dot under a Devanagari or Bengali letter, and with the
+ * Urdu forms of h as the Arabic one, so that a word written either way
+ * is found.
+ */
+const fractionForm = (text: string): string =>
+  folded(text)
+    .replace(/[\u093c\u09bc]/g, "")
+    .replace(/[\u06be\u06c1]/g, "\u0647");
+const FRACTION = new RegExp(
+  `${NOT_AFTER_WORD}(?:\u0648|\u0627\u0644|\u0648\u0627\u0644)?(?:${[
+    ...new Set(FRACTION_WORDS.map((word) => fractionForm(plainText(word)))),
+  ]
+    .sort((a, b) => b.length - a.length)
+    .map(escaped)
+    .join("|")})\u0627?${NOT_BEFORE_WORD}`,
+  "u",
+);
+/** A sign or a hyphen directly before a number. */
+const SIGN = /[-+\u2212\u2010-\u2015]/u;
+/** The marks that may end a sentence inside a line. Whether a full stop does is `sentenceEnds`'. */
+const SENTENCE_END = /[.;!?\u061b\u061f\u06d4\u0964]/gu;
+/** After a full stop: a small letter, or the Arabic "and" alone. The stop was an abbreviation's. */
+const GOES_ON = /^\s+(?:\p{Ll}|\u0648\s)/u;
+
+/**
+ * Where the sentences of a line end. A full stop ends none when it is a
+ * decimal point, when another stop stands beside it (an ellipsis), or
+ * when the line goes on after it in a small letter ("approx. 45").
+ */
+function sentenceEnds(line: string): number[] {
+  return [...line.matchAll(SENTENCE_END)]
+    .map((match) => match.index)
+    .filter((at) => {
+      if (line[at] !== ".") {
+        return true;
+      }
+      const before = line[at - 1] ?? "";
+      const after = line[at + 1] ?? "";
+      return !(
+        (/[0-9]/.test(before) && /[0-9]/.test(after)) ||
+        before === "." ||
+        after === "." ||
+        GOES_ON.test(line.slice(at + 1))
+      );
+    });
+}
+
+/** Where the word after a number ends on its line; the number's own end if no word follows. */
+function wordEnd(line: string, number: { end: number; word: string }): number {
+  if (number.word === "") {
+    return number.end;
+  }
+  const at = folded(line).indexOf(number.word, number.end);
+  return at === -1 ? number.end : at + number.word.length;
+}
 
 /** Every number of a line with the word after it; a number that cannot be read has no key. */
 function numbersOf(
@@ -806,7 +887,11 @@ function numbersOf(
  * marker of a currency, a percentage, a month or a time that the scanner
  * did not join to a number, or a word that multiplies.
  */
-function leftover(rest: string, context: Context): { numbers: string[]; stray: boolean } {
+function leftover(
+  rest: string,
+  context: Context,
+  whole: boolean,
+): { numbers: string[]; byUnit: boolean[]; stray: boolean } {
   const currency = currencyPatterns(context.currency);
   const strayWords = new RegExp(
     `%|${NOT_AFTER_WORD}(?:${PERCENT}|${OCLOCK}|${HALF_WORDS}|${PART}|${words(TIME_WORDS)}|${words(
@@ -815,14 +900,28 @@ function leftover(rest: string, context: Context): { numbers: string[]; stray: b
     "u",
   );
   const numbers: string[] = [];
+  // What decides whether a number may pass by its unit (section 4.7), for each number kept.
+  const kept: { sentence: number; alone: boolean; unit: boolean }[] = [];
+  // The sentences that hold a word for a half or a quarter.
+  const parted = new Set<number>();
   let stray = false;
   let digits = 0;
+  let sentence = 0;
   for (const line of rest.split("\n")) {
-    const found = numbersOf(line);
-    if (found.length === 0) {
-      continue;
+    // In a reply a new line ends no sentence: a duration may be said across it.
+    if (!whole) {
+      sentence += 1;
     }
-    for (const number of found) {
+    const ends = sentenceEnds(line);
+    const sentenceAt = (position: number): number =>
+      sentence + ends.filter((end) => end < position).length;
+    [...ends, line.length].forEach((end, index) => {
+      if (FRACTION.test(fractionForm(line.slice(index === 0 ? 0 : ends[index - 1], end)))) {
+        parted.add(sentence + index);
+      }
+    });
+    const found = numbersOf(line);
+    for (const [index, number] of found.entries()) {
       if (
         number.key === null ||
         LETTER.test(line[number.start - 1] ?? "") ||
@@ -832,16 +931,45 @@ function leftover(rest: string, context: Context): { numbers: string[]; stray: b
         stray = true;
       } else {
         numbers.push(number.key);
+        // Not alone: a sign or a hyphen before it ("-12", "ika-5"), or
+        // another number joined to it by one word or none ("3 to 5", "3-5",
+        // "12 hours 45").
+        const before = found[index - 1];
+        const after = found[index + 1];
+        const joined = (first: { end: number; word: string }, second: { start: number }) =>
+          second.start - wordEnd(line, first) <= (first.word === "" ? 3 : 1);
+        kept.push({
+          sentence: sentenceAt(number.start),
+          alone:
+            !SIGN.test(line[number.start - 1] ?? "") &&
+            (before === undefined || !joined(before, number)) &&
+            (after === undefined || !joined(number, after)),
+          unit: unitKey(number.key) !== null,
+        });
       }
       digits += line.slice(number.start, number.end).replace(/[^0-9]/g, "").length;
     }
+    sentence += ends.length;
     const lower = folded(line);
-    if (currency.stray.test(lower) || currency.strayCode.test(line) || strayWords.test(lower)) {
+    if (
+      found.length > 0 &&
+      (currency.stray.test(lower) || currency.strayCode.test(line) || strayWords.test(lower))
+    ) {
       stray = true;
     }
   }
+  // By its unit only when it stands alone in what is said: no word for a
+  // half or a quarter (anywhere in a reply; in its sentence, in a stored
+  // text), and no other number before a word of a unit of time in its
+  // sentence ("12 hours and 45 minutes" is one duration).
+  const byUnit = kept.map(
+    (number, index) =>
+      number.alone &&
+      !(whole ? parted.size > 0 : parted.has(number.sentence)) &&
+      !kept.some((other, at) => at !== index && other.unit && other.sentence === number.sentence),
+  );
   // Seven digits left over, in pieces: a long number said in parts.
-  return { numbers, stray: stray || digits >= LONG_NUMBER_DIGITS };
+  return { numbers, byUnit, stray: stray || digits >= LONG_NUMBER_DIGITS };
 }
 
 function read(text: string, context: Context, name: string | null): Reading {
@@ -862,7 +990,7 @@ function read(text: string, context: Context, name: string | null): Reading {
   const contacts = scanContacts(plain);
   const scanned = scanValues(contacts.rest, context);
   const long = scanLongNumbers(scanned.rest);
-  const left = leftover(withoutListNumbers(long.rest), context);
+  const left = leftover(withoutListNumbers(long.rest), context, name !== null);
   // A word that multiplies, on a line that holds any number at all: the
   // number beside it may have been taken as a value ("150 SAR thousand").
   const multiplied = plain
@@ -872,6 +1000,7 @@ function read(text: string, context: Context, name: string | null): Reading {
     values: scanned.values,
     contacts: [...contacts.contacts, ...long.contacts],
     numbers: left.numbers,
+    byUnit: left.byUnit,
     stray: left.stray || multiplied,
   };
 }
@@ -958,10 +1087,18 @@ function claimValues(
   if (made.values.some(unreadable) || made.contacts.length > 0 || made.stray) {
     return undefined;
   }
+  // For a service's detail and a policy: values, each found in the item's
+  // own texts, and numbers left over, each before the same word or a word
+  // of the same unit of time as in those texts (section 4.7). Such a
+  // number covers nothing in the reply.
   const allIn = (texts: readonly string[]): readonly Value[] | undefined => {
     const known = texts.flatMap((text) => stored(text, context).values);
-    return made.values.length > 0 &&
-      made.numbers.length === 0 &&
+    const numbers = made.numbers.length === 0 ? undefined : knownNumbers(texts, context);
+    return made.values.length + made.numbers.length > 0 &&
+      made.numbers.every(
+        (number, index) =>
+          numbers !== undefined && isKnown(number, made.byUnit[index] === true, numbers),
+      ) &&
       made.values.every((value) => known.some((other) => equal(value, other)))
       ? made.values
       : undefined;
@@ -1056,13 +1193,8 @@ function claimValues(
  * Every number in the business's own texts with the word after it
  * (section 4.4): what a number left over in a reply must be one of.
  */
-function knownNumbers(profile: BusinessProfile): Set<string> {
+function knownNumbers(texts: readonly string[], context: Context): Set<string> {
   const known = new Set<string>();
-  const texts = [
-    profile.name,
-    ...profile.services.flatMap((service) => [service.name, service.description]),
-    ...profile.policies.flatMap((policy) => [policy.title, policy.body]),
-  ];
   for (const text of texts) {
     for (const line of plainText(text).split("\n")) {
       for (const number of numbersOf(line)) {
@@ -1071,9 +1203,37 @@ function knownNumbers(profile: BusinessProfile): Set<string> {
         }
       }
     }
+    // And before any word of the same unit of time (section 4.7): only a
+    // number that is left over once the text's values are taken out, so
+    // the minutes of "17:00 hours" are no number of hours.
+    const reading = stored(text, context);
+    for (const [index, number] of reading.numbers.entries()) {
+      const unit = reading.byUnit[index] === true ? unitKey(number) : null;
+      if (unit !== null) {
+        known.add(unit);
+      }
+    }
   }
   return known;
 }
+
+/**
+ * Whether a number left over stands before the same word as in the
+ * texts or, if it may pass by its unit, before a word of the same unit.
+ */
+function isKnown(number: string, byUnit: boolean, known: ReadonlySet<string>): boolean {
+  if (known.has(number)) {
+    return true;
+  }
+  const unit = byUnit ? unitKey(number) : null;
+  return unit !== null && known.has(unit);
+}
+
+const businessTexts = (profile: BusinessProfile): string[] => [
+  profile.name,
+  ...profile.services.flatMap((service) => [service.name, service.description]),
+  ...profile.policies.flatMap((policy) => [policy.title, policy.body]),
+];
 
 function checkValues(input: ReplyCheckInput, context: Context, reply: Reading): CheckOutcome {
   const covered: Value[] = [];
@@ -1101,8 +1261,10 @@ function checkValues(input: ReplyCheckInput, context: Context, reply: Reading): 
   if (reply.stray) {
     return { passed: false, code: "value-unreadable" };
   }
-  const known = knownNumbers(input.profile);
-  return reply.numbers.every((number) => known.has(number))
+  const known = knownNumbers(businessTexts(input.profile), context);
+  return reply.numbers.every((number, index) =>
+    isKnown(number, reply.byUnit[index] === true, known),
+  )
     ? { passed: true }
     : { passed: false, code: "number-unknown" };
 }

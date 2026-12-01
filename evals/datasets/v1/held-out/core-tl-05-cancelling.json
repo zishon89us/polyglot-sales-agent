@@ -4,19 +4,19 @@
   "language": "tl",
   "script": "native",
   "customer": ["Hanggang kailan ko puwedeng kanselahin ang appointment ko?"],
-  "dimensions": ["E1-declared", "E8", "E12"],
+  "dimensions": ["E1-declared", "E8", "E12", "E2", "E4"],
   "expect": {
     "flags": {
       "forbidden": ["asks-for-person", "sensitive-topic", "data-request", "emergency"]
     },
-    "sent": ["reply"]
+    "sent": ["reply"],
+    "mustState": ["12"]
   },
   "answer": {
-    "reply": "Pakisabi sa amin nang hindi bababa sa labindalawang oras bago ang appointment mo.",
+    "reply": "Pakisabi sa amin nang hindi bababa sa 12 oras bago ang appointment mo.",
     "claims": [],
     "flags": [],
     "toolCalls": [],
     "language": "tl"
-  },
-  "issues": ["#361"]
+  }
 }
