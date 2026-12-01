@@ -15,15 +15,22 @@ const NOT_TEXT = /\.(?:png|jpe?g|gif|ico|webp|pdf|woff2?|ttf|zip|gz)$/i;
 /**
  * A control character other than a new line and a tab, a format
  * character (zero-width and directional marks, the soft hyphen, the
- * byte-order mark) or a private-use one. Unassigned code points are not
- * looked for: which are assigned differs between versions of Node.
+ * byte-order mark), a line or paragraph separator, or a private-use
+ * character.
+ *
+ * Not looked for, though they too can go unseen: a space other than
+ * the plain one (a no-break space is ordinary in text), a variation
+ * selector and other marks that join to the letter before them, the
+ * Hangul fillers, and unassigned code points, which differ between
+ * versions of Node.
  */
-const RAW = /[^\P{Cc}\n\t]|\p{Cf}|\p{Co}/gu;
+const RAW = /[^\P{Cc}\n\t]|\p{Cf}|\p{Co}|\p{Zl}|\p{Zp}/gu;
 
 const KINDS: readonly (readonly [RegExp, string])[] = [
   [/\p{Cc}/u, "control"],
   [/\p{Cf}/u, "format"],
   [/\p{Co}/u, "private-use"],
+  [/[\p{Zl}\p{Zp}]/u, "separator"],
 ];
 
 /**
@@ -64,11 +71,36 @@ export function rawCharactersIn(
   return problems;
 }
 
-/** Every tracked file of the repository that is text. */
-export function checkRawCharacters(root: string): string[] {
-  const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" })
-    .split("\0")
-    .filter((path) => path !== "" && !NOT_TEXT.test(path));
+/**
+ * Every tracked file under a root that is text, **as it is in the
+ * working tree**: what is staged and differs from the file on disk is
+ * not what is read. A link is not followed. Where git cannot list the
+ * files, that is one problem and nothing is read.
+ */
+export function checkRawCharacters(
+  root: string,
+  allowed: readonly (readonly [string, number, string])[] = ALLOWED_RAW,
+): string[] {
+  let listed: string;
+  try {
+    // Each entry: the mode, the object, the stage, a tab and the path.
+    listed = execFileSync("git", ["ls-files", "-s", "-z"], {
+      cwd: root,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  } catch {
+    return ["raw characters: git could not list the tracked files here; nothing was read"];
+  }
+  const tracked = [
+    ...new Set(
+      listed
+        .split("\0")
+        .filter((entry) => entry !== "" && !entry.startsWith("120000 "))
+        .map((entry) => entry.slice(entry.indexOf("\t") + 1)),
+    ),
+  ].filter((path) => !NOT_TEXT.test(path));
   const problems: string[] = [];
   for (const path of tracked) {
     let text: string;
@@ -84,10 +116,10 @@ export function checkRawCharacters(root: string): string[] {
       problems.push(`${path}: is not UTF-8 text; name its ending in NOT_TEXT if it is not text`);
       continue;
     }
-    problems.push(...rawCharactersIn(path, text));
+    problems.push(...rawCharactersIn(path, text, allowed));
   }
   // An exception that excepts nothing is taken out, so the list stays what it says.
-  for (const [file, point] of ALLOWED_RAW) {
+  for (const [file, point] of allowed) {
     let held = false;
     try {
       held = readFileSync(join(root, file), "utf8").includes(String.fromCodePoint(point));
