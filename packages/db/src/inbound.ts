@@ -197,6 +197,17 @@ export const FORWARD = `
     OR ($2 = 'failed' AND status IN ('sending', 'sent')))`;
 
 /**
+ * A customer's text as the database can hold it: PostgreSQL takes no
+ * U+0000 in a text, and one such character would undo the whole
+ * webhook's transaction. The WhatsApp parser removes it already; this
+ * is for every other channel, so that none has to (#328, G11). Only
+ * what the customer wrote is changed: an identifier that held the
+ * character would no longer be the channel's, and still fails.
+ */
+const storable = (text: string | null): string | null =>
+  text === null ? null : text.replaceAll("\u0000", "");
+
+/**
  * Stores one tenant's events from one webhook, in one transaction: each new
  * message with its contact and conversation, and one job per conversation
  * that got a new message. A message already stored is skipped, and queues
@@ -271,10 +282,10 @@ export function storeInbound(
           sessionId,
           message.kind,
           message.channelMessageId,
-          message.body,
+          storable(message.body),
           message.sentAt,
           at,
-          message.buttonPayload ?? null,
+          storable(message.buttonPayload ?? null),
           message.inReplyTo ?? null,
           message.captionOf ?? null,
         ],

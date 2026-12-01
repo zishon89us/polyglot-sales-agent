@@ -239,6 +239,32 @@ describe("storeInbound: a message", () => {
     expect(await jobs()).toHaveLength(1);
   });
 
+  test("U+0000 in a customer's text or a tapped button's payload is taken out, and the webhook's other messages are stored (#328, G11)", async () => {
+    await store([
+      message({ body: "before" }),
+      message({ body: "a\u0000b\u0000" }),
+      message({ kind: "button", body: null, buttonPayload: "core.\u0000person", inReplyTo: null }),
+      message({ body: "after" }),
+    ]);
+    const stored = await administrator.query<{
+      body: string | null;
+      button_payload: string | null;
+    }>("SELECT body, button_payload FROM messages ORDER BY created_at");
+    expect(stored.rows).toEqual([
+      { body: "before", button_payload: null },
+      { body: "ab", button_payload: null },
+      { body: null, button_payload: "core.person" },
+      { body: "after", button_payload: null },
+    ]);
+  });
+
+  test("U+0000 in a message's identifier is not taken out: the webhook is refused whole, as before", async () => {
+    await expect(
+      store([message({ body: "first" }), message({ channelMessageId: "wamid.\u0000X" })]),
+    ).rejects.toThrow();
+    expect(await rows("messages")).toEqual([]);
+  });
+
   test("the same channel identifier in two tenants is two messages, each in its own tenant", async () => {
     const one = message();
     await store([one], "a");
