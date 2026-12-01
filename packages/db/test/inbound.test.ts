@@ -239,31 +239,41 @@ describe("storeInbound: a message", () => {
     expect(await jobs()).toHaveLength(1);
   });
 
-  test("U+0000 in a customer's text or a tapped button's payload is taken out, and the webhook's other messages are stored (#328, G11)", async () => {
+  test("U+0000 in a customer's text is taken out, and the webhook's other messages are stored (#328, G11)", async () => {
     await store([
       message({ body: "before" }),
       message({ body: "a\u0000b\u0000" }),
-      message({ kind: "button", body: null, buttonPayload: "core.\u0000person", inReplyTo: null }),
+      // Nothing but the character: stored empty, and no constraint refuses it.
+      message({ body: "\u0000\u0000" }),
       message({ body: "after" }),
     ]);
-    const stored = await administrator.query<{
-      body: string | null;
-      button_payload: string | null;
-    }>("SELECT body, button_payload FROM messages ORDER BY created_at");
+    const stored = await administrator.query<{ body: string | null; kind: string }>(
+      "SELECT body, kind FROM messages ORDER BY created_at",
+    );
     expect(stored.rows).toEqual([
-      { body: "before", button_payload: null },
-      { body: "ab", button_payload: null },
-      { body: null, button_payload: "core.person" },
-      { body: "after", button_payload: null },
+      { body: "before", kind: "text" },
+      { body: "ab", kind: "text" },
+      { body: "", kind: "text" },
+      { body: "after", kind: "text" },
     ]);
   });
 
-  test("U+0000 in a message's identifier is not taken out: the webhook is refused whole, as before", async () => {
-    await expect(
-      store([message({ body: "first" }), message({ channelMessageId: "wamid.\u0000X" })]),
-    ).rejects.toThrow();
-    expect(await rows("messages")).toEqual([]);
-  });
+  test.each([
+    ["the message's identifier", { channelMessageId: "wamid.\u0000X" }],
+    // Without the character this would be a core button's payload: it is not made into one.
+    ["a tapped button's payload", { kind: "button", body: null, buttonPayload: "core.\u0000stop" }],
+    [
+      "the identifier of the message a tap answers",
+      { kind: "button", body: null, buttonPayload: "core.stop", inReplyTo: "wamid.\u0000Y" },
+    ],
+    ["the customer's identifier", { userId: "US.\u00001" }],
+  ] as [string, Partial<IncomingMessage>][])(
+    "U+0000 in %s is not taken out: the webhook is refused whole, as before",
+    async (_name, overrides) => {
+      await expect(store([message({ body: "first" }), message(overrides)])).rejects.toThrow();
+      expect(await rows("messages")).toEqual([]);
+    },
+  );
 
   test("the same channel identifier in two tenants is two messages, each in its own tenant", async () => {
     const one = message();

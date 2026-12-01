@@ -200,9 +200,15 @@ export const FORWARD = `
  * A customer's text as the database can hold it: PostgreSQL takes no
  * U+0000 in a text, and one such character would undo the whole
  * webhook's transaction. The WhatsApp parser removes it already; this
- * is for every other channel, so that none has to (#328, G11). Only
- * what the customer wrote is changed: an identifier that held the
- * character would no longer be the channel's, and still fails.
+ * does it for the text of any channel (#328, G11). A text that was
+ * nothing else is stored empty, and a turn reads no text in it.
+ *
+ * **The text only.** A button's payload, an identifier, the channel's
+ * name for a type and an error's code are tokens: without the
+ * character they would be other tokens (a payload could become a core
+ * button's), so they are not changed, and one that holds it still
+ * undoes the webhook. A channel must check those itself before it
+ * hands a message over.
  */
 const storable = (text: string | null): string | null =>
   text === null ? null : text.replaceAll("\u0000", "");
@@ -285,7 +291,7 @@ export function storeInbound(
           storable(message.body),
           message.sentAt,
           at,
-          storable(message.buttonPayload ?? null),
+          message.buttonPayload ?? null,
           message.inReplyTo ?? null,
           message.captionOf ?? null,
         ],
