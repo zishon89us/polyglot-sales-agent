@@ -1078,6 +1078,13 @@ M0 Inception met its exit criteria on 2026-11-16; see
   as returned. It reads the working tree, so a clone that turns line
   ends into CRLF fails it on every file; odd spaces and variation
   selectors are not looked for.
+- **A message with U+0000 in its text no longer undoes its webhook**
+  (#328, G11). The store takes the character out of a customer's
+  text, as the WhatsApp parser already did. The text only: a button's
+  payload, an identifier, a type's name or an error's code that holds
+  it is not changed and still undoes the webhook, so a channel must
+  still check those itself. The mock channel's reader does not check
+  all of them (the review's R2, on #328).
 
 ## Next
 
