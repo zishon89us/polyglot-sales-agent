@@ -1580,7 +1580,22 @@ describe("what a turn with the model records (M3 unit U7; design note m3-u7-turn
         // Another worker's claim waits for the row this transaction holds, and gets it when the
         // transaction is undone: before the second transaction can check the lease.
         stolen = administrator.query("UPDATE conversations SET lease_token = gen_random_uuid()");
-        await new Promise((resolve) => setTimeout(resolve, 150));
+        // Not a fixed pause: on a slow machine the claim had not yet come to wait, the
+        // second transaction went first and the test failed (seen once in CI). The tool
+        // fails only once the claim is seen waiting for the row.
+        for (let tries = 0; ; tries += 1) {
+          const waiting = await pool.query<{ n: number }>(
+            `SELECT count(*)::int AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+             WHERE NOT l.granted AND a.datname = current_database()`,
+          );
+          if (waiting.rows[0]?.n === 1) {
+            break;
+          }
+          if (tries > 500) {
+            throw new Error("the other worker's claim never came to wait");
+          }
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
         throw new Error("fails");
       });
       await stolen;
