@@ -862,8 +862,12 @@ describe("the program itself", () => {
           resolve({ status: error === null ? 0 : Number(error.code ?? 1), stdout, stderr });
         },
       );
-      // A program that stops reading early closes its end: not this test's failure.
-      child.stdin?.on("error", () => undefined);
+      // A program that stops reading early closes its end: that, and only that, is not this test's failure.
+      child.stdin?.on("error", (error: NodeJS.ErrnoException) => {
+        if (error.code !== "EPIPE" && error.code !== "ECONNRESET") {
+          throw error;
+        }
+      });
       child.stdin?.end(input ?? "");
     });
   }
@@ -971,6 +975,16 @@ describe("the program itself", () => {
         `ops: --file is larger than ${PROFILE_FILE_MAX_BYTES} bytes`,
       ]);
     }
+    // A file with no end and no size to ask: read only as far as the limit, and refused by
+    // its size. Read whole first, as before, it could not be: there is no whole of it.
+    const endless = await program(
+      ["profile", "load", "--tenant", tenantId, "--file", "/dev/zero", "--as", "Zeeshan"],
+      both,
+    );
+    expect([endless.status, endless.stderr.split("\n")[0]]).toEqual([
+      2,
+      `ops: --file is larger than ${PROFILE_FILE_MAX_BYTES} bytes`,
+    ]);
     // Exactly the most a file may be is read whole, and judged as a profile.
     const most = await program(
       ["profile", "load", "--tenant", tenantId, "--file", "-", "--as", "Zeeshan"],

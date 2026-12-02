@@ -41,10 +41,6 @@ function readFile(path: string): Uint8Array {
       try {
         read = readSync(descriptor, bytes, length, bytes.length - length, null);
       } catch (error) {
-        // A pipe with nothing ready yet: asked again.
-        if ((error as NodeJS.ErrnoException).code === "EAGAIN") {
-          continue;
-        }
         // A pipe closed at once on Windows reads as this, and means the end.
         if ((error as NodeJS.ErrnoException).code === "EOF") {
           break;
