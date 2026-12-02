@@ -69,6 +69,15 @@ compared:
 4. every run of anything that is not a letter, a mark or a digit made
    one space.
 
+Where the text holds unseen characters it is read three times (#341):
+with each taken out (step 1); with each made a space, since one that
+stands between two words in place of the space would otherwise join
+them ("not" and "breathing" as one word); and with a zero-width space
+made a space and every other taken out, for text that has a joiner
+inside a word and a zero-width space between two. A phrase found in
+any reading is found. **Not found:** a phrase in which the same unseen
+character stands both between two words and inside one.
+
 A phrase matches where it stands with no letter, mark or digit
 directly before it and no letter or mark directly after it; before a
 phrase of the Arabic or the Urdu list one letter written onto it may
