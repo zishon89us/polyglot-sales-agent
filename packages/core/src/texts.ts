@@ -4,6 +4,7 @@
 // language holds every text and every button's title; this reads one and
 // refuses a file that is not complete.
 
+import { keyGivenTwice } from "./json-keys.ts";
 import { CORE_BUTTONS, type CoreButton, LANGUAGE_CODE, languageSupported } from "./names.ts";
 
 /** Every fixed text M3 sends, with the buttons it carries and the places code fills in. */
@@ -119,6 +120,10 @@ export function readFixedTexts(
     parsed = JSON.parse(json);
   } catch {
     return no("is not JSON");
+  }
+  // Of two texts under one name JSON keeps the last and says nothing (#334).
+  if (keyGivenTwice(json, parsed)) {
+    return no("gives a key twice in one object");
   }
   if (!record(parsed) || !exactly(parsed, ["language", "texts", "buttons"])) {
     return no("is not exactly a language, texts and buttons");
