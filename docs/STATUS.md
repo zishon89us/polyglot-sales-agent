@@ -1103,8 +1103,9 @@ M0 Inception met its exit criteria on 2026-11-16; see
   character is found** (#341). A zero-width space in place of the
   space joined the two words, and "not breathing" went unseen. The
   text is now also read with such characters as spaces. Not found
-  still: the same unseen character both between two words and inside
-  one.
+  still: an unseen character between two words together with another
+  inside one of them, but for a zero-width space between and a joiner
+  inside.
 
 ## Next
 

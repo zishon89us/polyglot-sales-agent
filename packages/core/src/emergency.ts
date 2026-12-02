@@ -276,8 +276,14 @@ const FINDERS: readonly { readonly list: string; readonly finder: RegExp }[] = O
   ),
 }));
 
-/** A run of format characters: zero-width and directional marks, the soft hyphen. */
-const UNSEEN = /\p{Cf}+/gu;
+/**
+ * A run of characters that the folding takes out and that show as
+ * nothing: format characters (zero-width and directional marks, the soft
+ * hyphen), the others that are ignored by default (variation selectors,
+ * fillers), control characters but the new line and the tab, private-use
+ * ones, the blank Braille pattern and the object replacement character.
+ */
+const UNSEEN = /(?:[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Co}\u2800\uFFFC]|(?![\n\t])\p{Cc})+/gu;
 /** Of them, those that are a space with no width: the zero-width space and the zero-width no-break space. */
 const UNSEEN_SPACE = /[\u200B\uFEFF]+/gu;
 
@@ -297,7 +303,7 @@ export function findEmergency(texts: readonly string[]): { readonly list: string
       ? [joined]
       : [joined.slice(0, EMERGENCY_READ_MAX), joined.slice(-EMERGENCY_READ_MAX)];
   for (const part of parts) {
-    // Read more than once where it holds an unseen character (#341).
+    // Read up to three times where it holds an unseen character (#341).
     // Taken out, as the folding does: one inside a word leaves the word
     // whole. As a space: one that stands between two words in place of
     // the space would otherwise join them, and the phrase would not be

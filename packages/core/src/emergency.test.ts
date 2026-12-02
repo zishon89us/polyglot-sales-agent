@@ -137,7 +137,13 @@ describe("the emergency phrase lists (design note M3 U10a, section 2)", () => {
   });
 
   it("finds a phrase whose words are parted by an unseen character in place of the space, and one with such a character inside a word (#341)", () => {
-    for (const unseen of [0x200b, 0x200c, 0x200d, 0x2060, 0x00ad, 0xfeff, 0x200e, 0x202e]) {
+    for (const unseen of [
+      // Format characters.
+      ...[0x200b, 0x200c, 0x200d, 0x2060, 0x00ad, 0xfeff, 0x200e, 0x202e, 0x061c, 0xe0001],
+      // Others that show as nothing: a variation selector, the combining grapheme joiner,
+      // fillers, control characters, a private-use one, the blank Braille pattern, a pasted object.
+      ...[0xfe0f, 0x034f, 0x3164, 0x115f, 0x0000, 0x001b, 0x007f, 0xe000, 0x2800, 0xfffc],
+    ]) {
       const mark = at(unseen);
       for (const text of [
         `he is not${mark}breathing`,
@@ -156,8 +162,11 @@ describe("the emergency phrase lists (design note M3 U10a, section 2)", () => {
     // as text of a script that writes joiners inside words may hold.
     expect(findEmergency([`not${at(0x200b)}brea${at(0x200d)}thing`])).toEqual({ list: "en" });
     expect(findEmergency([`n${at(0x200c)}ot${at(0xfeff)}breathing`])).toEqual({ list: "en" });
-    // Known, and not found: the same character both between the words and inside one.
+    // Known, and not found: one between the words and one inside a word, unless the one
+    // between is a zero-width space and the one inside is not.
     expect(findEmergency([`not${at(0x200d)}brea${at(0x200d)}thing`])).toBeUndefined();
+    expect(findEmergency([`not${at(0x200d)}brea${at(0x200c)}thing`])).toBeUndefined();
+    expect(findEmergency([`not${at(0xfeff)}brea${at(0x200b)}thing`])).toBeUndefined();
     // No phrase is made of words that were never beside each other, and none of parts of words.
     expect(findEmergency([`nothing${at(0x200b)}breathing${at(0x200b)}room`])).toBeUndefined();
     expect(findEmergency([`kno${at(0x200b)}t breathing`])).toBeUndefined();

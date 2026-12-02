@@ -69,14 +69,27 @@ compared:
 4. every run of anything that is not a letter, a mark or a digit made
    one space.
 
-Where the text holds unseen characters it is read three times (#341):
-with each taken out (step 1); with each made a space, since one that
-stands between two words in place of the space would otherwise join
-them ("not" and "breathing" as one word); and with a zero-width space
-made a space and every other taken out, for text that has a joiner
-inside a word and a zero-width space between two. A phrase found in
-any reading is found. **Not found:** a phrase in which the same unseen
-character stands both between two words and inside one.
+Where the text holds unseen characters it is read up to three times
+(#341): with each taken out (step 1); with each made a space, since
+one that stands between two words in place of the space would
+otherwise join them ("not" and "breathing" as one word); and with a
+zero-width space made a space and every other taken out, for text
+that has a joiner inside a word and a zero-width space between two. A
+phrase found in any reading is found. "Unseen" is here everything
+step 1 takes out that shows as nothing: format characters, variation
+selectors and fillers, control characters, private-use ones, the
+blank Braille pattern and a pasted object's placeholder.
+
+**Not found:** a phrase with an unseen character between two of its
+words and another inside one of them, unless the one between is a
+zero-width space and the one inside is not. Nor one parted by the
+Arabic lengthening stroke, or with a format character that is not
+ignored by default inside a word.
+
+**A false alarm it adds:** the reading with spaces cuts a word at a
+joiner, so the end of one word and the next words can make a phrase
+that nobody wrote ("…not" and "breathing"). No natural example was
+found; the cost of one is a handover.
 
 A phrase matches where it stands with no letter, mark or digit
 directly before it and no letter or mark directly after it; before a
