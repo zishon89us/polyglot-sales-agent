@@ -77,6 +77,18 @@ describe("the price setting", () => {
     expect(readModelPrices(text)).toEqual({ ok: true, prices: {} });
   });
 
+  test("two prices for one model are refused: JSON would keep the last and say nothing (#334)", () => {
+    const one = '{"model-a":{"input":1,"output":2}}';
+    expect(readModelPrices(one)).toMatchObject({ ok: true });
+    expect(
+      readModelPrices('{"model-a":{"input":1,"output":2},"model-a":{"input":9,"output":9}}'),
+    ).toEqual({ ok: false, problem: "gives a key twice in one object" });
+    expect(readModelPrices('{"model-a":{"input":1,"input":9,"output":2}}')).toEqual({
+      ok: false,
+      problem: "gives a key twice in one object",
+    });
+  });
+
   test("an object of names to two prices is read, and cannot be changed afterwards", () => {
     const read = readModelPrices(
       '{"model-a":{"input":3000000,"output":15000000},"vendor.model-b:0":{"output":0,"input":0}}',
@@ -149,10 +161,10 @@ describe("the price setting", () => {
     }
   });
 
-  test("C13: a name written twice takes the last, as JSON reads it (known, not caught)", () => {
+  test("C13: a name written twice is refused (until #334 the last was used, as JSON reads it)", () => {
     expect(readModelPrices('{"m":{"input":1,"output":1},"m":{"input":2,"output":2}}')).toEqual({
-      ok: true,
-      prices: { m: { input: 2, output: 2 } },
+      ok: false,
+      problem: "gives a key twice in one object",
     });
   });
 });

@@ -78,6 +78,20 @@ describe("reading a file (rules F1 to F8)", () => {
 
   test("F1: not JSON, not an object, a key too many or too few", () => {
     expect(problem("{")).toBe("is not JSON");
+    // A key given twice, at any depth: JSON would keep the last and say nothing (#334).
+    const written = JSON.stringify(good());
+    const twice = "gives a key twice in one object";
+    expect(problem(written)).toBe("accepted");
+    expect(problem(written.replace('"texts":{', '"texts":{"fallback":{"body":"Another."},'))).toBe(
+      twice,
+    );
+    expect(problem(written.replace('"buttons":{', '"buttons":{"stop":"Other",'))).toBe(twice);
+    expect(problem(written.replace('{"body":', '{"body":"Another.","body":'))).toBe(twice);
+    expect(problem(`${written.slice(0, -1)},"language":"en"}`)).toBe(twice);
+    // The same name written with an escape is the same key.
+    expect(
+      problem(written.replace('"texts":{', '"texts":{"\\u0066allback":{"body":"Another."},')),
+    ).toBe(twice);
     expect(problem([])).toMatch(/exactly a language/);
     expect(problem(null)).toMatch(/exactly a language/);
     expect(problem({ ...good(), note: "x" })).toMatch(/exactly a language/);

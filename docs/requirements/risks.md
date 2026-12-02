@@ -14,7 +14,7 @@ Owner is who must act: **Agent** (the AI agent, through the repository) or
 | ID | Risk | Likelihood | Impact | Mitigation | Owner |
 | --- | --- | --- | --- | --- | --- |
 | R-P1 | Owners do not see enough lost sales from slow replies to pay for the product (assumption A1) | Medium | High | Run a pilot that measures reply time and booking rate before and after; do not build beyond v1.0.0 without it | Maintainer |
-| R-P2 | Customers distrust or ignore a disclosed automated assistant (A2) | Medium | Medium | Keep handover one message away; measure drop-off after the disclosure message in the pilot | Maintainer |
+| R-P2 | Customers distrust or ignore a disclosed automated assistant (A2) | Medium | Medium | Keep handover one message away; measure drop-off after the message that carries the disclosure in the pilot | Maintainer |
 | R-P3 | Deferred with the `cod-confirm` pack: chat confirmation may not reduce refused cash-on-delivery parcels | Medium | High | Re-assess when v1.1 is planned | Maintainer |
 | R-P4 | Owners do not keep prices and hours current, so answers go stale | High | High | Each item shows when it was last updated (US-D2); when data is missing the assistant says so and offers a person (US-C4) | Agent |
 | R-P5 | The market already has established shared-inbox and chatbot products | High | Medium | Stay narrow: two jobs finished end to end, any language, grounded answers; do not build a general inbox | Maintainer |

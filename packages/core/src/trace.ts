@@ -3,6 +3,8 @@
 // 4). The patterns here are the ones the table checks: the client refuses
 // before a call what the table would refuse after it.
 
+import { keyGivenTwice } from "./json-keys.ts";
+
 /** A prompt's name: the name of its folder. */
 export const PROMPT_NAME = /^[a-z][a-z0-9-]{0,39}$/;
 /** The largest version a prompt may have. */
@@ -95,6 +97,10 @@ export function readModelPrices(
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     return { ok: false, problem: "is not an object of model names to prices" };
+  }
+  // Two prices for one model: JSON would keep the last and say nothing.
+  if (keyGivenTwice(text, parsed)) {
+    return { ok: false, problem: "gives a key twice in one object" };
   }
   const entries = Object.entries(parsed);
   if (entries.length > MODEL_PRICES_MAX) {

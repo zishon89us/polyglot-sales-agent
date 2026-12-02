@@ -168,7 +168,7 @@ and turned into a number.
 | C10a | A count of 10^9 + 1 (no model makes one; an adapter's fault or a unit slip) | Null. The counts are stored as they came |
 | C11 | The setting is not JSON, is not an object of names to two prices, has a price that is negative, fractional, over 10^9, or not a number, a name that is not a model's name, an unknown key, or more than 100 names | **The worker does not start,** and says which setting. A wrong price is worse than no price |
 | C12 | The setting is absent, empty, or `{}` | No prices: every cost is null. This is the state until U17 |
-| C13 | A name is written twice in the JSON | The last is used, as JSON reads it. Known, and not caught |
+| C13 | A name is written twice in the JSON | Refused: "gives a key twice in one object" (since #334; before it the last was used, as JSON reads it, known and not caught) |
 | C14 | A price is set after calls were made with none | Their cost stays null: a trace is never changed. The counts are there for a report to work from |
 | C15 | The cost of a session is asked for | One function gives the sum of the costs that are known **and how many of the session's calls have none.** No other code sums costs, so the number is never shown without what it leaves out |
 
