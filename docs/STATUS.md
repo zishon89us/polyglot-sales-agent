@@ -1106,6 +1106,11 @@ M0 Inception met its exit criteria on 2026-11-16; see
   still: an unseen character between two words together with another
   inside one of them, but for a zero-width space between and a joiner
   inside.
+- **Proposed and not built: applying a STOP that no turn read**
+  (#343). Its design review found two High faults and two questions
+  for the maintainer (decisions row 61). The code is unchanged: such a
+  STOP, which needs the worker to have been down for a day, is still
+  marked and not applied.
 
 ## Next
 
