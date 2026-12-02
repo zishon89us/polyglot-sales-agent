@@ -8,7 +8,7 @@
 // Exit status: 0 done; 1 failed; 2 written wrongly; 3 done, but the second
 // row of the record could not be written.
 
-import { readFileSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { PROFILE_FILE_MAX_BYTES } from "@polyglot-sales-agent/core";
 import {
   APP_ROLE,
@@ -20,13 +20,47 @@ import {
 } from "@polyglot-sales-agent/db";
 import { type Prepared, prepare, RecordIncomplete, USAGE, UsageError } from "./commands.ts";
 
-/** Reads a file named on the command line, or standard input for `-`. */
+/**
+ * Reads a file named on the command line, or standard input for `-`.
+ * Never more than one byte past the most a file may be: a file's size is
+ * asked first, and what has no size to ask (a pipe, a device) is read
+ * only that far (#324, G15).
+ */
 function readFile(path: string): Uint8Array {
-  const bytes = readFileSync(path === "-" ? 0 : path);
-  if (bytes.length > PROFILE_FILE_MAX_BYTES) {
-    throw new UsageError(`--file is larger than ${PROFILE_FILE_MAX_BYTES} bytes`);
+  const tooLarge = () => new UsageError(`--file is larger than ${PROFILE_FILE_MAX_BYTES} bytes`);
+  const descriptor = path === "-" ? 0 : openSync(path, "r");
+  try {
+    const stats = fstatSync(descriptor);
+    if (stats.isFile() && stats.size > PROFILE_FILE_MAX_BYTES) {
+      throw tooLarge();
+    }
+    const bytes = Buffer.alloc(PROFILE_FILE_MAX_BYTES + 1);
+    let length = 0;
+    while (length < bytes.length) {
+      let read: number;
+      try {
+        read = readSync(descriptor, bytes, length, bytes.length - length, null);
+      } catch (error) {
+        // A pipe closed at once on Windows reads as this, and means the end.
+        if ((error as NodeJS.ErrnoException).code === "EOF") {
+          break;
+        }
+        throw error;
+      }
+      if (read === 0) {
+        break;
+      }
+      length += read;
+    }
+    if (length > PROFILE_FILE_MAX_BYTES) {
+      throw tooLarge();
+    }
+    return bytes.subarray(0, length);
+  } finally {
+    if (descriptor !== 0) {
+      closeSync(descriptor);
+    }
   }
-  return bytes;
 }
 
 const argv = process.argv.slice(2);

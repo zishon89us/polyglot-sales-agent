@@ -228,8 +228,15 @@ export function prepare(argv: readonly string[], readFile: FileReader): Prepared
       args: Readonly<Record<string, string>>,
       action: (cross: Database, app: AppHandle) => Promise<{ value: T; subjectId?: string }>,
       print: (value: T, output: Output) => void,
+      /** The command also works as the application role: asked for before its first row is written. */
+      needsApp = false,
     ): Prepared =>
     async (cross, output, app) => {
+      if (needsApp) {
+        // Throws if that role's address is not set: before the record's first
+        // row, so that a command that could never run leaves no record of a try (#324, G16).
+        app();
+      }
       let incomplete = false;
       const value = await recorded(
         cross,
@@ -497,6 +504,7 @@ export function prepare(argv: readonly string[], readFile: FileReader): Prepared
         output.out(`policies: ${counts(change.policies)}`);
         output.out(`size: ${read.size} of ${PROFILE_BUDGET} characters`);
       },
+      true,
     );
   }
 
@@ -567,6 +575,7 @@ export function prepare(argv: readonly string[], readFile: FileReader): Prepared
         );
         output.out(`channel: ${state.channelConnected ? "connected" : "not connected"}`);
       },
+      true,
     );
   }
 

@@ -2,8 +2,11 @@
 
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PROFILE_FILE_MAX_BYTES } from "@polyglot-sales-agent/core";
 import * as dbMain from "@polyglot-sales-agent/db";
 import {
   APP_ROLE,
@@ -859,6 +862,12 @@ describe("the program itself", () => {
           resolve({ status: error === null ? 0 : Number(error.code ?? 1), stdout, stderr });
         },
       );
+      // A program that stops reading early closes its end: that, and only that, is not this test's failure.
+      child.stdin?.on("error", (error: NodeJS.ErrnoException) => {
+        if (error.code !== "EPIPE" && error.code !== "ECONNRESET") {
+          throw error;
+        }
+      });
       child.stdin?.end(input ?? "");
     });
   }
@@ -928,12 +937,64 @@ describe("the program itself", () => {
       new URL("../../../packages/core/fixtures/profile.salon.ar.json", import.meta.url),
     );
     const argv = ["profile", "load", "--tenant", tenantId, "--file", fixture, "--as", "Zeeshan"];
+    const rowsBefore = await administrator.query("SELECT count(*)::int AS n FROM operator_log");
     const without = await program(argv, { PSA_DB_CROSS_URL: database.url(CROSS_ROLE) });
     expect(without).toEqual({
       status: 1,
       stdout: "",
       stderr: "ops: PSA_DB_APP_URL is not set, and this command needs it\n",
     });
+    // Found before the record's first row: a command that could never run leaves no record of a try (#324, G16).
+    const show = await program(["profile", "show", "--tenant", tenantId, "--as", "Zeeshan"], {
+      PSA_DB_CROSS_URL: database.url(CROSS_ROLE),
+      PSA_DB_APP_URL: "  ",
+    });
+    expect(show.stderr).toBe("ops: PSA_DB_APP_URL is not set, and this command needs it\n");
+    expect((await administrator.query("SELECT count(*)::int AS n FROM operator_log")).rows).toEqual(
+      rowsBefore.rows,
+    );
+    // A file too large is refused by its size, and what is piped in is read only that far (#324, G15).
+    const large = join(mkdtempSync(join(tmpdir(), "ops-")), "large.json");
+    writeFileSync(large, Buffer.alloc(PROFILE_FILE_MAX_BYTES + 1, 0x20));
+    const both = {
+      PSA_DB_CROSS_URL: database.url(CROSS_ROLE),
+      PSA_DB_APP_URL: database.url(APP_ROLE),
+    };
+    for (const [file, input] of [
+      [large, undefined],
+      ["-", Buffer.alloc(PROFILE_FILE_MAX_BYTES + 1, 0x20)],
+      ["-", Buffer.alloc(8 * PROFILE_FILE_MAX_BYTES, 0x20)],
+    ] as const) {
+      const refused = await program(
+        ["profile", "load", "--tenant", tenantId, "--file", file, "--as", "Zeeshan"],
+        both,
+        input,
+      );
+      expect([refused.status, refused.stderr.split("\n")[0]]).toEqual([
+        2,
+        `ops: --file is larger than ${PROFILE_FILE_MAX_BYTES} bytes`,
+      ]);
+    }
+    // A file with no end and no size to ask: read only as far as the limit, and refused by
+    // its size. Read whole first, as before, it could not be: there is no whole of it.
+    const endless = await program(
+      ["profile", "load", "--tenant", tenantId, "--file", "/dev/zero", "--as", "Zeeshan"],
+      both,
+    );
+    expect([endless.status, endless.stderr.split("\n")[0]]).toEqual([
+      2,
+      `ops: --file is larger than ${PROFILE_FILE_MAX_BYTES} bytes`,
+    ]);
+    // Exactly the most a file may be is read whole, and judged as a profile.
+    const most = await program(
+      ["profile", "load", "--tenant", tenantId, "--file", "-", "--as", "Zeeshan"],
+      both,
+      Buffer.alloc(PROFILE_FILE_MAX_BYTES, 0x20),
+    );
+    expect(most.stderr).not.toContain("is larger than");
+    expect((await administrator.query("SELECT count(*)::int AS n FROM operator_log")).rows).toEqual(
+      rowsBefore.rows,
+    );
     const loaded = await program(argv, {
       PSA_DB_CROSS_URL: database.url(CROSS_ROLE),
       PSA_DB_APP_URL: database.url(APP_ROLE),
