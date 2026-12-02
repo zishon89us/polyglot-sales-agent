@@ -1085,6 +1085,12 @@ M0 Inception met its exit criteria on 2026-11-16; see
   it is not changed and still undoes the webhook, so a channel must
   still check those itself. The mock channel's reader does not check
   all of them (the review's R2, on #328).
+- **Two faults of the operator's program** (#324, G15 and G16). A
+  file is no longer read whole before its size is judged: a file's
+  size is asked first, and what is piped in is read only one byte past
+  the most a file may be. And a command that needs the tenant's role
+  finds its address missing before the record's first row is written,
+  not after.
 
 ## Next
 
