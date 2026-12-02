@@ -276,6 +276,17 @@ const FINDERS: readonly { readonly list: string; readonly finder: RegExp }[] = O
   ),
 }));
 
+/**
+ * A run of characters that the folding takes out and that show as
+ * nothing: format characters (zero-width and directional marks, the soft
+ * hyphen), the others that are ignored by default (variation selectors,
+ * fillers), control characters but the new line and the tab, private-use
+ * ones, the blank Braille pattern and the object replacement character.
+ */
+const UNSEEN = /(?:[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Co}\u2800\uFFFC]|(?![\n\t])\p{Cc})+/gu;
+/** Of them, those that are a space with no width: the zero-width space and the zero-width no-break space. */
+const UNSEEN_SPACE = /[\u200B\uFEFF]+/gu;
+
 /** Of a batch longer than twice this, in UTF-16 units, this much of its beginning and of its end is read. */
 export const EMERGENCY_READ_MAX = 10_000;
 
@@ -292,10 +303,21 @@ export function findEmergency(texts: readonly string[]): { readonly list: string
       ? [joined]
       : [joined.slice(0, EMERGENCY_READ_MAX), joined.slice(-EMERGENCY_READ_MAX)];
   for (const part of parts) {
-    const folded = emergencyFolded(part);
-    for (const { list, finder } of FINDERS) {
-      if (finder.test(folded)) {
-        return { list };
+    // Read up to three times where it holds an unseen character (#341).
+    // Taken out, as the folding does: one inside a word leaves the word
+    // whole. As a space: one that stands between two words in place of
+    // the space would otherwise join them, and the phrase would not be
+    // found. And each by its kind: a zero-width space as the space it
+    // is, the others (the joiners that Urdu and Bengali write inside a
+    // word, the soft hyphen, the marks of direction) taken out. A
+    // phrase found in any reading is found.
+    const readings = new Set([part, part.replace(UNSEEN, " "), part.replace(UNSEEN_SPACE, " ")]);
+    for (const reading of readings) {
+      const folded = emergencyFolded(reading);
+      for (const { list, finder } of FINDERS) {
+        if (finder.test(folded)) {
+          return { list };
+        }
       }
     }
   }
