@@ -1,6 +1,8 @@
 // Whether a JSON text gives a key twice in one object. `JSON.parse` keeps
 // the last of two and says nothing, so a file a person edits could hold
 // two prices, or two texts, under one name and be read as if it held one.
+// Used by the readers of a profile file, of a fixed-texts file and of the
+// model's price list.
 // Which key is not known: only that the text writes more keys than the
 // parsed value holds.
 

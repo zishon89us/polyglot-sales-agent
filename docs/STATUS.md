@@ -1094,8 +1094,11 @@ M0 Inception met its exit criteria on 2026-11-16; see
 - **A fixed-texts file that gives a key twice is refused** (#334).
   JSON keeps the last of two and says nothing, so a file could hold
   two texts under one name and be read as if it held one. The profile
-  file's reader already refused this; the two now share the check.
-  The glossary no longer lists the disclosure as a message of its own.
+  file's reader already refused this; the check is now shared, and
+  the model's price list (`PSA_MODEL_PRICES`) is read with it too.
+  Not covered: the scripted stand-in's file and the eval cases' files,
+  which no deployment reads. The glossary no longer lists the
+  disclosure as a message of its own.
 
 ## Next
 
