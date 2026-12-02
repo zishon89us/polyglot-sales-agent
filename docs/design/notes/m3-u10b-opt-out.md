@@ -35,7 +35,9 @@ notices to staff (plan, question 2). Issue #309 is closed by that part.
   arrives outside the 24-hour window or is left in a session that a
   new one ends (both need the worker to have been down for a day);
   in a voice note or a picture; by the channel's own block or report
-  button, which this system never sees (#343).
+  button, which this system never sees (#343). Applying a keyword or
+  a tap in the first two cases was proposed and stopped at its design
+  review (section 3a).
 - **The opt-out is on the contact**, not on the number: a deleted
   contact's opt-out is kept by a hash only from M5.
 - **Little is kept of a stop**: the time on the contact, which a start
@@ -121,6 +123,71 @@ before left. Then:
 The confirmation is a `system-reply` with its button, in the language
 the other fixed texts are picked in. It carries the disclosure when it
 is the first message of its session to be sent.
+
+### 3a. A stop in a message that no turn reads (#343; proposed 2026-12-03, **not built**)
+
+**State: a proposal, reviewed and stopped.** Its design review
+(`docs/reviews/2026-12-03-m3-u10b-swept-stop-design.md`) found two
+High faults in it as written below: a turn's own batch would be
+applied silently by the sweep inside `takeConsent`, and the contact
+would be locked with the conversation held in more places, against
+the webhook's order, which can undo a webhook. It also raised two
+questions that are the maintainer's (decisions row 61). **The code
+does what section 1 says: a stop that no turn reads is not applied.**
+The text below is kept as what was proposed, not as what is so.
+
+Step 5 runs in a turn. Two places mark a customer's messages as dealt
+with without a turn ever reading them, and a stop among them was
+marked and **not applied** (section 1; the design review's D4):
+
+- **the window is closed** when the turn begins (`beginTurn`): the
+  customer's last message is over 24 hours old, so nothing may be
+  sent, and every waiting message of the session is marked;
+- **the session has ended** (`openSession`): its last message is over
+  24 hours old, and the customer messages nobody dealt with are
+  marked.
+
+Both need the worker to have been down, or the queue stuck, for a
+day. But an opt-out is the one message whose effect does not expire:
+a customer who wrote STOP must not get the next message the business
+starts because the system was down when they wrote it.
+
+**The rule.** Before either place marks the messages, the stop and
+start keywords and taps among them are applied to the contact, in the
+order the messages came, each judged against what the one before
+left, exactly as step 5 applies a batch's (K1 to K5; the same
+function). What differs from step 5:
+
+- **Nothing is told.** No confirmation is stored: where the window is
+  closed nothing may be sent, and an ended session takes no message.
+  The customer who opted out learns it from no longer being written
+  to; the one who asked to start again is not told either.
+- **The emergency text and every other step of the order are not
+  applied** to these messages, as before: only consent is.
+- Where the window is closed the turn's result says what changed, and
+  the worker logs it as it logs a turn's (`opted-out`, `opted-in`,
+  with how: a keyword or a tap). Where a session ends the change is
+  made and **not logged**: that place is reached from the webhook and
+  from every turn, and none of them is told. The time is on the
+  contact.
+
+| # | Messages marked without a turn | Contact before | Result |
+| --- | --- | --- | --- |
+| Z1 | "STOP" (window closed) | not opted out | opted out at that moment; no confirmation; the messages marked; the turn's result names the change; logged |
+| Z2 | "STOP" (the session ended) | not opted out | opted out; no confirmation; marked; not logged |
+| Z3 | a tap on the stop button, either place | not opted out | opted out, by the tap |
+| Z4 | "STOP", then "START" | not opted out | opted out, then in again: not opted out at the end |
+| Z5 | "START", then "STOP" | opted out | opted out at the end, at the later moment |
+| Z6 | "START" | not opted out | nothing changes (K4: a start from a contact who is not opted out is not a consent message) |
+| Z7 | "STOP" | opted out | stays opted out; the time of the first stop is kept |
+| Z8 | "please stop sending me things" | not opted out | nothing changes: not a keyword (section 2), and no model reads it |
+| Z9 | a text with no keyword; a picture; nothing at all | either | nothing changes, as before |
+| Z10 | "STOP" in a message already dealt with | not opted out | nothing changes: only the messages being marked are read |
+| Z11 | "STOP" in a session of another contact, or of another tenant | not opted out | nothing changes for this contact |
+
+**What is still not applied** (section 1, unchanged): a stop in a
+voice note or a picture; a stop in free text where no model is
+called; the channel's own block button.
 
 ## 4. Free text: the model's two flags (US-C7, 2 and 7)
 
