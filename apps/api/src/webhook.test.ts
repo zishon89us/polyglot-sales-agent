@@ -842,6 +842,37 @@ describe("the line written for every request (NFR-O2; design note M3 U6, L3)", (
     expect(lines.join(" ")).not.toMatch(/Thursday|5550142|from-outside|nowhere|broken/);
   });
 
+  test("the line is an error from status 500 and not below it, and its time is the request's own (#330, G11)", async () => {
+    const lines: string[] = [];
+    const app = createApiServer({
+      trustedProxies: false,
+      log: logTo("api", (line) => lines.push(line)),
+    });
+    app.get("/just-below", async (_request, reply) => reply.code(499).send("no"));
+    app.get("/at", async (_request, reply) => reply.code(500).send("no"));
+    app.get("/slow", async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return "fine";
+    });
+    try {
+      await app.inject({ method: "GET", url: "/just-below" });
+      await app.inject({ method: "GET", url: "/at" });
+      await app.inject({ method: "GET", url: "/slow" });
+    } finally {
+      await app.close();
+    }
+    const read = lines.map((line) => JSON.parse(line));
+    expect(read.map((line) => [line.level, line.n.status])).toEqual([
+      ["info", 499],
+      ["error", 500],
+      ["info", 200],
+    ]);
+    // A timer may fire a little early; a minute would be a clock misread.
+    expect(read[2].n.durationMs).toBeGreaterThanOrEqual(50);
+    expect(read[2].n.durationMs).toBeLessThan(60_000);
+    expect(read[0].n.durationMs).toBeLessThan(50);
+  });
+
   test("with no log, nothing is written and requests are answered as before", async () => {
     const app = createApiServer({ trustedProxies: false });
     app.get("/ok", async () => "fine");

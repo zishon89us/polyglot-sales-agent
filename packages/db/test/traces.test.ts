@@ -308,6 +308,14 @@ describe("costOfSession (C15)", () => {
     });
   });
 
+  test("a session that does not exist reads the same as one with no calls: the caller cannot tell them apart here (#330, G11)", async () => {
+    expect(await costOfSession(app, a.tenantId, "00000000-0000-4000-8000-000000000000")).toEqual({
+      calls: 0,
+      costMicros: 0,
+      uncosted: 0,
+    });
+  });
+
   test("the sum of what is known, with how many calls it leaves out", async () => {
     await storeTrace(app, ok());
     await storeTrace(app, ok({ costMicros: 0, priceInput: 0, priceOutput: 0 }));
