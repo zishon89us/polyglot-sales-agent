@@ -73,11 +73,12 @@ development set-up does not wait ten seconds between messages.
 
 ## 5. Tests
 
-Rows O1 to O4 and O6 against the in-memory channel; a report that
-wakes the next message; the worker with nothing set; a reply that
-waits and is discarded; the stand-in's own report. **Not tested:** O5
-and O7 by name (O5 is M2's; O7 follows from a message tried again not
-being `sent`); another conversation's message; the worker against the
+Rows O1 to O7 against the in-memory channel; a report that
+wakes the next message; a report of `sent`, which wakes nothing;
+another conversation's message, which is not waited for; the worker
+with nothing set; a reply that waits and is discarded; the stand-in's
+own report. O5, O7 and the two before them were added on 2026-12-03
+(#351). **Not tested:** the worker against the
 stand-in with a delayed report, which is NFR-R7's own wording of the
 check: the stand-in's report and the worker's handling of a report are
 tested apart, and together only by the end-to-end test at 200 ms.
