@@ -3345,6 +3345,18 @@ describe("the turn cap and the daily token budget (M3 unit U12, second part; US-
     expect(reported).toEqual(["limit-reached turn-cap", "handed-over limit"]);
   });
 
+  test("C5: a stop keyword at the cap is the opt-out's: confirmed, no handover, and the cap is not reported (#349)", async () => {
+    await batch("one");
+    await run([step({ reply: "First." })]);
+    await turnsMade(29);
+    reported.length = 0;
+    await batch("STOP");
+    expect(await run([step({ reply: "never" })])).toBe(0);
+    expect(bodies().at(-1)).toBe(ENGLISH["opt-out-confirmation"]);
+    expect(await handovers()).toEqual([]);
+    expect(reported.filter((line) => line.startsWith("limit-reached"))).toEqual([]);
+  });
+
   test("C3: a tap beside the text at the cap gives both reasons", async () => {
     await batch("one");
     await run([step({ reply: "First." })]);
@@ -3691,6 +3703,74 @@ describe("the wait for delivery before the next message (M3 unit U13; US-C18, 6)
       [{ channelMessageId: lastSent(), status: "delivered", errorCode: null }],
     );
     expect((await administrator.query("SELECT 1 FROM jobs")).rowCount).toBe(0);
+  });
+
+  test("a report of sent is not a report of delivery: it queues no job and the next message still waits (#351, R7)", async () => {
+    await exchangeWaiting("one");
+    const first = lastSent();
+    await exchangeWaiting("two");
+    await administrator.query("DELETE FROM jobs");
+    await storeInbound(
+      app,
+      tenant,
+      NUMBER,
+      [],
+      [{ channelMessageId: first, status: "sent", errorCode: null }],
+    );
+    expect((await administrator.query("SELECT 1 FROM jobs")).rowCount).toBe(0);
+    await again();
+    expect(await statuses()).toEqual(["sent", "pending"]);
+  });
+
+  test("another conversation's message is not waited for (#351, R7)", async () => {
+    await exchangeWaiting("one");
+    expect(await statuses()).toEqual(["sent"]);
+    // A second customer of the same business, while the first one's message is not reported on.
+    serial += 1;
+    await storeInbound(
+      app,
+      tenant,
+      NUMBER,
+      [
+        {
+          channelMessageId: `wamid.DISCLOSE${serial}`,
+          phone: "+15550144",
+          userId: null,
+          kind: "text",
+          body: "hello",
+          sentAt: new Date(),
+        },
+      ],
+      [],
+      settled(),
+    );
+    await work([answer("to the second")], mock, undefined, TEXTS, DELIVERY_WAIT_MS);
+    expect(await statuses()).toEqual(["sent", "sent"]);
+    expect(mock.sent.map((message) => message.to.phone)).toEqual([CUSTOMER, "+15550144"]);
+  });
+
+  test("O5: a message whose call has not ended holds the next one back", async () => {
+    await exchangeWaiting("one");
+    await administrator.query(
+      `UPDATE messages SET status = 'sending', sending_at = clock_timestamp(), sent_at = NULL,
+                           channel_message_id = NULL
+       WHERE direction = 'outbound'`,
+    );
+    await exchangeWaiting("two");
+    expect(await statuses()).toEqual(["sending", "pending"]);
+    expect(bodies()).toHaveLength(1);
+  });
+
+  test("O7: a message that the channel refused and that is tried again is not held by itself", async () => {
+    await exchangeWaiting("one");
+    await administrator.query("UPDATE messages SET sent_at = sent_at - interval '11 seconds'");
+    mock.failNextSend("131016", true);
+    await exchangeWaiting("two");
+    expect(await statuses()).toEqual(["sent", "pending"]);
+    await endWaits();
+    await jobsNow();
+    await again();
+    expect(await statuses()).toEqual(["sent", "sent"]);
   });
 });
 
