@@ -4172,6 +4172,108 @@ describe("when the model's provider fails (M3 unit U15, first part; US-C15, 1 to
     );
     expect(after.rows).toEqual(before.rows);
   });
+
+  describe("failTurn by itself (#355, R9)", () => {
+    const conversation = async (): Promise<string> =>
+      (await administrator.query<{ id: string }>("SELECT id FROM conversations")).rows[0]
+        ?.id as string;
+    const never = () => ({ body: "never", buttons: [] });
+    async function begun() {
+      await batch("hello");
+      const turn = await beginTurn(app, tenant, await conversation());
+      if (turn.kind !== "turn") {
+        throw new Error(`no turn: ${turn.kind}`);
+      }
+      return { turn, ids: turn.messages.map((message) => message.id) };
+    }
+    const retryJobs = async (): Promise<number> =>
+      (await administrator.query("SELECT 1 FROM jobs WHERE type = 'retry-turn'")).rowCount ?? 0;
+
+    test("F9: a turn that lost its lease stores nothing and marks nothing", async () => {
+      const { turn, ids } = await begun();
+      const failed = await failTurn(
+        app,
+        tenant,
+        await conversation(),
+        { token: randomUUID(), sessionId: turn.sessionId },
+        ids,
+        { fallback: never, retryInMs: 0 },
+      );
+      expect(failed).toEqual({ kind: "lost-lease" });
+      expect(await outbound()).toEqual([]);
+      expect(await marks()).toEqual([{ marked: false, told: false }]);
+      expect(await retryJobs()).toBe(0);
+      expect(await waiting()).toBe(1);
+      // The lease is still its holder's.
+      expect(await renewTurn(app, tenant, await conversation(), turn.token)).toBe(true);
+    });
+
+    test("F9: a session that ended while the turn ran is not marked, and the lease is given up", async () => {
+      const { turn, ids } = await begun();
+      await administrator.query(
+        `UPDATE sessions SET started_at = started_at - interval '25 hours',
+                             last_message_at = last_message_at - interval '25 hours'`,
+      );
+      const failed = await failTurn(app, tenant, await conversation(), turn, ids, {
+        fallback: never,
+        retryInMs: 0,
+      });
+      expect(failed).toEqual({ kind: "session-over" });
+      expect(await outbound()).toEqual([]);
+      expect(await marks()).toEqual([{ marked: false, told: false }]);
+      expect(await retryJobs()).toBe(0);
+      expect(await renewTurn(app, tenant, await conversation(), turn.token)).toBe(false);
+    });
+
+    test("F7: handed over while the failing turn ran: no fallback, no mark, the batch is dealt with and left to the person", async () => {
+      const { turn, ids } = await begun();
+      await administrator.query(
+        `INSERT INTO handovers (tenant_id, contact_id, session_id, state, reasons, attached_at)
+         SELECT s.tenant_id, c.contact_id, s.id, 'waiting', ARRAY['requested'], now()
+         FROM sessions s JOIN conversations c ON c.id = s.conversation_id`,
+      );
+      const failed = await failTurn(app, tenant, await conversation(), turn, ids, {
+        fallback: never,
+        retryInMs: 0,
+      });
+      expect(failed).toEqual({ kind: "already-handed-over" });
+      expect(await outbound()).toEqual([]);
+      expect(await marks()).toEqual([{ marked: false, told: false }]);
+      expect(await retryJobs()).toBe(0);
+      expect(await waiting()).toBe(0);
+      expect(await renewTurn(app, tenant, await conversation(), turn.token)).toBe(false);
+    });
+
+    test("the wait it is given, with its random part, is when the retry runs; never later than the deadline", async () => {
+      const first = await begun();
+      await failTurn(app, tenant, await conversation(), first.turn, first.ids, {
+        fallback: never,
+        retryInMs: 85_000,
+      });
+      const after = Object.fromEntries((await timers()).map((row) => [row.type, row.seconds]));
+      expect(near(after["retry-turn"] as number, 85)).toBe(true);
+      // Fifteen minutes from the message, which was stored already old enough for its turn.
+      const deadline = after["provider-deadline"] as number;
+      expect(near(deadline, 15 * 60 - AGE)).toBe(true);
+      const again = await beginTurn(app, tenant, await conversation());
+      if (again.kind !== "turn") {
+        throw new Error(`no turn: ${again.kind}`);
+      }
+      await failTurn(
+        app,
+        tenant,
+        await conversation(),
+        again,
+        again.messages.map((message) => message.id),
+        { fallback: never, retryInMs: 3_600_000 },
+      );
+      const capped = Object.fromEntries((await timers()).map((row) => [row.type, row.seconds]));
+      expect(
+        Math.abs((capped["retry-turn"] as number) - (capped["provider-deadline"] as number)),
+      ).toBeLessThanOrEqual(1);
+      expect(near(capped["retry-turn"] as number, 15 * 60 - AGE)).toBe(true);
+    });
+  });
 });
 
 describe("degraded mode (M3 unit U15, second part; US-C15, 6 to 8)", () => {
