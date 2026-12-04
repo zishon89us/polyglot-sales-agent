@@ -4567,6 +4567,49 @@ describe("degraded mode (M3 unit U15, second part; US-C15, 6 to 8)", () => {
     expect((await told()).map((row) => row.owed)).toEqual([false, false]);
   });
 
+  test("H5: at the recovery a marked session already past its deadline is handed over at once, without a call (#357)", async () => {
+    await degrade();
+    await batch("hello");
+    await run();
+    await administrator.query(
+      "UPDATE messages SET created_at = created_at - interval '16 minutes' WHERE direction = 'inbound'",
+    );
+    await beat(cross, randomUUID());
+    // Neither the retry nor the deadline is made due: the recovery replaces the retry.
+    await administrator.query("UPDATE jobs SET run_at = now() WHERE type = 'provider-health'");
+    const after = await run([says("never")], [{ kind: "ok" }]);
+    expect(await state()).toBe("normal");
+    expect(after.calls.length).toBe(0);
+    expect(bodies()).toEqual([`${TOLD}\n\n${FALLBACK}`, WILL_REPLY]);
+    expect((await handovers()).map((row) => row.reasons)).toEqual([["provider-failure"]]);
+  });
+
+  test("D11 as it is: a tenant told of an outage and its recovery is not told of a second outage inside the hour (#357)", async () => {
+    await degrade();
+    await batch("hello");
+    await run();
+    await beat(cross, randomUUID());
+    await run([], [UNWELL]);
+    await administrator.query("UPDATE jobs SET run_at = now() WHERE type = 'provider-health'");
+    await run([says("We are back.")], [{ kind: "ok" }]);
+    expect(await state()).toBe("normal");
+    expect(notices()).toEqual([
+      "staff-notice-not-sent degraded",
+      "staff-notice-not-sent recovered",
+    ]);
+    reported.length = 0;
+    // The second outage, minutes later: the same tenant has a marked session again.
+    await degrade();
+    await batch("are you there?");
+    await run();
+    await beat(cross, randomUUID());
+    await administrator.query("UPDATE jobs SET run_at = now() WHERE type = 'provider-health'");
+    expect((await run([], [UNWELL])).healthCalls).toBe(1);
+    expect(await state()).toBe("degraded");
+    expect(notices()).toEqual([]);
+    expect((await told()).filter((row) => row.owed)).toEqual([]);
+  });
+
   test("H6: held by the operator, no check is made and a healthy provider does not end it; tenants are still told", async () => {
     await degrade(true);
     await batch("hello");
