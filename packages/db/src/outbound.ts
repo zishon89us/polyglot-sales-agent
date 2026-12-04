@@ -586,7 +586,8 @@ export function joinHandover(
   },
 ): Promise<"none" | "handed-over" | "lost-lease"> {
   return withTenant(poolOf(app), tenantId, async (tx) => {
-    // A handover stored here refers to the contact: its lock comes first (#347).
+    // No handover is inserted here, only one that waits is added to: the
+    // contact is locked first all the same, as wherever a turn ends in one (#347).
     await lockContactOf(tx, conversationId);
     if (!(await holdsLease(tx, conversationId, turn.token))) {
       return "lost-lease";
