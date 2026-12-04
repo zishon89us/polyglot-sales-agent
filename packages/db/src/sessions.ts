@@ -27,6 +27,23 @@ export async function lockConversation(tx: Tx, conversationId: string): Promise<
 }
 
 /**
+ * Locks the contact of a conversation, as the webhook does before it
+ * locks the conversation (`inbound.ts`). A transaction that will write
+ * the contact, or store a handover (which refers to it), and lock the
+ * conversation calls this first: contact, then conversation (design
+ * note M3 U2, section 0; #347).
+ * Taking the conversation first can deadlock with a webhook of the same
+ * contact. A conversation's contact never changes, so it is read unlocked.
+ */
+export async function lockContactOf(tx: Tx, conversationId: string): Promise<void> {
+  await tx.query(
+    `SELECT 1 FROM contacts
+     WHERE id = (SELECT contact_id FROM conversations WHERE id = $1) FOR NO KEY UPDATE`,
+    [conversationId],
+  );
+}
+
+/**
  * The time to stamp on a row: the database's clock, or for a test the time
  * given plus `offset` microseconds, so that the rows of one webhook keep
  * their order.

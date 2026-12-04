@@ -1111,6 +1111,12 @@ M0 Inception met its exit criteria on 2026-11-16; see
   for the maintainer (decisions row 61). The code is unchanged: such a
   STOP, which needs the worker to have been down for a day, is still
   marked and not applied.
+- **One lock order at the end of a turn** (#347, and the review of
+  #343, D2): a turn that stores a reply, applies a stop or stores a
+  handover touched the contact with the conversation held, the other
+  way round from the webhook, and the two could deadlock. Each now
+  locks the contact first. A webhook that carries several customers is
+  still the known limit.
 
 ## Next
 
