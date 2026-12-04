@@ -82,7 +82,7 @@ export async function applyConsent(
      JOIN tenants t ON t.id = c.tenant_id
      LEFT JOIN sessions s ON s.id = $2
      WHERE c.id = $1
-     FOR UPDATE OF p`,
+     FOR NO KEY UPDATE OF p`,
     [given.conversationId, given.sessionId],
   );
   const row = known.rows[0];

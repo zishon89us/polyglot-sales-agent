@@ -31,6 +31,7 @@ import {
   type ToolReturn,
   type TurnStart,
   type Tx,
+  takeConsent,
   withTenant,
 } from "../src/index.ts";
 import { adopt, createTestDatabase, MIGRATIONS_DIRECTORY, type TestDatabase } from "./harness.ts";
@@ -782,6 +783,96 @@ describe("one lock per conversation (design note, section 0)", () => {
     await arrives("first", 0);
     await whileHeld(2, () => Promise.all([arrives("second", 1_000), arrives("third", 1_001)]));
     expect(await sessions()).toMatchObject([{ messages: 3, ended: null }]);
+  });
+
+  /**
+   * Holds the contact's row as a webhook does before it locks the
+   * conversation, starts `work`, waits until it is seen waiting, and says
+   * whether the conversation's row is free at that moment. An operation
+   * that took the conversation first would hold it here, and a webhook
+   * that then asked for it would deadlock with it (#347).
+   */
+  async function conversationFreeWhileContactHeld(work: () => Promise<unknown>): Promise<boolean> {
+    await administrator.query("BEGIN");
+    let running: Promise<unknown> = Promise.resolve();
+    let free = false;
+    try {
+      await administrator.query("SELECT 1 FROM contacts FOR NO KEY UPDATE");
+      let failed: unknown;
+      running = work();
+      running.catch((error: unknown) => {
+        failed = error;
+      });
+      for (let tries = 0; ; tries += 1) {
+        const waiting = await pool.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+           WHERE NOT l.granted AND a.datname = current_database()`,
+        );
+        if (waiting.rows[0]?.n === 1) {
+          break;
+        }
+        if (failed !== undefined) {
+          throw failed;
+        }
+        if (tries > 300) {
+          throw new Error("the operation never came to wait for the contact");
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      await administrator.query("SAVEPOINT probe");
+      try {
+        await administrator.query("SELECT 1 FROM conversations FOR NO KEY UPDATE NOWAIT");
+        free = true;
+      } catch (error) {
+        if ((error as { code?: string }).code !== "55P03") {
+          throw error;
+        }
+        await administrator.query("ROLLBACK TO SAVEPOINT probe");
+      }
+    } finally {
+      await administrator.query("COMMIT");
+    }
+    await running;
+    return free;
+  }
+
+  test("a turn that applies a stop takes the contact before the conversation, as the webhook does (#347)", async () => {
+    await arrives("STOP", 0);
+    const turn = await begin(60_000);
+    const id = await conversation();
+    const ids = turn.messages.map((message) => message.id);
+    let result: unknown;
+    const free = await conversationFreeWhileContactHeld(async () => {
+      result = await takeConsent(
+        app,
+        tenant,
+        id,
+        turn,
+        ids,
+        [{ kind: "stop", messageId: ids[0] as string }],
+        { now: at(60_000) },
+      );
+    });
+    expect(free).toBe(true);
+    expect(result).toMatchObject({ ended: true, changes: [{ what: "opted-out" }] });
+    expect(await one<boolean>("SELECT opted_out_at IS NOT NULL AS value FROM contacts")).toBe(true);
+  });
+
+  test("a turn that stores a reply and its language takes the contact before the conversation (#347)", async () => {
+    await arrives("hello", 0);
+    const turn = await begin(60_000);
+    const id = await conversation();
+    const ids = turn.messages.map((message) => message.id);
+    let result: unknown;
+    const free = await conversationFreeWhileContactHeld(async () => {
+      result = await finishTurn(app, tenant, id, turn, ids, "a reply", at(60_000), {
+        turnId: "6b2e3d4c-5f60-4b7c-9d8e-0f1a2b3c4d5e",
+        language: "ar",
+      });
+    });
+    expect(free).toBe(true);
+    expect(result).toBe("stored");
+    expect(await one<string>("SELECT last_language AS value FROM contacts")).toBe("ar");
   });
 
   test("starting a turn waits for it before it reads anything: a message stored while it waited changes its answer", async () => {

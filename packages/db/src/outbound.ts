@@ -49,7 +49,7 @@ import {
 import { FORWARD, RECEIPT_LOCK, SEND_MESSAGES_JOB } from "./inbound.ts";
 import { enqueueJob, replaceJob } from "./jobs.ts";
 import { DEGRADED_LOCK, holdsLease, releaseLease, renewLease, takeLease } from "./lease.ts";
-import { lockConversation, noteAccepted, openSession, stamp } from "./sessions.ts";
+import { lockContactOf, lockConversation, noteAccepted, openSession, stamp } from "./sessions.ts";
 import { type Tx, withTenant } from "./tenant.ts";
 
 /** Sends what is waiting in one conversation, oldest first. Its subject is the conversation. */
@@ -320,6 +320,11 @@ export async function finishTurn(
   let madeHandover: HandoverResult | undefined;
   let madeConsent: ConsentResult | undefined;
   const ended = await withTenant(poolOf(app), tenantId, async (tx) => {
+    // A reply's language and a consent the model read are written to the
+    // contact: its lock comes before the conversation's (#347).
+    if (made !== undefined) {
+      await lockContactOf(tx, conversationId);
+    }
     if (!(await holdsLease(tx, conversationId, turn.token))) {
       return "lost-lease";
     }
@@ -646,6 +651,8 @@ export function takeConsent(
   given: { readonly tell?: ConsentTell; readonly now?: Date },
 ): Promise<(ConsentResult & { readonly ended: boolean }) | "lost-lease"> {
   return withTenant(poolOf(app), tenantId, async (tx) => {
+    // The contact is written: its lock comes before the conversation's (#347).
+    await lockContactOf(tx, conversationId);
     if (!(await holdsLease(tx, conversationId, turn.token))) {
       return "lost-lease";
     }
