@@ -320,8 +320,9 @@ export async function finishTurn(
   let madeHandover: HandoverResult | undefined;
   let madeConsent: ConsentResult | undefined;
   const ended = await withTenant(poolOf(app), tenantId, async (tx) => {
-    // A reply's language and a consent the model read are written to the
-    // contact: its lock comes before the conversation's (#347).
+    // A reply's language and a stop the model read are written to the
+    // contact, and a handover refers to it: its lock comes before the
+    // conversation's (#347).
     if (made !== undefined) {
       await lockContactOf(tx, conversationId);
     }
@@ -585,6 +586,8 @@ export function joinHandover(
   },
 ): Promise<"none" | "handed-over" | "lost-lease"> {
   return withTenant(poolOf(app), tenantId, async (tx) => {
+    // A handover stored here refers to the contact: its lock comes first (#347).
+    await lockContactOf(tx, conversationId);
     if (!(await holdsLease(tx, conversationId, turn.token))) {
       return "lost-lease";
     }
@@ -1131,6 +1134,8 @@ export function raiseEmergency(
   },
 ): Promise<HandoverResult | "lost-lease" | "session-over"> {
   return withTenant(poolOf(app), tenantId, async (tx) => {
+    // A handover stored here refers to the contact: its lock comes first (#347).
+    await lockContactOf(tx, conversationId);
     if (!(await holdsLease(tx, conversationId, turn.token))) {
       return "lost-lease";
     }
@@ -1197,6 +1202,8 @@ export function answerUnreadable(
   | { readonly kind: "already-handed-over" | "lost-lease" | "session-over" }
 > {
   return withTenant(poolOf(app), tenantId, async (tx) => {
+    // A handover stored here refers to the contact: its lock comes first (#347).
+    await lockContactOf(tx, conversationId);
     if (!(await holdsLease(tx, conversationId, turn.token))) {
       return { kind: "lost-lease" } as const;
     }
@@ -1838,7 +1845,13 @@ export async function recordSend(
       [message.id],
     );
     const conversationId = whose.rows[0]?.conversation_id;
-    if (conversationId === undefined || !(await lockConversation(tx, conversationId))) {
+    if (conversationId === undefined) {
+      return "superseded";
+    }
+    // A second fallback hands over, and a handover refers to the contact:
+    // its lock comes before the conversation's (#347).
+    await lockContactOf(tx, conversationId);
+    if (!(await lockConversation(tx, conversationId))) {
       return "superseded";
     }
     // One order of locks everywhere: the conversation, the channel's

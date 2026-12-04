@@ -47,21 +47,27 @@ happen one after another. They are made to:
   to store it: one of the two waits for the other.
 - Order of locks in any transaction: contact, conversation, session,
   message.
-- **The end of a turn keeps that order since 2026-12-05 (#347).** Two
-  places wrote the contact with the conversation already held: a turn
-  that stores a reply (the contact's last language, and a stop or a
-  start that the model read), and a turn that applies a stop or a start
-  keyword. A webhook of the same contact holds the contact and asks for
-  the conversation, so the two could deadlock; the database ended one of
-  them after a second, and the job or the webhook was tried again. Both
-  places now lock the contact first (`lockContactOf`). The contact is
-  locked `FOR NO KEY UPDATE`, as the webhook locks it, also where a
-  consent is applied (it was `FOR UPDATE`): no key is changed. Tested by
-  holding the contact and seeing the conversation free while each of the
-  two waits. **Not done:** a turn that only stores a handover, an
-  emergency or a fixed answer does not write the contact and does not
-  lock it; a store of a customer's message in several conversations is
-  the known limit below.
+- **The end of a turn keeps that order since 2026-12-05 (#347).** Some
+  transactions touched the contact with the conversation already held,
+  the other way round from a webhook of the same contact, and the two
+  could deadlock; the database ended one of them after a second, and
+  the job or the webhook was tried again. There were two kinds:
+  - **A write of the contact:** a turn that stores a reply (the
+    contact's last language; a stop the model read), and a turn that
+    applies a stop or a start keyword.
+  - **A handover that is stored,** which refers to the contact and so
+    takes a key-share lock on it: for an emergency, an unreadable
+    message, a tap on the person button, and a second fallback when its
+    send is recorded. That lock waits only for a webhook that changes a
+    key of the contact (it fills in the channel's identifier or follows
+    a changed number), which is rare, and is found by the code's review.
+  Each of these now locks the contact first (`lockContactOf`), `FOR NO
+  KEY UPDATE` as the webhook does; a consent locked it `FOR UPDATE` and
+  no longer does, since it changes no key. **Tested** by holding the
+  contact and seeing the conversation free while the operation waits:
+  the reply, the keyword, the emergency and the tap. **Not tested:** the
+  unreadable message and the second fallback. **Not done:** a webhook
+  that carries several customers, the known limit below.
 - The comment in `lease.ts` that an insert takes only a key-share lock on
   the conversation stops being true, and the webhook now waits, briefly,
   on a turn that is ending.

@@ -29,8 +29,9 @@ export async function lockConversation(tx: Tx, conversationId: string): Promise<
 /**
  * Locks the contact of a conversation, as the webhook does before it
  * locks the conversation (`inbound.ts`). A transaction that will write
- * the contact and lock the conversation calls this first: the order is
- * contact, conversation, everywhere (design note M3 U2, section 0; #347).
+ * the contact, or store a handover (which refers to it), and lock the
+ * conversation calls this first: contact, then conversation (design
+ * note M3 U2, section 0; #347).
  * Taking the conversation first can deadlock with a webhook of the same
  * contact. A conversation's contact never changes, so it is read unlocked.
  */

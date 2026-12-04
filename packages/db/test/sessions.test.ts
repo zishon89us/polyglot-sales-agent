@@ -19,10 +19,12 @@ import {
   claimNextSend,
   type Database,
   finishTurn,
+  joinHandover,
   loadMigrations,
   MIGRATE_ROLE,
   migrateDown,
   migrateUp,
+  raiseEmergency,
   recordSend,
   renewTurn,
   runTool,
@@ -792,21 +794,29 @@ describe("one lock per conversation (design note, section 0)", () => {
    * that took the conversation first would hold it here, and a webhook
    * that then asked for it would deadlock with it (#347).
    */
-  async function conversationFreeWhileContactHeld(work: () => Promise<unknown>): Promise<boolean> {
+  async function conversationFreeWhileContactHeld(
+    work: () => Promise<unknown>,
+    /** As a webhook that fills in the channel's identifier: a key is changed, the strongest lock. */
+    hold = "SELECT 1 FROM contacts FOR NO KEY UPDATE",
+  ): Promise<boolean> {
+    const holder = (await administrator.query<{ pid: number }>("SELECT pg_backend_pid() AS pid"))
+      .rows[0]?.pid as number;
     await administrator.query("BEGIN");
     let running: Promise<unknown> = Promise.resolve();
     let free = false;
     try {
-      await administrator.query("SELECT 1 FROM contacts FOR NO KEY UPDATE");
+      await administrator.query(hold);
       let failed: unknown;
       running = work();
       running.catch((error: unknown) => {
         failed = error;
       });
       for (let tries = 0; ; tries += 1) {
+        // Only a backend that waits for this holder counts.
         const waiting = await pool.query<{ n: number }>(
-          `SELECT count(*)::int AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
-           WHERE NOT l.granted AND a.datname = current_database()`,
+          `SELECT count(*)::int AS n FROM pg_stat_activity a
+           WHERE a.datname = current_database() AND $1::int = ANY(pg_blocking_pids(a.pid))`,
+          [holder],
         );
         if (waiting.rows[0]?.n === 1) {
           break;
@@ -831,10 +841,14 @@ describe("one lock per conversation (design note, section 0)", () => {
       }
     } finally {
       await administrator.query("COMMIT");
+      // Also when this throws: the operation is not left to write during the next test.
+      await running.catch(() => undefined);
     }
     await running;
     return free;
   }
+  const KEY_CHANGE = "UPDATE contacts SET channel_user_id = 'US.13491208655302741918'";
+  const tellOf = () => "A person will reply.";
 
   test("a turn that applies a stop takes the contact before the conversation, as the webhook does (#347)", async () => {
     await arrives("STOP", 0);
@@ -873,6 +887,53 @@ describe("one lock per conversation (design note, section 0)", () => {
     expect(free).toBe(true);
     expect(result).toBe("stored");
     expect(await one<string>("SELECT last_language AS value FROM contacts")).toBe("ar");
+  });
+
+  test("a turn that hands over for an emergency takes the contact first, also against a webhook that changes a key (#347, R1)", async () => {
+    await arrives("help", 0);
+    const turn = await begin(60_000);
+    const id = await conversation();
+    const ids = turn.messages.map((message) => message.id);
+    let result: unknown;
+    const free = await conversationFreeWhileContactHeld(async () => {
+      result = await raiseEmergency(app, tenant, id, turn, ids, {
+        tapped: false,
+        tell: tellOf,
+        now: at(60_000),
+      });
+    }, KEY_CHANGE);
+    expect(free).toBe(true);
+    expect(typeof result).toBe("object");
+    expect(await one<number>("SELECT count(*)::int AS value FROM handovers")).toBe(1);
+  });
+
+  test("a tap on the person button in a handed-over session takes the contact first (#347, R1)", async () => {
+    await arrives("help", 0);
+    const first = await begin(60_000);
+    const id = await conversation();
+    await raiseEmergency(
+      app,
+      tenant,
+      id,
+      first,
+      first.messages.map((message) => message.id),
+      { tapped: false, tell: tellOf, now: at(60_000) },
+    );
+    await arrives("again", 120_000);
+    const turn = await begin(180_000);
+    let result: unknown;
+    const free = await conversationFreeWhileContactHeld(async () => {
+      result = await joinHandover(
+        app,
+        tenant,
+        id,
+        turn,
+        turn.messages.map((message) => message.id),
+        { tapped: true, tell: tellOf, now: at(180_000) },
+      );
+    }, KEY_CHANGE);
+    expect(free).toBe(true);
+    expect(result).toBe("handed-over");
   });
 
   test("starting a turn waits for it before it reads anything: a message stored while it waited changes its answer", async () => {
