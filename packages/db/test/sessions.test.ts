@@ -15,6 +15,7 @@ import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import {
   APP_ROLE,
+  answerUnreadable,
   beginTurn,
   claimNextSend,
   type Database,
@@ -934,6 +935,57 @@ describe("one lock per conversation (design note, section 0)", () => {
     }, KEY_CHANGE);
     expect(free).toBe(true);
     expect(result).toBe("handed-over");
+  });
+
+  test("the third unreadable batch, which hands over, takes the contact first (#347, N2)", async () => {
+    await arrives("hello", 0);
+    const turn = await begin(60_000);
+    const id = await conversation();
+    await administrator.query("UPDATE sessions SET unreadable_batches = 2");
+    let result: unknown;
+    const free = await conversationFreeWhileContactHeld(async () => {
+      result = await answerUnreadable(
+        app,
+        tenant,
+        id,
+        turn,
+        turn.messages.map((message) => message.id),
+        { reply: () => ({ body: "never", buttons: [] }), tell: tellOf, now: at(60_000) },
+      );
+    }, KEY_CHANGE);
+    expect(free).toBe(true);
+    expect(result).toMatchObject({ kind: "handed-over" });
+    expect(await one<number>("SELECT count(*)::int AS value FROM handovers")).toBe(1);
+  });
+
+  test("the second fallback in a row, which hands over when its send is recorded, takes the contact first (#347, N2)", async () => {
+    await arrives("hello", 0);
+    await answer("a fallback", 60_000);
+    await administrator.query(
+      "UPDATE messages SET fallback = true, lead = body, body = NULL WHERE direction = 'outbound'",
+    );
+    await administrator.query("UPDATE sessions SET guardrail_fallbacks = 1");
+    const next = await claim(60_000);
+    if (next.kind !== "send") {
+      throw new Error(`nothing to send: ${JSON.stringify(next)}`);
+    }
+    let result: unknown;
+    const free = await conversationFreeWhileContactHeld(async () => {
+      result = await recordSend(
+        app,
+        tenant,
+        next.message,
+        { kind: "accepted", channelMessageId: "wamid.OUT.FALLBACK" },
+        at(60_000),
+        false,
+        { tell: tellOf },
+      );
+    }, KEY_CHANGE);
+    expect(free).toBe(true);
+    expect(result).not.toBe("superseded");
+    expect(await rows("SELECT reasons FROM handovers")).toEqual([
+      { reasons: ["repeated-failure"] },
+    ]);
   });
 
   test("starting a turn waits for it before it reads anything: a message stored while it waited changes its answer", async () => {

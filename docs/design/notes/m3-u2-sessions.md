@@ -70,9 +70,11 @@ happen one after another. They are made to:
   KEY UPDATE` as the webhook does; a consent locked it `FOR UPDATE` and
   no longer does, since it changes no key. **Tested** by holding the
   contact and seeing the conversation free while the operation waits:
-  the reply, the keyword and the emergency; for the tap, only that the
-  lock is there. **Not tested:** the unreadable message and the second
-  fallback (#347). **Not done:** a webhook
+  the reply, the keyword, the emergency, the unreadable message and the
+  second fallback (the last two since #347's second change); for the
+  tap, only that the lock is there. Without its lock, each of the three
+  handovers is seen holding the conversation while it waits for the
+  contact, against this code and not only in a scratch schema. **Not done:** a webhook
   that carries several customers, the known limit below.
 - The comment in `lease.ts` that an insert takes only a key-share lock on
   the conversation stops being true, and the webhook now waits, briefly,
