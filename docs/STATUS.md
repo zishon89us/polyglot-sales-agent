@@ -1117,6 +1117,12 @@ M0 Inception met its exit criteria on 2026-11-16; see
   way round from the webhook, and the two could deadlock. Each now
   locks the contact first. A webhook that carries several customers is
   still the known limit.
+- **A draft of the plan of M4** (`plans/m4-handover-dashboard.md`),
+  written on the maintainer's choice of 2026-12-07 while M3 waits for
+  #365. Twenty-one units and eight questions. Its first draft was
+  reviewed (five High findings, all in the rework); the rework is
+  unchecked. **No M4 code, migration or unit issue is made until M3 is
+  closed.**
 
 ## Next
 
