@@ -1,8 +1,10 @@
 # Plan: M4, handover and the dashboard's foundation
 
 Status: **a draft, written before M3 is closed** · 2026-12-07 · follows
-ADR 0013 and the plan of M3 · checked by a second agent; its report, and
-what was done about it, is in `docs/reviews/`
+ADR 0013 and the plan of M3 · the first draft was checked by a second
+agent, whose report and what was done about it are in
+`docs/reviews/2026-12-07-m4-plan.md`; **the rework below has not been
+checked again**
 
 `AGENTS.md` says that a milestone is not started until the one before it
 meets its exit criteria. M3 does not yet: its baseline against a real
@@ -16,8 +18,8 @@ handed over waits for nobody: there is no staff, no sign-in and no
 screen. M4 adds accounts by invitation, sign-in, the tenant's setup, a
 list of customers who wait for a person, and the means to read a
 conversation, take it over, answer and hand it back. This plan cuts M4
-into eighteen units, U0 to U17, each meant for one pull request. It is a
-plan: nothing in it is built.
+into twenty-one units, U0 to U20, each meant for one pull request. It is
+a plan: nothing in it is built.
 
 ## Exit criteria
 
@@ -29,110 +31,144 @@ Things the agent cannot supply, and what waits for each:
 | What | Who | Needed by | Where it is asked |
 | --- | --- | --- | --- |
 | M3 closed, or a second waiver | Maintainer | Every unit | #365; this plan's first paragraph |
-| Answers to questions 1 to 7 below | Maintainer | The unit each names | `decisions-needed.md`, when this plan is merged |
-| A speaker's reading of the texts staff and customers are shown | Maintainer | U9, U12, U13 (wording); every screen | Row 4, still open from M3 |
-| A real channel to verify credentials against | Maintainer, with their own account | Not M4: see "What M4 is not" | — |
+| Answers to questions 1 to 8 below | Maintainer | The unit each names | `decisions-needed.md`, when this plan is merged |
+| Approval of the reference screenshots for right-to-left text (NFR-U1) | Maintainer | U17 | Asked in U17's pull request |
+| A speaker's reading of the texts staff and customers are shown | Maintainer | U12, U14, U15, U16 (wording) | Row 4, still open from M3 |
+| A real channel and a real mailbox | Maintainer, with their own accounts | Not M4: see "What M4 is not" | — |
 
 ## What M4 is not
 
 - No bookings, slots, reminders, business-data screens, metrics or
-  settings screens beyond setup (M5).
+  settings screens beyond setup (M5). Of US-D7, 2, "manage bookings and
+  record attendance" is M5's.
 - **No template is sent.** The follow-up to a customer whose reply window
-  has closed (`handover_followup`; US-C14, 5 and 11 to 13) needs approved
-  templates, which are M5's. Question 3 asks to move those criteria.
+  has closed (`handover_followup`) needs approved templates, which are
+  M5's. Question 3 asks to move US-C14, 5, 11 to 15 and 19.
 - No real WhatsApp and no real email. Credentials are verified against
-  the stand-in channel only; email is written to a log, as the
-  architecture says of development. Live sending is the maintainer's,
-  with their own accounts (`AGENTS.md`, hard limits).
+  the stand-in channel only. Live sending is the maintainer's, with
+  their own accounts (`AGENTS.md`, hard limits).
 - No export or deletion of a contact's data, no retention job (M5, M6).
 - No second pack, no operator screens. The operator keeps the command
   line (ADR 0011).
+- The dashboard is in English (`AGENTS.md`, section 1); a conversation's
+  text is shown in its own direction.
 
-## What M3 left that M4 builds on
+## What M3 left that M4 builds on, finishes or takes out
 
-So that no unit rebuilds what exists (each is in `docs/STATUS.md`):
+So that no unit rebuilds what exists, and none forgets what M3 did only
+for want of staff (each is in `docs/STATUS.md` or the data model):
 
-- **The handover record** (`handovers`, migration 0013; M3 unit U11): made
-  for every reason code can detect, attached to a session, with the urgent
-  mark; the customer is told once. Its states `in-progress`, `handed-back`
-  and `answered` exist in the table and **nothing reaches them**: no staff.
-- **Notices to a tenant** are queued and written to the log
-  (decisions row 30). M4 sends them.
+- **The handover record** (`handovers`, migration 0013; M3 unit U11).
+  Built, by the traceability table: US-C6, 1 to 6 and 9, the first half
+  of 8, and of 10 all but the email; US-C12, 4 (the maintainer's answer
+  to row 29). US-C14, 9 (the assistant does not answer a handed-over
+  session) is built too, and U13 shows such a message. Only
+  `waiting`, `detached` and `closed-unanswered` with reason `expired`
+  are entered. **Not built:** the columns for staff, the escalation
+  clock and the follow-up (`held_by_user_id`, `answered_at`,
+  `urgent_notified_at`, `overdue_at`, `holding_message_id`, the two
+  clock columns, the two follow-up columns); the 7-day timer.
+- **M3 detaches a handover 24 hours after it was attached,** since
+  nobody could reply. The data model says M4 takes that out: U12.
+- **Invariants H1 and H3** (one open handover per contact; attached
+  exactly while waiting or in progress) are held by constraints, and the
+  state machines say each "must be a test in M4": U11.
+- **Notices to a tenant** are queued and written to the log (row 30).
+  M4 sends them: U15.
 - **The tenant's settings and "is this tenant answering"** are loaded by
-  an operator's command (row 34). M4 gives the owner a screen and adds
-  the channel's credentials to the test.
+  an operator's command (row 34). Messages that arrive while a tenant is
+  not answering are marked and nobody sees them: no list exists. U8, U9
+  and U13.
+- **The emergency phrase list and what a match does** (row 53), **and the
+  turn cap that ends in a handover nobody answered** (row 55): unanswered
+  rows whose effect staff now meet. U11 reads both in its note.
 - **One lock order** at the end of a turn (#347, 2026-12-05). A staff
   message and a takeover are new writers of a conversation and must
-  keep it.
-- **Open decisions that M4 inherits:** rows 30, 34, 53, 55, 59 and 61.
-  Each unit below that touches one names it.
+  keep it: U11, U14.
+- **Open decisions that M4 inherits:** rows 30 (U15), 34 (U8), 53 and 55
+  (U11), 59 (U15) and 61 (U14).
 
-## Seven questions to settle before the units that depend on them
+## Eight questions to settle before the units that depend on them
 
 Each has the agent's proposal. A unit that needs an answer is not begun
 on the proposal alone where the question is about people or money.
 
-1. **The dashboard's shape** (U5 and every screen). ADR 0002 names
-   Next.js. Proposed: one new app, `apps/dashboard`, that holds no
-   business rule and no database access: every read and write goes
-   through `apps/api`, which alone knows the session and the tenant
-   (ADR 0008). The alternative, pages rendered by `apps/api` itself with
-   no second framework, is smaller and has fewer dependencies; U1
-   weighs both in an ADR and the maintainer chooses.
-2. **How email leaves** (U2, U12). Proposed: an `EmailSender` interface
-   with two adapters, a log writer (the default, and the only one in
-   tests and CI) and SMTP configured by the environment. No provider's
-   own API in version 1.0. An invitation link written to a log is a
-   credential: U1 says who may read that log and for how long.
-3. **The follow-up template** (US-C14, 5 and 11 to 13; #128, #140).
-   Proposed: moved to M5 with the other templates. In M4 a handover
-   whose reply window has closed is listed as unanswered and staff
-   cannot write to that customer, which the screen says.
-4. **The key that encrypts channel credentials** (U7; NFR-S5).
-   Proposed: one key from the environment, never in the database;
-   each stored value carries the key's identifier so that a key can be
+1. **The dashboard's shape** (U6 and every screen). ADR 0002 names
+   Next.js, as a client of the API. Proposed: as decided, one new app,
+   `apps/dashboard`, that holds no business rule and no database access.
+   The alternative, pages rendered by `apps/api` itself with no second
+   framework, is smaller and has fewer dependencies but changes ADR
+   0002; U1 weighs both and the maintainer chooses.
+2. **How email leaves** (U3, U15). Proposed: an `EmailSender` interface
+   with two adapters, a log writer for development and tests, and SMTP
+   configured by the environment. **In production the log writer is
+   refused,** as the stand-in model is (row 30, #165). An SMTP account
+   is the maintainer's to open, and none is needed before a live run.
+   An invitation link in a development log is a credential: U1 says so
+   where the log is described.
+3. **The follow-up template** (US-C14, 5, 11 to 15 and 19; #84, #128,
+   #140). Proposed: moved to M5 with the other templates, and the 7-day
+   timer with it. In M4 a handover whose reply window has closed is
+   listed as unanswered; staff can answer it once the customer writes
+   again (criterion 17), close it (18), or leave it to expire (20).
+4. **The key that encrypts channel credentials** (U9; NFR-S5).
+   Proposed: one key from the environment, never in the database; each
+   stored value carries the key's identifier so that a key can be
    replaced. How a key is rotated is written down and not built.
-5. **Tests in a browser** (U5, U14 to U16). Proposed: one browser test
-   library, checked as `AGENTS.md` asks of any dependency, used for the
-   end-to-end path of the exit criteria and for right-to-left text; all
-   else is tested at the API.
-6. **Who may take a session from another staff user** (US-D3, 3; #90,
-   #180). The story says a second user "cannot send until it is
-   released" and defines no release. Proposed: the holder releases; an
-   owner may release anyone's; a hold ends by itself when its holder is
-   removed (US-D7, 4) or after the dashboard session's idle time.
-7. **What an agent may see** (US-D7, 2; #115, #198). The story lists
-   what an agent can do and leaves several things unsaid. Proposed for
-   M4: an agent reads conversations and the waiting list, answers, takes
-   over and hands back; sees other users' names, not their addresses;
-   sees no setup, credentials or users screen.
+5. **Tests of the dashboard** (U6, U7, U17, U18). `AGENTS.md`, section 8,
+   asks for component tests and one browser flow for each main screen,
+   and the NFRs for an accessibility check (NFR-U2, axe-core), a 360 px
+   viewport (NFR-U3), a page-load audit (NFR-P4) and reference
+   screenshots of right-to-left text (NFR-U1). Proposed: one browser
+   test library and the axe-core rule set, each checked as any
+   dependency is; the screenshots are made by the agent and **approved
+   by the maintainer**, who is the only one who can say they are right.
+6. **Taking a session from another staff user** (US-D3, 3; #90, #180).
+   `releaseHandover` exists in the API's design (decision 5) and
+   `held_by_user_id` in the data model; the state machines name no
+   release. Open: may an owner release another user's hold, and does a
+   hold end by itself? Proposed: yes for an owner; a hold ends when its
+   holder is removed (US-D7, 4) and when the holder's dashboard session
+   ends.
+7. **What an agent is shown of other people** (#115, #198). The API's
+   design, section 5, already lets an agent read the tenant, its
+   settings and the channel's status, and nothing of users. Proposed:
+   kept as designed, with one addition: a staff message and a hold show
+   the user's name, not an identifier and not an address.
+8. **The limits that #156 left unset** (U1, U4, U5): sign-in and reset
+   requests from one source, and a ceiling for any signed-in session.
+   Proposed in U1's ADR, with the reasoning; they are the agent's
+   figures until measured.
 
 ## Units and order
 
 | Unit | What | Stories and criteria | Needs | Done when |
 | --- | --- | --- | --- | --- |
-| U0 | Read every M4 finding in full; settle those that are about documents; move what is not M4's | — | M3 closed | Every part of every open M4 issue has an end: fixed in a document, a named unit's, moved with a reason, or closed as overtaken |
-| U1 | Three decisions written down | ADR 0008 (#156); a new ADR for email; a new ADR for the dashboard's shape | U0 | The password hashing library and its parameters, the cookie, the forgery protection and the lockout are recorded; questions 1, 2 and 4 are answered in ADRs the maintainer has read |
-| U2 | Users, invitations, tokens and dashboard sessions in the database; the email sender; the operator's command that creates a tenant sends its owner an invitation | US-D10, 1; NFR-S8 | U1 | A tenant created by the operator has an invitation whose token is stored only as a hash, expires and is used once; the log writer shows the email and no test sends one; row-level security covers each new table, with the isolation test |
-| U3 | Signing in: accept an invitation, sign in, sign out, the session on each request, lockout, lifetimes, password reset | US-D1, 1, 3 and 4; US-D10, 2 to 4; NFR-S6; #156, #224, #197 | U2 | Each criterion has a test at the API; the reset and the invitation answer alike for a known and an unknown address; the tenant of a request comes from the session row and from nothing the browser sends |
-| U4 | Roles on every route, and the route inventory | US-D1, 2; US-D7, 2; NFR-S1, S8; question 7 | U3 | A test lists every route and fails on one with no declared role; a request for another tenant's resource is answered 404 on every route that takes an identifier; an agent is refused each owner-only route |
-| U5 | The dashboard app: its skeleton, the sign-in, invitation and reset pages, the security headers, text shown as text only | US-D1; #155; question 1 and 5 | U1, U3 | `docker compose up` serves the dashboard; a person can accept an invitation and sign in in a browser test; a customer's text that holds markup is shown as written; the headers are tested |
-| U6 | The tenant's setup | US-D6, 1, 2, 4, 5 (without credentials) and 7; row 34 | U4 | An owner fills in every required setting through the API; the tenant's state is evaluated again on each save; what is missing is listed; the operator's command and the API write the same rows |
-| U7 | Channel credentials | US-D6, 3, 5 and 6; NFR-S5; #178, #220; question 4 | U6 | Credentials are verified against the stand-in channel, stored encrypted, shown never again in full, checked once a day; a check that cannot complete changes no state and is tried again within the hour; no log line holds a credential (scan) |
-| U8 | Users of a tenant: invite, list, remove, change a role | US-D7, 1, 3, 4 (with U9) and 6; #101 | U4 | An owner invites an agent; a removed user's sessions end at once; the last owner cannot remove or demote themselves |
-| U9 | **The handover, finished:** the hold, a takeover, a hand-back, the outcomes, and what happens when a session ends | US-C6, 7 to 9; US-D3, 2 to 5; US-D7, 4; #80, #90, #138, #143, #180; question 6 | U4; design note first | Each state and transition of the state machine's section 2 that M4 owns is reached by a test; a takeover discards an assistant reply not yet sent; a hand-back with and without a staff message ends as the story says; the lock order holds, by a test of the kind #381 added |
-| U10 | Reading: the waiting list and a conversation | US-C14, 1, 9 and 10; US-D3, 1; #183, #198, #204 | U9 | The list gives reason, waiting time, urgent first, unanswered with its date; a conversation gives its whole history with who sent each staff message; both are tested for another tenant's rows |
-| U11 | A staff member's message | US-D3, 6 to 8; US-D7, 5; decisions row 61 (in part); #88; the disclosure's D7 (#334) | U9, U10; design note first | A message inside the reply window is sent free-form and stored with its sender; outside it, refused with a reason; to a contact who only asked to stop, refused; one submitted before its sender's removal is still sent |
-| U12 | The email that tells staff | US-C14, 2 and 3; rows 30 and 59; #148, #221 | U2, U9; design note first | At most one email per tenant in five minutes, listing all who wait, with no customer text; three failed attempts are logged and the list stays the record; M3's logged notices are sent by the same sender |
-| U13 | Overdue: the escalation clock and the holding message | US-C14, 4 and 6 to 8; #81 | U9, U12; design note first | The clock counts only inside business hours, stops at closing and goes on at opening; an overdue handover is first on the list; one holding message goes only while the session and the reply window are open |
-| U14 | Screens: the waiting list and the conversation | US-C14, 1; US-D3 | U5, U10, U11 | In a browser test: a handed-over session is on the list, opened, taken, answered and handed back; right-to-left text is shown right to left; a second user sees who holds it and cannot send |
-| U15 | Screens: setup and users | US-D6; US-D7 | U5, U6, U7, U8 | In a browser test: an invited owner completes setup and the tenant is answering; an owner invites an agent, who sees no setup |
-| U16 | End to end, and isolation | The exit criteria; NFR-S1 | U13, U14, U15 | `docker compose up`, then one scripted path: a customer asks for a person, staff are told, a staff user answers in the dashboard and hands back, the assistant answers the next message with the staff messages as context; the isolation tests cover every table and route M4 added |
-| U17 | Close | — | U16 | README, traceability and STATUS say what is so; the retro is written; the tag is the maintainer's |
+| U0 | Read every M4 finding in full; settle those about documents; move what is not M4's; write each unit's scope | — | M3 closed | Every part of every open M4 issue has an end: fixed in a document, a named unit's, moved with a reason, or closed as overtaken; this plan has a scope section for each unit |
+| U1 | Decisions written down | ADR 0008 amended (#156; T20 to T24); a new ADR for email; ADR 0002 confirmed or changed; questions 1, 2, 4, 8 | U0 | Recorded and read by the maintainer: the hashing library and its parameters; the cookie; forgery protection; a new identifier at sign-in; other sessions ended on a changed password; links built from a configured address; equal answers and timing for known and unknown addresses; the two limits; the email adapters and the production guard; the key |
+| U2 | Users, dashboard sessions and tokens in the database | US-D10, 3; NFR-S1, S8, O4 | U1 | The tables of the data model exist with row-level security; a token is stored only as a hash; the isolation test covers each; each migration's way back is tested |
+| U3 | The email sender, and the owner's invitation from the operator's command | US-D10, 1; row 30 | U2 | A tenant created by the operator has an invitation that expires and is used once; the log writer shows the email; the worker refuses the log writer in production; no test sends an email |
+| U4 | Signing in | US-D1, 1, 3 and 4; US-D10, 2 and 4; NFR-S6; T20 to T24; #156, #197, #224 | U3; design note first | A test at the API for each: accept an invitation, sign in, sign out, the session on every request, both lifetimes, the lockout, the limit by source, a changed password and a reset each end the other sessions, the forgery token is required on every request that is not a GET; the tenant comes from the session row only; sign-in events are in the audit log |
+| U5 | Roles on every route, and the route inventory | US-D1, 2; US-D7, 2; NFR-S1, S8; question 7 | U4; design note first | A test lists every route and fails on one with no declared role, and on one that the OpenAPI file does not have or has differently; another tenant's resource is answered 404 on every route that takes an identifier; an agent is refused each owner-only route; the ceiling for a signed-in session is applied |
+| U6 | The dashboard app's skeleton | #155; NFR-M4, O1; questions 1 and 5 | U1 | `docker compose up` serves the dashboard, still in five commands from a clone; CI builds it and its image and scans the image; the security headers are tested; a customer's text that holds markup is shown as written; a component test, a browser test and the accessibility check each run once in CI |
+| U7 | Pages: invitation, sign-in, reset, change of password | US-D1; US-D10; NFR-U2, U3, P4 | U4, U6 | In a browser test a person accepts an invitation, signs in, is locked out, resets; each page passes the accessibility check and the 360 px test |
+| U8 | The tenant's setup, at the API | US-D6, 1, 2, 4, 5 (settings) and 7; row 34 | U5 | An owner fills in every required setting; the state is evaluated again on each save and what is missing is listed; the operator's command and the API write the same rows; each change is in the audit log |
+| U9 | Channel credentials, and the tenant that stops answering | US-D6, 3, 5 and 6; NFR-S5; state machines, section 9; #178, #220; question 4 | U8, U3; design note first | Credentials are verified against the stand-in, stored encrypted, never shown again in full, checked daily; an authentication error on any call makes them unverified; on entering not-answering for that reason the tenant and the operator are emailed once; a check that cannot complete changes nothing and is tried again within the hour; no log line holds a credential (scan); each change is in the audit log |
+| U10 | Users of a tenant | US-D7, 1, 3 and 6; #101 | U5 | An owner invites an agent; a removed user's sessions end at once and the user is kept as an actor; the last owner cannot remove or demote themselves; each change is in the audit log |
+| U11 | **The handover with staff:** the columns, the hold, a takeover, a hand-back | US-C6, 7 (hand-back) and 9 (for the reason `staff`); US-D3, 2 to 5; US-D7, 4; H1, H3; rows 53, 55; #80, #90, #138, #143, #180; question 6 | U10; design note first | The staff columns exist; a takeover discards an assistant reply not yet sent; a second user is refused while another holds; a hand-back with and without a staff message ends as the story says; a removed holder's sessions return unheld; H1 and H3 each have a test that tries to break it; the lock order holds, by a test of the kind #381 added |
+| U12 | How a handover ends | US-C6, 7 (inactivity) and 8; US-C14, 16, 18, 20 and 21 | U11; design note first | M3's detachment after 24 hours is taken out; a session that ends leaves an answered handover `answered` and an unanswered one listed; staff close one with a reason; one unanswered for 14 days after its session ended expires; every ended handover has exactly one outcome, by a constraint and a test |
+| U13 | Reading: the waiting list, a conversation, and what arrived while not answering | US-C14, 1, 9 (shown) and 10; US-D3, 1; state machines, section 9 (the list); API decision 3; #181, #183 | U12 | The list gives reason, waiting time, urgent first, unanswered with its date; a conversation gives its whole history and who sent each staff message; messages received while not answering are listed until dismissed or the customer writes again; how often the dashboard asks again is set; all tested for another tenant's rows |
+| U14 | A staff member's message | US-D3, 6 to 8; US-D7, 5; US-C14, 17; row 61 (in part); #88; the disclosure's D7 (#334); T30 | U10, U13; design note first | A message inside the reply window is sent free-form, stored with its sender and in the audit log; `answered_at` is set when the channel accepts the first; outside the window, refused with a reason; to a contact who only asked to stop, refused; one from a detached handover attaches the current session; one submitted before its sender's removal is still sent |
+| U15 | The emails that tell staff | US-C14, 2 and 3; US-C6, 10 (the email); rows 30 and 59; #148, #221 | U3, U12; design note first | At most one email per tenant in five minutes, listing all who wait, with no customer text; **an emergency is emailed at once, outside that limit, once for its handover, at most five an hour for a tenant,** and the next ordinary email's subject says urgent; three failed attempts are logged and the list stays the record; M3's logged notices go by the same sender |
+| U16 | Overdue: the escalation clock and the holding message | US-C14, 4 and 6 to 8; #81 | U12, U15; design note first | The clock counts only inside business hours, stops at closing and goes on at opening; an overdue handover is first on the list after urgent ones; one holding message goes only while the session and the reply window are open |
+| U17 | Screens: the waiting list and the conversation | US-C14, 1; US-D3; NFR-U1, U2, U3, P4 | U7, U13, U14 | In a browser test: a handed-over session is on the list, opened, taken, answered and handed back; a second user sees who holds it and cannot send; Arabic and Urdu fixtures match screenshots the maintainer approved; both screens pass the accessibility, 360 px and page-load checks |
+| U18 | Screens: setup and users | US-D6; US-D7; NFR-U2, U3, P4 | U7, U8, U9, U10 | In a browser test: an invited owner completes setup and the tenant is answering; an owner invites an agent, who sees no users screen and cannot change a setting; the same three checks |
+| U19 | End to end, and isolation | The exit criteria; NFR-S1, V2 | U16, U17, U18 | `docker compose up`, then one scripted path: a customer asks for a person, staff are emailed (the log), a staff user answers in the dashboard and hands back, the assistant answers the next message with the staff messages as context; the logs of that run hold no number, name or message text (scan); the isolation tests cover every table and route M4 added |
+| U20 | Close | — | U19 | README, traceability and STATUS say what is so; the retro is written; the tag is the maintainer's |
 
-The order is the "Needs" column. Two lines of work can go side by side
-after U4: the tenant's side (U6, U7, U8, U15) and the handover's side
-(U9 to U14). They are worked one at a time all the same, as M3 was.
+The order is the "Needs" column. After U5 two lines could go side by
+side, the tenant's (U8, U9, U18) and the handover's (U11 to U17); they
+are worked one at a time all the same, as M3 was.
 
 ## How the units are worked
 
@@ -141,18 +177,18 @@ As in M3 (`AGENTS.md`, sections 2 and 11; ADR 0013):
 - A pull request is opened as a draft and marked ready only when its
   review, and the check of any High finding's fix, are in.
 - **A design note with its cases as a table comes before the code, and is
-  reviewed before the build,** for U3 (who is let in), U4 (who may see
-  what), U7 (a secret), U9, U11, U12 and U13 (what a customer and a
+  reviewed before the build,** for U4 (who is let in), U5 (who may see
+  what), U9 (a secret), U11, U12, U14, U15 and U16 (what a customer and a
   staff member are told, and when).
 - Each finding listed under a unit is read in full in that unit's note
   and answered there. **The lists below were made from the findings'
   titles.**
+- The OpenAPI file is changed in the pull request that builds or changes
+  a route; U5's test holds the two together from then on.
 - A new dependency is checked for licence, upkeep and known faults and
   recorded in its pull request. Foreseen: a password hashing library
-  (U1, U3), the dashboard's framework (U5), a browser test library
-  (U5), perhaps an SMTP library (U2).
-- Every screen's text is English only until a speaker reads the others
-  (row 4).
+  (U1, U4); the dashboard's framework (U6); a browser test library and
+  axe-core (U6); perhaps an SMTP library (U3).
 - An issue is opened for each unit when this plan is merged **and M3 is
   closed**.
 
@@ -161,37 +197,39 @@ As in M3 (`AGENTS.md`, sections 2 and 11; ADR 0013):
 Assigned by title; U0 reads each in full and may move it.
 
 - **U0 (documents):** #103, #110, #133, #182, #191, #192, #193, #201,
-  #204 (names), #231.
-- **U1:** #156.
-- **U3:** #197, #224.
-- **U4:** #115, #198.
-- **U5:** #155.
-- **U7:** #178, #220.
-- **U8:** #101.
-- **U9:** #80, #90, #138, #143, #180, #181.
-- **U10:** #183.
-- **U11:** #88.
-- **U12:** #148, #221.
-- **U13:** #81.
+  #204, #231.
+- **U1 and U4:** #156. **U4:** #197, #224.
+- **U5:** #115, #198.
+- **U6:** #155.
+- **U9:** #178, #220.
+- **U10:** #101.
+- **U11:** #80, #90, #138, #143, #180.
+- **U13:** #181, #183.
+- **U14:** #88, and the disclosure's D7 from #334.
+- **U15:** #148, #221.
+- **U16:** #81.
 - **Proposed to move to M5 with the templates:** #84, #128, #140.
-- **Not placed yet, for U0:** #74, #89, #95, #114, #142, #230, #282,
-  #293, and the story issues' own open parts (#10, #15).
+- **Not placed yet, for U0 (ten):** #74, #89, #95, #114, #142, #230,
+  #282, #293, and the open parts of the story issues #10 and #15.
 
 ## What could make this plan wrong
 
 - **It was written before M3 closed.** The baseline may change the
-  prompt or the checks, and a change to how a turn ends would reach U9
-  and U11.
-- **Eighteen units is a guess,** as M3's nineteen were; M3 took more
-  pull requests than units. U3, U9 and U14 are the likeliest to split.
+  prompt or the checks, and a change to how a turn ends would reach U11
+  and U14.
+- **The first draft missed a third of US-C14, the urgent email, the
+  audit log and what M3 did only for want of staff;** a reviewer found
+  them. The rework has not been checked again, and a plan that was wrong
+  in that many places once may still be.
+- **Twenty-one units is a guess,** as M3's nineteen were; M3 took more
+  pull requests than units. U4, U11 and U17 are the likeliest to split.
 - **The dashboard is the first user interface in this repository.**
-  Nothing here has been tested in a browser, and no unit before U5 shows
-  whether the proposed shape holds. If question 1 is answered with the
-  smaller alternative, U5, U14 and U15 change and question 5 may fall
-  away.
+  Nothing here has been tested in a browser, and no unit before U6 shows
+  whether the shape holds or how long the four checks of question 5 take
+  in CI.
 - **The handover's state machine was designed in M1 and built in part in
-  M3.** U9's note may find that the part built does not fit the rest:
-  the hold has no place in it yet (#180).
+  M3.** U11's note may find that the part built does not fit the rest:
+  the state machines name no release (API decision 5).
 - **Moving the follow-up to M5 (question 3) leaves a customer whose
   window has closed with no answer in M4** but the list. A "no" adds
   templates to M4, which is a milestone's worth of M5.
@@ -199,6 +237,6 @@ Assigned by title; U0 reads each in full and may move it.
   that as little of it as possible be original; the plan still has the
   session, the lockout and the tokens written in this repository,
   around a library's hashing. U1 may choose a library that does more.
-- **The findings were assigned by title,** and nine are not placed.
+- **The findings were assigned by title,** and ten are not placed.
 - **Nothing here meets a real channel or a real mailbox.** The exit
   criteria can be met against stand-ins only.
