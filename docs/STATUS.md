@@ -1123,6 +1123,12 @@ M0 Inception met its exit criteria on 2026-11-16; see
   reviewed (five High findings, all in the rework); the rework is
   unchecked. **No M4 code, migration or unit issue is made until M3 is
   closed.**
+- **M4 unit U0, the findings sorted** (#384;
+  `plans/m4-u0-findings.md`), on the maintainer's choice of 2026-12-08,
+  which covers this unit only. The forty-nine open issues of M4 were
+  read in full and each part given an end; the plan has a scope for each
+  unit; the plan's questions are decisions rows 62 to 70. Not reviewed
+  by a second agent. **No M4 code.**
 
 ## Next
 
