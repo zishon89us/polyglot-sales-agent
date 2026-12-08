@@ -205,6 +205,11 @@ that choice.**
 
 ### U1: Decisions written down
 
+**Done 2026-12-08, before M3 closed, on the maintainer's word of that
+day** ("62, 63, 65 yes, go on to U1"): ADR 0008's amendment, ADR 0002's
+amendment, ADR 0015 (email) and ADR 0016 (the key). Row 69's figures
+are proposed there and not yet confirmed. As planned:
+
 ADR 0008's amendment for #156; the ADR for email, which names the
 component (#178) and what a failed email does (#230); ADR 0002
 confirmed or changed (row 62); the key (row 65); the two limits
@@ -238,7 +243,10 @@ signed-in route (#231, S44).
 ### U6: The dashboard app's skeleton
 
 #155 but for links and the export. The architecture's diagrams (#231,
-S43).
+S43). From U1's review: the dashboard adds the browser's address and
+is a trusted proxy, by a test; the threat of the hop through the
+dashboard; the threat model's T40, which still calls two built guards
+"not built".
 
 ### U7: Pages for signing in
 

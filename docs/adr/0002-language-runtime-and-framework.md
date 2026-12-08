@@ -159,3 +159,56 @@ condition on this project's own code.
 Not verified: how actively each tool is maintained beyond its last
 publication date, and whether a newer major version of any of them has
 changed its licence.
+
+## Amendment, 2026-12-08 (M4 unit U1; decisions row 62)
+
+The maintainer confirmed on 2026-12-08 that the dashboard is a Next.js
+app, a client of the API. Before any of it is built, what "a client"
+means is fixed here:
+
+- **`apps/dashboard` holds no business rule, opens no database
+  connection and imports nothing from `packages/db`.** Every read and
+  write is a call to `apps/api`. A boundary test checks the imports, as
+  one does for the core and the packs (ADR 0012).
+- **The browser sees one origin.** The dashboard serves the pages and
+  forwards every request under `/api` to `apps/api`, cookie and headers
+  included. It adds no credential of its own and is configured with no
+  secret (ADR 0008). **It adds one thing: the address of whatever connected to it, appended
+  to the forwarding header.** It never replaces that header and never
+  reads an entry of it, so a browser that sends a forwarding header of
+  its own names nobody. `apps/api` is told to trust the dashboard, and
+  any proxy in front of it, by address; without that the limits by
+  source of ADR 0008 count every person as one. If the framework cannot be made to do that reliably, the proxy
+  in front routes `/api` straight to `apps/api` and the dashboard
+  forwards nothing; U6 decides by a test.
+- **Roles and tenants are decided by the API only.** A page that hides
+  a control from an agent is a convenience; the route refuses the agent
+  whether or not the control is shown.
+- **The version of Next.js, and each package it brings,** are checked
+  for licence, upkeep and known faults in the pull request of M4 unit
+  U6, which adds them, as `AGENTS.md` asks. Nothing is installed by
+  this record.
+
+### Consequences of the amendment
+
+- Good, because the screens cannot reach the database, whatever a page
+  does.
+- **Bad, because every password and every session cookie passes
+  through the dashboard's process on its way to the API.** It stores
+  none, but whoever controls that process can read them as they pass.
+  The threat model has no entry for this hop; U6 adds one.
+- Bad, because a second framework and its packages are a larger
+  surface to keep patched than the API alone.
+
+### Confirmation of the amendment
+
+By the end of M4: the boundary test on the dashboard's imports; a test
+that a sign-in through the dashboard is counted against the browser's
+address, and that a forwarding header the browser forged is not
+counted; a test that an agent is refused a route whose control a page
+hides.
+
+The alternative weighed in the plan of M4, pages rendered by `apps/api`
+with no second framework, was not chosen: it would have fewer
+dependencies, and would put the screens and the routes that guard them
+in one process, where a mistake in a page could reach the database.

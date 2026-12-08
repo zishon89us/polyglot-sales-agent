@@ -1129,6 +1129,13 @@ M0 Inception met its exit criteria on 2026-11-16; see
   read in full and each part given an end; the plan has a scope for each
   unit; the plan's questions are decisions rows 62 to 70. Not reviewed
   by a second agent. **No M4 code.**
+- **M4 unit U1, the decisions written down,** on the maintainer's word
+  of 2026-12-08, which answered rows 62, 63 and 65 and covers this unit
+  only: ADR 0008 amended (scrypt from Node's own library; the cookie;
+  forgery protection; the limits, which are the agent's figures, row
+  69), ADR 0002 amended (what "a client of the API" means), ADR 0015
+  (email) and ADR 0016 (the key for channel credentials). **No M4
+  code; nothing installed.**
 
 ## Next
 

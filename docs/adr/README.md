@@ -47,6 +47,12 @@ given here, because none has been verified.
 | [0012](0012-core-and-pack-boundary.md) | The core holds nothing about bookings; the booking pack owns its rules, tables and routes | Accepted: merged by the maintainer in #254 |
 | [0013](0013-ai-dlc-workflow.md) | Borrow four practices from AWS AI-DLC for the build milestones; do not install it | Proposed by the agent; accepted when the maintainer merges it |
 | [0014](0014-pack-interface.md) | A pack is one typed object, listed in a registry; M3 builds three of its parts and reserves the rest | Proposed by the agent; accepted when the maintainer merges it |
+| [0015](0015-email.md) | Email leaves through one interface, by a job, as plain text; a log writer and SMTP | Proposed by the agent; accepted when the maintainer merges it |
+| [0016](0016-channel-credential-encryption.md) | Channel credentials are encrypted with AES-256-GCM and one key from the environment | Proposed by the agent; accepted when the maintainer merges it |
+
+A decision that is filled in or narrowed, not changed, is added to its
+record as a dated section, "Amendment", as records 0002, 0003, 0005 and
+0008 have; a decision that is replaced gets a new record.
 
 A record written by the agent is a proposal until the maintainer merges the
 pull request that adds it; merging is the acceptance. The front matter of
