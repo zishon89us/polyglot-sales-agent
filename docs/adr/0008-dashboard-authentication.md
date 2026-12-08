@@ -120,3 +120,186 @@ and cross-site request forgery; NFR-S8's route inventory test passes.
 - Second-factor authentication is the first addition if the project is ever
   used with real data; note it in the system card.
 - The hashing library is a choice to be verified in M4.
+
+## Amendment, 2026-12-08 (M4 unit U1; #156; threats T20 to T24)
+
+The record left the hashing library and several details to M4. This
+amendment decides them. It is the agent's proposal; the figures in the
+last table are the agent's until measured (decisions row 69).
+
+### Password hashing: scrypt from Node's own `crypto`
+
+- **Chosen:** scrypt, by `crypto.scrypt` of the Node.js standard
+  library, with N = 2^16, r = 8, p = 2: about 64 MiB of memory for one
+  hash. A 16-byte random salt for each password, a 32-byte result.
+  `maxmem` is set to 128 MiB in the call: Node's default of 32 MiB
+  refuses these parameters.
+- **Why not Argon2id,** which the OWASP Password Storage Cheat Sheet
+  puts first (read 2026-12-08:
+  <https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html>)?
+  The Node.js this project supports from (22.18; checked on 22.23.4) has
+  no Argon2 in `crypto`. It would come from a package with compiled
+  code (`argon2` 0.45.2 or `@node-rs/argon2` 2.2.2, both MIT, both
+  published in the last three months, read from the registry on
+  2026-12-08). The cheat sheet names scrypt as the choice "if Argon2id
+  is unavailable" and lists the configuration above as one of five of
+  equal strength. A dependency with compiled code in the path of every
+  sign-in was weighed against a second-choice algorithm with none, and
+  the second was taken: "as little of it as possible should be
+  original" is met by the standard library, and nothing is added to
+  audit.
+- **Measured** on the development container, three runs each: 223 ms
+  for the configuration chosen; 291 ms for N = 2^17, p = 1 (128 MiB);
+  150 ms for N = 2^15, p = 3 (32 MiB). One machine, no load; a figure
+  to repeat on the hosting target (ADR 0009).
+- **Stored** as one string that carries the algorithm and its
+  parameters, in the PHC form: `$scrypt$ln=16,r=8,p=2$<salt>$<hash>`.
+  A hash made with weaker parameters than the current ones is replaced
+  at that user's next successful sign-in. Comparison is in constant
+  time (`crypto.timingSafeEqual`).
+- **At most two hashes run at once** in one `api` process, for every
+  use together: sign-in, a changed password, a reset's confirmation, an
+  invitation's acceptance. Sixty-four megabytes each is otherwise a way
+  to exhaust the process. **At most eight more wait, none longer than
+  five seconds;** a request beyond that is answered 503 with a time to
+  try again. The agent's figures.
+- **The order at sign-in:** the limit by source first, with no hash
+  made for a request over it; then the account. A locked account and an
+  unknown address each run one hash against a fixed dummy value and are
+  answered as a wrong password is, so that neither a lock nor an
+  account can be told from the time taken.
+- **What is left:** many sources, each inside its limit, can still fill
+  the two slots and the eight places, and real sign-ins are then turned
+  away for as long as it lasts. Nothing here prevents that; it is the
+  hosting target's to absorb (ADR 0009) and the threat model's to list.
+- **A password** is at least 12 characters (the glossary), counted in
+  Unicode code points after normalisation to NFC, and at most 1,024
+  bytes in UTF-8, so that a very long one cannot be used to make work.
+  No composition rule, no pepper: a pepper would be a second secret to
+  hold and to lose, for a gain the cheat sheet calls defence in depth.
+- **Moving to Argon2id** later needs no migration: the stored string
+  names its algorithm, and each user moves at their next sign-in.
+
+### The session and its cookie
+
+- The identifier is 32 random bytes from `crypto.randomBytes`; the row
+  holds its SHA-256 hash. **Sign-in always makes a new identifier;** no
+  code path reads an identifier from a request in order to keep it.
+- The cookie is `__Host-session`: `HttpOnly`, `Secure`, `Path=/`, no
+  `Domain`, `SameSite=Lax`. `Lax`, not `Strict`, so that a link in an
+  email to staff opens the dashboard signed in; a request that changes
+  state is never a top-level navigation here.
+- **On a developer's machine and in CI** the dashboard's configured
+  address is `http://localhost`, where not every browser takes a
+  `Secure` or `__Host-` cookie. There, and only there, the cookie is
+  named `session` and is not `Secure`. In production an address that
+  is not `https` is refused at start, by the guard of #165.
+- **The browser sees one origin.** The dashboard forwards `/api` to
+  `apps/api` (ADR 0002's amendment of this date). There is no
+  cross-origin request and no CORS rule to get wrong.
+- A changed password ends the user's other sessions; a completed reset
+  ends all of them.
+
+### Forgery protection
+
+Two checks on every request to the dashboard's routes (`/api/v1`) that
+is not a GET, HEAD or OPTIONS. The channel's webhook and the health
+routes are not among them; the webhook has its signature.
+
+1. Its `Origin` header equals the configured address of the dashboard.
+   **A request with no `Origin`, or with `null`, is refused.** Every
+   such request comes from a browser, forwarded; the dashboard's own
+   server makes none of its own. This also covers the three public routes that change state and have
+   no session yet: sign-in, a reset's confirmation, an invitation's
+   acceptance (Gate 2 finding S39, #231).
+2. With a session, the `X-CSRF-Token` header equals the session's
+   token: 32 random bytes made with the session, stored beside it,
+   returned by `getSession`, compared in constant time.
+
+### Links, and what an unknown address learns
+
+- Invitation and reset links are built from one configured value, the
+  dashboard's public address. The `Host` header is never used.
+- A sign-in for an unknown address runs one hash against a fixed dummy
+  value, so that it takes as long as a wrong password.
+- **A reset request is answered before the address is looked up:**
+  the same 202 for every well-formed request, then the lookup, and for
+  a known address a row and a job (ADR 0015). The time to answer
+  therefore cannot depend on the address. If the process stops between
+  the answer and the work, that request is lost and the person asks
+  again.
+- A new reset link does not end an earlier one: each expires by itself,
+  and all of a user's end when one is used. So the limit on emails to
+  one address cannot be used to keep a person's working link from them.
+- An invitation is answered alike whether or not the address already
+  has an account anywhere (#224, #197); what the owner is shown
+  afterwards is U10's design note's.
+
+### Limits
+
+| Limit | Figure | Source |
+| --- | --- | --- |
+| Failed sign-ins for one address | 5 in 15 minutes, then locked for 15 | NFR-S6, the glossary |
+| Sign-in attempts from one source | 20 in 15 minutes, then 429 | The agent's; row 69 |
+| Reset requests from one source | 5 in an hour, then 429 | The agent's; row 69 |
+| Reset emails to one address | 3 in an hour; further requests are answered alike and send nothing | The agent's; row 69 |
+| Requests of one signed-in session | 300 in a minute, then 429 | The agent's; row 69 |
+
+A source is the client's address as `apps/api` already works it out for
+the webhook, behind the proxies it is told to trust; an IPv6 address
+counts by its first 64 bits. **The dashboard is one of those proxies:**
+it appends the address of whatever connected to it to the forwarding
+header, never replacing the header or reading from it (ADR 0002's
+amendment), and `apps/api` must be told to trust it and any proxy in
+front of it, by address, or every person is one source and twenty
+sign-ins in fifteen minutes are everyone's together. A test in M4 unit
+U6 signs in through the dashboard, checks which address the API
+counted, and checks that a forwarding header forged by the browser is
+not the one counted. The counts are kept in the database, so that they hold across
+processes; how is U4's design note's. A person behind a shared address
+shares its limit: the figures are set high for that reason and are to
+be revisited with real traffic. **One source can still lock four
+accounts in a window** (twenty attempts, five for each), and a person
+who knows an address can keep that one account locked (T22).
+
+### The audit log
+
+Written, in the tenant's audit log with the user as its subject, for: a
+failed sign-in, a lockout, a successful sign-in, a sign-out, a reset
+requested and completed, a changed password, an invitation sent and
+accepted, a user removed, a role changed. An entry never holds a
+password, a token, a session identifier or the source's address.
+
+- **An attempt for an address that is no user's** has no tenant and no
+  user, and is not in the audit log: it is counted against its source
+  and written as a log line without the address.
+- **Attempts against a locked account are not written one by one:** the
+  lockout is one entry. So one account adds at most five failures and a
+  lockout to the log in fifteen minutes, whatever is thrown at it.
+
+### Consequences of the amendment
+
+- Good, because no dependency is added for anything in this record.
+- Bad, because scrypt is OWASP's second choice, not its first.
+- Bad, because the lockout, the limits, the tokens and the session are
+  still this project's own code. Each has a test in U4, and the threat
+  model's entries T20 to T24 name them.
+- Bad, because the limits by source rest on the proxy setting being
+  right, at two hops now; set wrongly, every request seems to come from
+  one source, or a caller can name its own.
+
+### Documents this amendment leaves out of step
+
+Each is changed by the unit that builds the thing, not here:
+
+- `design/api.md`, section 4 (the `Origin` check, `SameSite=Lax`, the
+  password's maximum) and section 7 (the limits, which it has as "not
+  set"): U4.
+- `design/data-model.md`: `auth_tokens` (a row for each invitation or
+  reset request, whose hash and expiry are empty until its email's job
+  fills them: ADR 0015); `user_sessions` (the forgery token, the
+  creation time), `users.password_hash` (its form), where the limits
+  are counted: U2 and U4.
+- `design/threat-model.md`: T20 to T24 and the list of #156; the
+  sign-in that can be starved; the flow through the dashboard: U4 and
+  U6.
