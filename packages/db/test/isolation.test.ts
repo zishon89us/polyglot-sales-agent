@@ -38,9 +38,10 @@ const PRIVILEGES = {
     reply_checks: "INSERT,SELECT",
     audit_log: "INSERT,SELECT",
     // What each may change of a row is by column, in the test of the users' tables.
-    auth_tokens: "INSERT,SELECT",
-    user_sessions: "DELETE,INSERT,SELECT",
-    users: "INSERT,SELECT",
+    // And what each may give a new row: not its identifier, and not its times.
+    auth_tokens: "DELETE,SELECT",
+    user_sessions: "DELETE,SELECT",
+    users: "SELECT",
     channel_accounts: "SELECT",
     contacts: "INSERT,SELECT,UPDATE",
     conversations: "INSERT,SELECT,UPDATE",
@@ -522,9 +523,30 @@ describe("privileges", () => {
     // The users' tables (migration 0021): what the application role may change of a row.
     // Not who the row is about, not its tenant, not when it was made; of a session, only
     // when it was last used; of an invitation or reset, its hash, its expiry and its use.
-    expect(of("users")).toEqual(["email", "password_hash", "removed_at", "role"]);
-    expect(of("user_sessions")).toEqual(["last_used_at"]);
-    expect(of("auth_tokens")).toEqual(["expires_at", "token_hash", "used_at"]);
+    // And what it may give a new row: never its identifier or its times, and of an
+    // invitation or reset never a hash, which only the email's job fills in.
+    const byColumn = await migrate.query<{ t: string; held: string; columns: string }>(
+      `SELECT table_name AS t, privilege_type AS held,
+              string_agg(column_name, ',' ORDER BY column_name) AS columns
+       FROM information_schema.column_privileges
+       WHERE table_schema = 'public' AND grantee = $1
+         AND table_name IN ('users', 'user_sessions', 'auth_tokens')
+         AND privilege_type IN ('INSERT', 'UPDATE')
+       GROUP BY 1, 2 ORDER BY 1, 2`,
+      [APP_ROLE],
+    );
+    expect(byColumn.rows).toEqual([
+      { t: "auth_tokens", held: "INSERT", columns: "kind,tenant_id,user_id" },
+      { t: "auth_tokens", held: "UPDATE", columns: "expires_at,token_hash,used_at" },
+      {
+        t: "user_sessions",
+        held: "INSERT",
+        columns: "csrf_token,session_id_hash,tenant_id,user_id",
+      },
+      { t: "user_sessions", held: "UPDATE", columns: "last_used_at" },
+      { t: "users", held: "INSERT", columns: "email,password_hash,role,tenant_id" },
+      { t: "users", held: "UPDATE", columns: "email,password_hash,removed_at,role" },
+    ]);
     // `sessions`: what the cross-tenant role may read for degraded mode (migration
     // 0020), and may not write. Nothing a customer wrote.
     expect(of("sessions")).toEqual([
@@ -586,7 +608,7 @@ describe("privileges", () => {
               has_function_privilege('public', p.oid, 'EXECUTE') AS everyone
        FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace ORDER BY 1`,
     );
-    expect(result.rows).toEqual([
+    const expected = [
       {
         name: "app_tenant_id",
         definer: false,
@@ -659,21 +681,29 @@ describe("privileges", () => {
         cross: true,
         everyone: false,
       },
-      // The three triggers of the users' tables (migration 0021): run by the
-      // tables, with the rights of whoever changes a row; called by no role.
+      // The triggers of the users' tables (migration 0021): run by the tables, with the
+      // rights of whoever changes a row; called by no role. The one function they call
+      // is the roles' to execute.
       ...[
-        "user_sessions_for_a_present_user",
-        "users_keep_an_owner",
-        "users_removal_ends_sessions",
-      ].map((name) => ({
+        ["auth_tokens_for_a_present_user", false],
+        ["auth_tokens_used_is_final", false],
+        ["user_sessions_for_a_present_user", false],
+        ["users_keep_an_owner", false],
+        ["users_removal_ends_sessions", false],
+        ["users_rules_need_read_committed", true],
+      ].map(([name, callable]) => ({
         name,
         definer: false,
         settings: ["search_path=pg_catalog, public"],
-        app: false,
-        cross: false,
+        app: callable,
+        cross: callable,
         everyone: false,
       })),
-    ]);
+    ];
+    // In the catalogue's order, by name.
+    expect(result.rows).toEqual(
+      expected.sort((one, other) => (String(one.name) < String(other.name) ? -1 : 1)),
+    );
   });
 
   test("a password is stored and sent as a verifier, and the wrong one is refused", async () => {

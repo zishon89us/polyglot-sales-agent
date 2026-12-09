@@ -220,7 +220,11 @@ confirmed or changed (row 62); the key (row 65); the two limits
 **Built 2026-12-09 (#388), before M3 closed, on the maintainer's word of
 that day** ("go onto U2"), which covers this unit only: migration 0021.
 Of #191, the first part was answered already by ADR 0003's amendment of
-2026-11-17. As planned:
+2026-11-17, so that record is not changed. Of #193: a removed user has
+no password, and an invitation never accepted is kept as its user's row
+until removed (the data model says so); nothing clears either by time.
+The cross-tenant role's access for the lookups is left to U3 and U4.
+As first planned:
 
 The tables only. ADR 0003 is corrected for where the cross-tenant role
 is used (#191). What is kept of an invitation never accepted and of a

@@ -89,6 +89,36 @@ const session = (userId: string, name: string) =>
 const sessionsOf = async (userId: string): Promise<number> =>
   (await inA("SELECT 1 FROM user_sessions WHERE user_id = $1", [userId])).length;
 const OK = "none";
+const LEVEL = "0A000"; // refused at this isolation level
+const REMOVE = "UPDATE users SET removed_at = now(), password_hash = NULL WHERE id = $1";
+
+/** Resolves once a statement in this database waits for a lock: the moment the tests of two transactions are about. */
+async function someoneWaits(): Promise<void> {
+  for (let tries = 0; tries < 500; tries += 1) {
+    const waiting = await administrator.query(
+      `SELECT 1 FROM pg_stat_activity
+       WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+    );
+    if (waiting.rowCount === 1) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error("no statement came to wait for a lock");
+}
+
+/** One statement as tenant A in a transaction of the given level, then undone. */
+async function atLevel(level: string, text: string, values: unknown[]): Promise<string> {
+  const client = await pool.connect();
+  try {
+    await client.query(`BEGIN ISOLATION LEVEL ${level}`);
+    await client.query("SELECT set_config('app.tenant_id', $1, true)", [a.tenantId]);
+    return await sqlState(client.query(text, values));
+  } finally {
+    await client.query("ROLLBACK").catch(() => undefined);
+    client.release();
+  }
+}
 
 describe("a user", () => {
   test("an address is kept in lower case, has one @ and no space, and a role is one of two", async () => {
@@ -98,6 +128,11 @@ describe("a user", () => {
       "two@@example.com",
       "a b@example.com",
       "",
+      // Not ASCII: refused in this version, in either spelling of the letter.
+      "caf\u00e9@example.com",
+      "cafe\u0301@example.com",
+      "tab\there@example.com",
+      `${"a".repeat(250)}@example.com`,
     ]) {
       expect(
         await asA("INSERT INTO users (tenant_id, email, role) VALUES ($1, $2, 'agent')", [
@@ -137,6 +172,8 @@ describe("a user", () => {
       "plain-text",
       "scrypt$no-leading-dollar",
       "$",
+      "$scrypt$",
+      "$scrypt$too-short",
       `$scrypt$${"x".repeat(260)}`,
     ]) {
       expect(
@@ -201,7 +238,7 @@ describe("a tenant keeps an owner (US-D7)", () => {
       await one.query("UPDATE users SET role = 'agent' WHERE id = $1", [second]);
       // The second waits for the first's lock, then counts what the first left.
       const other = sqlState(two.query("UPDATE users SET role = 'agent' WHERE id = $1", [first]));
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      await someoneWaits();
       await one.query("COMMIT");
       expect(await other).toBe(CHECK);
     } finally {
@@ -255,7 +292,7 @@ describe("a dashboard session", () => {
         "UPDATE users SET removed_at = now(), password_hash = NULL WHERE id = $1",
         [leaves],
       );
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      await someoneWaits();
       await making.query("COMMIT");
       expect(await removal).toBe(OK);
     } finally {
@@ -276,7 +313,7 @@ describe("a dashboard session", () => {
         [leaves],
       );
       const late = session(leaves, "s-late");
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      await someoneWaits();
       await removing.query("COMMIT");
       expect(await late).toBe(CHECK);
     } finally {
@@ -365,14 +402,34 @@ describe("an invitation or a reset on its way", () => {
         [token],
       ),
     ).toBe(OK);
+    // The application cannot write a row with a hash already in it.
     expect(
       await asA(
         `INSERT INTO auth_tokens (tenant_id, user_id, kind, token_hash, expires_at)
-         VALUES ($1, $2, 'reset', sha256('t2'), now() + interval '1 hour')`,
+         VALUES ($1, $2, 'reset', sha256('t3'), now() + interval '1 hour')`,
         [a.tenantId, id],
       ),
+    ).toBe(REFUSED);
+    const second = await inA<{ id: string }>(
+      "INSERT INTO auth_tokens (tenant_id, user_id, kind) VALUES ($1, $2, 'reset') RETURNING id",
+      [a.tenantId, id],
+    );
+    expect(
+      await asA(
+        "UPDATE auth_tokens SET token_hash = sha256('t2'), expires_at = now() + interval '1 hour' WHERE id = $1",
+        [second[0]?.id],
+      ),
     ).toBe(UNIQUE);
-    expect(await asA("UPDATE auth_tokens SET used_at = now() WHERE id = $1", [token])).toBe(OK);
+    // An expiry before the row was made is refused.
+    expect(
+      await asA(
+        "UPDATE auth_tokens SET token_hash = sha256('t4'), expires_at = created_at - interval '1 second' WHERE id = $1",
+        [second[0]?.id],
+      ),
+    ).toBe(CHECK);
+    expect(
+      await asA("UPDATE auth_tokens SET used_at = clock_timestamp() WHERE id = $1", [token]),
+    ).toBe(OK);
   });
 
   test("its kind is one of two, and neither its kind nor whose it is can be changed", async () => {
@@ -393,7 +450,6 @@ describe("an invitation or a reset on its way", () => {
     expect(
       await asA("UPDATE auth_tokens SET user_id = $2 WHERE user_id = $1", [id, await ownerOfA()]),
     ).toBe(REFUSED);
-    expect(await asA("DELETE FROM auth_tokens WHERE user_id = $1", [id])).toBe(REFUSED);
   });
 });
 
@@ -437,5 +493,130 @@ describe("across tenants", () => {
     expect(await asA("UPDATE users SET role = 'agent' WHERE id = $1", [await ownerOfA()])).toBe(
       CHECK,
     );
+  });
+});
+
+describe("what the review of the first version asked for", () => {
+  test("a removed user stays removed", async () => {
+    const id = await user("leaves@example.com");
+    expect(await asA(REMOVE, [id])).toBe(OK);
+    expect(
+      await asA("UPDATE users SET removed_at = NULL, password_hash = $2 WHERE id = $1", [id, HASH]),
+    ).toBe(CHECK);
+    expect(await session(id, "s-back")).toBe(CHECK);
+  });
+
+  test("at another isolation level the rules refuse to decide on a view that may be stale", async () => {
+    const owner = await ownerOfA();
+    await user("second@example.com", "owner");
+    const agent = await user("agent@example.com");
+    for (const level of ["REPEATABLE READ", "SERIALIZABLE"]) {
+      expect(
+        await atLevel(level, "UPDATE users SET role = 'agent' WHERE id = $1", [owner]),
+        level,
+      ).toBe(LEVEL);
+      expect(await atLevel(level, REMOVE, [agent]), level).toBe(LEVEL);
+    }
+    expect(await atLevel("READ COMMITTED", REMOVE, [agent])).toBe(OK);
+    // A change that no rule decides is let through at any level.
+    expect(
+      await atLevel("REPEATABLE READ", "UPDATE users SET role = 'owner' WHERE id = $1", [agent]),
+    ).toBe(OK);
+  });
+
+  test("a password taken away ends the user's sessions; a changed one is the application's to act on", async () => {
+    const id = await user("present@example.com");
+    await session(id, "s-1");
+    expect(await asA("UPDATE users SET password_hash = NULL WHERE id = $1", [id])).toBe(OK);
+    expect(await sessionsOf(id)).toBe(0);
+    const other = await user("other@example.com");
+    await session(other, "s-2");
+    await asA("UPDATE users SET password_hash = $2 WHERE id = $1", [other, `${HASH}x`]);
+    expect(await sessionsOf(other)).toBe(1);
+  });
+
+  test("a row's identifier and times are the database's: the application can give none of them", async () => {
+    const id = await user("present@example.com");
+    expect(
+      await asA(
+        "INSERT INTO users (tenant_id, email, role, created_at) VALUES ($1, 'old@example.com', 'agent', now() - interval '1 year')",
+        [a.tenantId],
+      ),
+    ).toBe(REFUSED);
+    expect(
+      await asA(
+        `INSERT INTO user_sessions (tenant_id, user_id, session_id_hash, csrf_token, created_at)
+         VALUES ($1, $2, sha256('s'), sha256('c'), now() + interval '10 years')`,
+        [a.tenantId, id],
+      ),
+    ).toBe(REFUSED);
+    expect(
+      await asA(
+        `INSERT INTO user_sessions (tenant_id, user_id, session_id_hash, csrf_token)
+         VALUES ($1, $2, sha256('s'), convert_to('short', 'UTF8'))`,
+        [a.tenantId, id],
+      ),
+    ).toBe(CHECK);
+    await session(id, "s-1");
+    expect(
+      await asA(
+        "UPDATE user_sessions SET last_used_at = created_at - interval '1 second' WHERE user_id = $1",
+        [id],
+      ),
+    ).toBe(CHECK);
+  });
+
+  test("used once: a used invitation or reset is never changed again", async () => {
+    const id = await user("invited@example.com", "agent", null);
+    const made = await inA<{ id: string }>(
+      "INSERT INTO auth_tokens (tenant_id, user_id, kind) VALUES ($1, $2, 'invitation') RETURNING id",
+      [a.tenantId, id],
+    );
+    const token = made[0]?.id;
+    await asA(
+      "UPDATE auth_tokens SET token_hash = sha256('once'), expires_at = now() + interval '7 days' WHERE id = $1",
+      [token],
+    );
+    expect(
+      await asA("UPDATE auth_tokens SET used_at = clock_timestamp() WHERE id = $1", [token]),
+    ).toBe(OK);
+    expect(await asA("UPDATE auth_tokens SET used_at = NULL WHERE id = $1", [token])).toBe(CHECK);
+    expect(
+      await asA(
+        "UPDATE auth_tokens SET token_hash = sha256('again'), expires_at = now() + interval '7 days' WHERE id = $1",
+        [token],
+      ),
+    ).toBe(CHECK);
+  });
+
+  test("a removal ends the user's unused invitations and resets, keeps the used ones, and none is written afterwards", async () => {
+    const id = await user("leaves@example.com");
+    for (const name of ["used", "unused", "no-token"]) {
+      const made = await inA<{ id: string }>(
+        "INSERT INTO auth_tokens (tenant_id, user_id, kind) VALUES ($1, $2, 'reset') RETURNING id",
+        [a.tenantId, id],
+      );
+      if (name !== "no-token") {
+        await asA(
+          "UPDATE auth_tokens SET token_hash = sha256(convert_to($2, 'UTF8')), expires_at = now() + interval '1 hour' WHERE id = $1",
+          [made[0]?.id, name],
+        );
+      }
+      if (name === "used") {
+        await asA("UPDATE auth_tokens SET used_at = clock_timestamp() WHERE id = $1", [
+          made[0]?.id,
+        ]);
+      }
+    }
+    expect(await asA(REMOVE, [id])).toBe(OK);
+    expect(
+      await inA("SELECT used_at IS NOT NULL AS used FROM auth_tokens WHERE user_id = $1", [id]),
+    ).toEqual([{ used: true }]);
+    expect(
+      await asA("INSERT INTO auth_tokens (tenant_id, user_id, kind) VALUES ($1, $2, 'reset')", [
+        a.tenantId,
+        id,
+      ]),
+    ).toBe(CHECK);
   });
 });

@@ -13,11 +13,15 @@ CREATE TABLE users (
   created_at timestamptz NOT NULL DEFAULT now(),
   -- A person's address, in lower case. Emptied some time after a removal
   -- by a job that is not built (the data model's retention table).
-  email text CHECK (email = lower(email) AND email ~ '^[^@[:space:]]+@[^@[:space:]]+$'
+  -- Printable ASCII only in this version: the database cannot be relied on
+  -- to fold other letters to lower case, or to tell two spellings of one
+  -- accented letter apart.
+  email text CHECK (email = lower(email) AND email ~ '^[!-?A-~]+@[!-?A-~]+$'
                     AND octet_length(email) <= 254),
   -- One string that names its algorithm and parameters (ADR 0008). Null
   -- until an invitation is accepted, and again once the user is removed.
-  password_hash text CHECK (password_hash ~ '^\$[a-z0-9-]+\$' AND octet_length(password_hash) <= 255),
+  password_hash text CHECK (password_hash ~ '^\$[a-z0-9-]+\$[!-~]{20,}$'
+                            AND octet_length(password_hash) <= 255),
   role text NOT NULL CHECK (role IN ('owner', 'agent')),
   -- A removed user is kept, so that what they did keeps its actor.
   removed_at timestamptz,
@@ -33,20 +37,47 @@ ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE users FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON users FOR ALL TO psa_app
   USING (tenant_id = app_tenant_id()) WITH CHECK (tenant_id = app_tenant_id());
-GRANT SELECT, INSERT ON users TO psa_app;
+-- A row's identifier and its time are the database's to give.
+GRANT SELECT ON users TO psa_app;
+GRANT INSERT (tenant_id, email, password_hash, role) ON users TO psa_app;
 GRANT UPDATE (email, password_hash, role, removed_at) ON users TO psa_app;
+
+-- The rules below count or end rows after waiting for a lock, and so must
+-- see what was committed while they waited. That holds only at READ
+-- COMMITTED, which is what the application uses. A transaction at any
+-- other level is refused where a rule would decide, not let through on a
+-- stale view.
+CREATE FUNCTION users_rules_need_read_committed() RETURNS void
+  LANGUAGE plpgsql
+  SET search_path = pg_catalog, public
+AS $$
+BEGIN
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'the rules of the users'' tables hold only at READ COMMITTED'
+      USING ERRCODE = '0A000';
+  END IF;
+END;
+$$;
+REVOKE ALL ON FUNCTION users_rules_need_read_committed() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION users_rules_need_read_committed() TO psa_app, psa_cross;
 
 -- A tenant keeps an owner (US-D7): the last owner who is not removed can
 -- be neither removed nor made an agent. Two owners who demote each other
 -- at one moment are told apart by the lock: the second waits, then counts
--- what the first left.
+-- what the first left. And a removed user stays removed: the address may
+-- be invited again, as a new user.
 CREATE FUNCTION users_keep_an_owner() RETURNS trigger
   LANGUAGE plpgsql
   SET search_path = pg_catalog, public
 AS $$
 BEGIN
+  IF OLD.removed_at IS NOT NULL AND NEW.removed_at IS NULL THEN
+    RAISE EXCEPTION 'a removed user stays removed'
+      USING ERRCODE = '23514', CONSTRAINT = 'users_removed_stays_removed';
+  END IF;
   IF OLD.role = 'owner' AND OLD.removed_at IS NULL
      AND (NEW.role <> 'owner' OR NEW.removed_at IS NOT NULL) THEN
+    PERFORM users_rules_need_read_committed();
     PERFORM pg_advisory_xact_lock(hashtextextended('users-owner:' || OLD.tenant_id::text, 0));
     IF NOT EXISTS (SELECT 1 FROM users
                    WHERE tenant_id = OLD.tenant_id AND role = 'owner'
@@ -83,7 +114,9 @@ ALTER TABLE user_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE user_sessions FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON user_sessions FOR ALL TO psa_app
   USING (tenant_id = app_tenant_id()) WITH CHECK (tenant_id = app_tenant_id());
-GRANT SELECT, INSERT, DELETE ON user_sessions TO psa_app;
+-- Both of a session's times start as the database's clock.
+GRANT SELECT, DELETE ON user_sessions TO psa_app;
+GRANT INSERT (tenant_id, user_id, session_id_hash, csrf_token) ON user_sessions TO psa_app;
 GRANT UPDATE (last_used_at) ON user_sessions TO psa_app;
 
 -- A session is made only for a user who is not removed and has a
@@ -111,23 +144,6 @@ REVOKE ALL ON FUNCTION user_sessions_for_a_present_user() FROM PUBLIC;
 CREATE TRIGGER user_sessions_for_a_present_user BEFORE INSERT ON user_sessions
   FOR EACH ROW EXECUTE FUNCTION user_sessions_for_a_present_user();
 
--- Removing a user ends their sessions and their links, in the statement
--- that removes them (ADR 0008; US-D7, 3).
-CREATE FUNCTION users_removal_ends_sessions() RETURNS trigger
-  LANGUAGE plpgsql
-  SET search_path = pg_catalog, public
-AS $$
-BEGIN
-  IF OLD.removed_at IS NULL AND NEW.removed_at IS NOT NULL THEN
-    DELETE FROM user_sessions WHERE tenant_id = NEW.tenant_id AND user_id = NEW.id;
-  END IF;
-  RETURN NULL;
-END;
-$$;
-REVOKE ALL ON FUNCTION users_removal_ends_sessions() FROM PUBLIC;
-CREATE TRIGGER users_removal_ends_sessions AFTER UPDATE OF removed_at ON users
-  FOR EACH ROW EXECUTE FUNCTION users_removal_ends_sessions();
-
 -- An invitation or a password reset on its way to a person (ADR 0015).
 -- The request writes the row with no token; the email's job makes the
 -- token, stores its hash here and sends the link. Only a hash is ever
@@ -143,7 +159,9 @@ CREATE TABLE auth_tokens (
   used_at timestamptz,
   FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id),
   CONSTRAINT auth_tokens_hash_with_its_expiry CHECK ((token_hash IS NULL) = (expires_at IS NULL)),
-  CONSTRAINT auth_tokens_used_had_a_hash CHECK (used_at IS NULL OR token_hash IS NOT NULL)
+  CONSTRAINT auth_tokens_used_had_a_hash CHECK (used_at IS NULL OR token_hash IS NOT NULL),
+  CONSTRAINT auth_tokens_times_in_order
+    CHECK (expires_at > created_at AND used_at >= created_at)
 );
 CREATE INDEX auth_tokens_user ON auth_tokens (user_id);
 
@@ -151,8 +169,74 @@ ALTER TABLE auth_tokens ENABLE ROW LEVEL SECURITY;
 ALTER TABLE auth_tokens FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON auth_tokens FOR ALL TO psa_app
   USING (tenant_id = app_tenant_id()) WITH CHECK (tenant_id = app_tenant_id());
-GRANT SELECT, INSERT ON auth_tokens TO psa_app;
+-- A row is written with no token (ADR 0015): the application cannot insert
+-- a hash, only fill one in. It deletes a row only through a removal.
+GRANT SELECT, DELETE ON auth_tokens TO psa_app;
+GRANT INSERT (tenant_id, user_id, kind) ON auth_tokens TO psa_app;
 GRANT UPDATE (token_hash, expires_at, used_at) ON auth_tokens TO psa_app;
+
+-- An invitation or a reset is written only for a user who is not removed,
+-- held as a session's user is.
+CREATE FUNCTION auth_tokens_for_a_present_user() RETURNS trigger
+  LANGUAGE plpgsql
+  SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  who users%ROWTYPE;
+BEGIN
+  SELECT * INTO who FROM users
+   WHERE tenant_id = NEW.tenant_id AND id = NEW.user_id FOR SHARE;
+  IF FOUND AND who.removed_at IS NOT NULL THEN
+    RAISE EXCEPTION 'no invitation or reset for a removed user'
+      USING ERRCODE = '23514', CONSTRAINT = 'auth_tokens_for_a_present_user';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION auth_tokens_for_a_present_user() FROM PUBLIC;
+CREATE TRIGGER auth_tokens_for_a_present_user BEFORE INSERT ON auth_tokens
+  FOR EACH ROW EXECUTE FUNCTION auth_tokens_for_a_present_user();
+
+-- Used once: a row that was used is never changed again.
+CREATE FUNCTION auth_tokens_used_is_final() RETURNS trigger
+  LANGUAGE plpgsql
+  SET search_path = pg_catalog, public
+AS $$
+BEGIN
+  IF OLD.used_at IS NOT NULL THEN
+    RAISE EXCEPTION 'a used invitation or reset is not changed'
+      USING ERRCODE = '23514', CONSTRAINT = 'auth_tokens_used_is_final';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION auth_tokens_used_is_final() FROM PUBLIC;
+CREATE TRIGGER auth_tokens_used_is_final BEFORE UPDATE ON auth_tokens
+  FOR EACH ROW EXECUTE FUNCTION auth_tokens_used_is_final();
+
+-- Removing a user ends their sessions, and their invitations and resets
+-- that were not used, in the statement that removes them (ADR 0008;
+-- US-D7, 3). A password taken away ends the sessions too.
+CREATE FUNCTION users_removal_ends_sessions() RETURNS trigger
+  LANGUAGE plpgsql
+  SET search_path = pg_catalog, public
+AS $$
+BEGIN
+  IF (OLD.removed_at IS NULL AND NEW.removed_at IS NOT NULL)
+     OR (OLD.password_hash IS NOT NULL AND NEW.password_hash IS NULL) THEN
+    PERFORM users_rules_need_read_committed();
+    DELETE FROM user_sessions WHERE tenant_id = NEW.tenant_id AND user_id = NEW.id;
+  END IF;
+  IF OLD.removed_at IS NULL AND NEW.removed_at IS NOT NULL THEN
+    DELETE FROM auth_tokens
+     WHERE tenant_id = NEW.tenant_id AND user_id = NEW.id AND used_at IS NULL;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+REVOKE ALL ON FUNCTION users_removal_ends_sessions() FROM PUBLIC;
+CREATE TRIGGER users_removal_ends_sessions AFTER UPDATE OF removed_at, password_hash ON users
+  FOR EACH ROW EXECUTE FUNCTION users_removal_ends_sessions();
 
 -- Who did it. Null for what the system does by itself.
 ALTER TABLE audit_log
