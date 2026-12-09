@@ -92,25 +92,82 @@ constraints and again in the API.
 
 ### `users` — tenant-owned
 
+**Built in M4 unit U2** (migration 0021), with the two tables after it.
+Until the units that sign people in are built, only the application's
+role is admitted, inside one tenant; the lookups made before a tenant is
+known ("Access before the tenant is known") are granted by the unit that
+builds each.
+
 | Column | Notes |
 | --- | --- |
-| `email` ⚑ | Staff personal data. Unique across all tenants |
-| `password_hash` | Null until the invitation is accepted |
+| `email` ⚑ | Staff personal data, in lower case, **printable ASCII only in this version** (the database is not relied on to fold other letters or to tell two spellings of one accented letter apart; a stated limit). **Unique across all tenants among users who are not removed:** a removed person's address may be invited again, as a new user (#101, #193). Null only for a removed user, once the retention rule has emptied it |
+| `password_hash` | One string that names its algorithm and parameters (ADR 0008's amendment). Null until the invitation is accepted, **and again once the user is removed** (#193): a check refuses a removed user with one |
 | `role` | `owner` or `agent` |
-| `removed_at` | Soft removal, so audit entries keep their actor |
+| `removed_at` | Soft removal, so audit entries keep their actor. The application's role cannot delete a user, and **a removed user stays removed** |
 
-A constraint-backed check refuses removing or demoting the last owner of a
-tenant (US-D7).
+**The unique address tells one tenant that an address is another's.** An
+insert or a change of address that meets it is refused by the index, by
+name, whichever tenant holds the address. The table cannot hide that;
+the code that invites must answer alike either way (ADR 0008's
+amendment; #224; M4 unit U10).
+
+Rules the tables keep by themselves:
+
+- **A tenant keeps an owner** (US-D7): the last owner who is not removed
+  can be neither removed nor made an agent. A trigger, with a lock for
+  each tenant, so that two owners who demote each other at one moment
+  are not both let through. An owner who was invited and has not
+  accepted counts as an owner here; whether that is right is M4 unit
+  U10's design note's.
+- **A session is made only for a user who is not removed and has a
+  password,** and an invitation or reset only for a user who is not
+  removed. The user's row is held while either is made.
+- **Removing a user ends their sessions, and their invitations and
+  resets that were not used, in the statement that removes them** (ADR
+  0008; US-D7, 3). A password taken away ends the sessions too. With
+  the rule before it, a session made at the moment of a removal either
+  is ended by it or is refused.
+- **These rules decide only at READ COMMITTED,** the level the
+  application uses: each waits for a lock and must then see what was
+  committed meanwhile. A transaction at another level is refused where
+  a rule would decide (found by the code's review, which let two owners
+  demote each other at REPEATABLE READ). A removed user's role and
+address can still be changed; nothing reads them, and the retention
+rule empties the address.
+
+The application's role may give a new user a tenant, an address, a
+password and a role, and change a user's address, password, role and
+removal; a row's identifier and its time are the database's. There is no
+name of a person here: decisions row 68 asks whether one is shown, and
+the column comes with its answer. **What is kept of an invitation never
+accepted** (#193) is the user's row with no password, until the owner
+removes it; no job clears it, which is M6's retention work.
 
 ### `user_sessions` — tenant-owned
 
-`session_id_hash` (unique), `user_id`, `last_used_at`. Deleting a user's rows
-ends their sessions (ADR 0008).
+`session_id_hash` (SHA-256, 32 bytes, unique), `csrf_token` (32 bytes,
+returned to the signed-in page: ADR 0008's amendment, "Forgery
+protection"), `user_id`, `created_at`, `last_used_at`. Deleting a user's
+rows ends their sessions (ADR 0008). The application's role may insert
+a row, giving neither of its times, delete one, and change only
+`last_used_at`, which the database refuses before `created_at`: both
+are to be the database's clock.
 
 ### `auth_tokens` — tenant-owned
 
-Invitations and password resets: `token_hash` (unique), `kind`, `user_id`,
-`expires_at`, `used_at`.
+Invitations and password resets: `token_hash` (SHA-256, 32 bytes,
+unique), `kind`, `user_id`, `expires_at`, `used_at`. **A row is written
+with no hash and no expiry,** and the application's role cannot write
+one otherwise; the job that sends the email makes the token and fills
+both, and fills them again at each attempt (ADR 0015). **A row that was
+used is never changed again, nor deleted.** The table has no column that could hold
+the token itself, and a test holds its list of columns. The
+application's role changes only those three columns, and may delete a
+row that was not used, as a removal does. **For the unit that uses a
+link (M4 unit U4):** take the user's row before the link's, as a
+removal does, or the two can deadlock and the database ends one of them
+(seen by the code's review). What the limits of ADR 0008 are counted in is
+not here: M4 unit U4's.
 
 ## Customers and conversations
 
@@ -471,8 +528,9 @@ many of the session's calls have no cost.
 
 ### `audit_log` — tenant-owned
 
-`actor_user_id` (nullable for the system), `action`, `subject_type`,
-`subject_id`, `details`. Append-only: the application role has no update or
+`actor_user_id` (nullable for the system; **added in M4 unit U2,**
+migration 0021, and it can name only a user of the same tenant),
+`action`, `subject_type`, `subject_id`, `details`. Append-only: the application role has no update or
 delete privilege on it. `details` never holds a phone number, a name or
 message text; a deletion entry records the contact's `id`, not its number.
 

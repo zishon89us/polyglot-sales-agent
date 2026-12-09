@@ -34,10 +34,10 @@ Links each v1.0 user story to its issue, the pull requests that implement it, it
 | US-D4 See whether it is working | [#31](https://github.com/zishon89us/polyglot-sales-agent/issues/31) | M5 |  |  | not applicable |
 | US-D5 Export or delete a customer's data | [#32](https://github.com/zishon89us/polyglot-sales-agent/issues/32) | M5 |  |  | not applicable |
 | US-D6 Set up my business and connect its number | [#52](https://github.com/zishon89us/polyglot-sales-agent/issues/52) | M4 |  |  | not applicable |
-| US-D7 Give staff their own limited access | [#53](https://github.com/zishon89us/polyglot-sales-agent/issues/53) | M4 |  |  | not applicable |
+| US-D7 Give staff their own limited access | [#53](https://github.com/zishon89us/polyglot-sales-agent/issues/53) | M4 | M4 unit U2 (#388), the tables only: of criterion 3, that a removal ends the user's sessions; of criterion 6, that the last owner cannot be removed or made an agent. No route removes or invites anyone yet | `packages/db/test/users.test.ts` | not applicable |
 | US-D8 Record whether a customer attended | [#54](https://github.com/zishon89us/polyglot-sales-agent/issues/54) | M5 |  |  | not applicable |
 | US-D9 Block time and add bookings by hand | [#55](https://github.com/zishon89us/polyglot-sales-agent/issues/55) | M5 |  |  | not applicable |
-| US-D10 Get an owner account by invitation | [#69](https://github.com/zishon89us/polyglot-sales-agent/issues/69) | M4 |  |  | not applicable |
+| US-D10 Get an owner account by invitation | [#69](https://github.com/zishon89us/polyglot-sales-agent/issues/69) | M4 | M4 unit U2 (#388), the tables only: of criterion 3, that only a hash of a link's token has a place, and that a used row is not changed again. Nothing sends or accepts an invitation yet | `packages/db/test/users.test.ts` | not applicable |
 | US-D11 Change how the assistant behaves for my business | [#70](https://github.com/zishon89us/polyglot-sales-agent/issues/70) | M5 |  |  | not applicable |
 | US-D12 See bookings and messages that need attention | [#71](https://github.com/zishon89us/polyglot-sales-agent/issues/71) | M5 |  |  | not applicable |
 

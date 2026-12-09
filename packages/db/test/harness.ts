@@ -245,10 +245,36 @@ export async function seedTenant(
        VALUES ($1, $2, gen_random_uuid(), now(), now(), 0, '{reply}', '{1}', 'timeout')`,
       [tenantId, sessionId],
     );
+    // An owner who has accepted, with a session and a used invitation.
+    const user = await tx.query<{ id: string }>(
+      `INSERT INTO users (tenant_id, email, password_hash, role)
+       VALUES ($1, $2, '$scrypt$ln=16,r=8,p=2$c2FsdA$aGFzaA', 'owner') RETURNING id`,
+      [tenantId, `owner-${label}@example.com`],
+    );
+    const userId = user.rows[0]?.id as string;
     await tx.query(
-      `INSERT INTO audit_log (tenant_id, action, subject_type, subject_id)
-       VALUES ($1, 'seeded', 'contact', $2)`,
-      [tenantId, contactId],
+      `INSERT INTO user_sessions (tenant_id, user_id, session_id_hash, csrf_token)
+       VALUES ($1, $2, sha256(convert_to('session-' || $3, 'UTF8')), sha256(convert_to('csrf-' || $3, 'UTF8')))`,
+      [tenantId, userId, label],
+    );
+    // As the product writes one: with no token, which the email's job then fills in.
+    await tx.query(
+      "INSERT INTO auth_tokens (tenant_id, user_id, kind) VALUES ($1, $2, 'invitation')",
+      [tenantId, userId],
+    );
+    await tx.query(
+      `UPDATE auth_tokens SET token_hash = sha256(convert_to('token-' || $2, 'UTF8')),
+                              expires_at = clock_timestamp() + interval '7 days'
+       WHERE user_id = $1`,
+      [userId, label],
+    );
+    await tx.query("UPDATE auth_tokens SET used_at = clock_timestamp() WHERE user_id = $1", [
+      userId,
+    ]);
+    await tx.query(
+      `INSERT INTO audit_log (tenant_id, action, subject_type, subject_id, actor_user_id)
+       VALUES ($1, 'seeded', 'contact', $2, $3)`,
+      [tenantId, contactId, userId],
     );
     await tx.query(
       `INSERT INTO services (tenant_id, name, name_key, description, price_minor)
