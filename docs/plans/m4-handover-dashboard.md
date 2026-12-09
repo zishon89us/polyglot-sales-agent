@@ -232,6 +232,13 @@ removed user (#193).
 
 ### U3: The email sender, and the owner's invitation
 
+**In two parts, before M3 closed, on the maintainer's word of
+2026-12-10** ("go on to U3"), which covers this unit only (#390).
+**First part, built:** the package `packages/email` with its three
+senders and the SMTP library, `nodemailer` 10.6.4. **Second part, not
+built:** the worker's job, the invitation from `ops tenant create`, the
+operator's alerts, the production guard. As first planned:
+
 The sender and its two adapters; the production guard. `ops tenant
 create` invites an owner (#293, #201), also when the address exists
 already (#197). The operator's alerts, which until now are rows nobody

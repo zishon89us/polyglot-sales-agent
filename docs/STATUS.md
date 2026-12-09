@@ -1144,6 +1144,13 @@ M0 Inception met its exit criteria on 2026-11-16; see
   sessions and unused links; a used link is final. The rules decide only
   at READ COMMITTED and refuse at any other level. **Nothing signs anyone in:** no route, no function, and the
   cross-tenant role has no access to them yet.
+- **M4 unit U3, first part: the email package** (#390; ADR 0015), on
+  the maintainer's word of 2026-12-10, which covers U3 only:
+  `packages/email`, with a sender that keeps messages in memory, one
+  that writes the log, and one that speaks SMTP with TLS required. The
+  first dependency of M4: `nodemailer` 10.6.4. **Nothing sends an email
+  yet:** no app imports the package. The second part wires the worker,
+  the owner's invitation and the operator's alerts.
 
 ## Next
 
