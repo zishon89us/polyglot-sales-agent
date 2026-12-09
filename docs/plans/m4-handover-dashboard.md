@@ -217,6 +217,11 @@ confirmed or changed (row 62); the key (row 65); the two limits
 
 ### U2: Users, dashboard sessions and tokens
 
+**Built 2026-12-09 (#388), before M3 closed, on the maintainer's word of
+that day** ("go onto U2"), which covers this unit only: migration 0021.
+Of #191, the first part was answered already by ADR 0003's amendment of
+2026-11-17. As planned:
+
 The tables only. ADR 0003 is corrected for where the cross-tenant role
 is used (#191). What is kept of an invitation never accepted and of a
 removed user (#193).

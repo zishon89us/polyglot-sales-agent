@@ -1136,6 +1136,13 @@ M0 Inception met its exit criteria on 2026-11-16; see
   69), ADR 0002 amended (what "a client of the API" means), ADR 0015
   (email) and ADR 0016 (the key for channel credentials). **No M4
   code; nothing installed.**
+- **M4 unit U2, the users' tables** (#388; migration 0021), on the
+  maintainer's word of 2026-12-09, which covers this unit only: `users`,
+  `user_sessions`, `auth_tokens`, and who did it in the audit log. The
+  tables keep three rules themselves: a tenant keeps an owner; a session
+  only for a present user with a password; a removal ends the user's
+  sessions. **Nothing signs anyone in:** no route, no function, and the
+  cross-tenant role has no access to them yet.
 
 ## Next
 

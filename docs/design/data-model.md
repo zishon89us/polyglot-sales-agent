@@ -92,25 +92,56 @@ constraints and again in the API.
 
 ### `users` — tenant-owned
 
+**Built in M4 unit U2** (migration 0021), with the two tables after it.
+Until the units that sign people in are built, only the application's
+role is admitted, inside one tenant; the lookups made before a tenant is
+known ("Access before the tenant is known") are granted by the unit that
+builds each.
+
 | Column | Notes |
 | --- | --- |
-| `email` ⚑ | Staff personal data. Unique across all tenants |
-| `password_hash` | Null until the invitation is accepted |
+| `email` ⚑ | Staff personal data, in lower case. **Unique across all tenants among users who are not removed:** a removed person's address may be invited again, as a new user (#101, #193). Null only for a removed user, once the retention rule has emptied it |
+| `password_hash` | One string that names its algorithm and parameters (ADR 0008's amendment). Null until the invitation is accepted, **and again once the user is removed** (#193): a check refuses a removed user with one |
 | `role` | `owner` or `agent` |
-| `removed_at` | Soft removal, so audit entries keep their actor |
+| `removed_at` | Soft removal, so audit entries keep their actor. The application's role cannot delete a user |
 
-A constraint-backed check refuses removing or demoting the last owner of a
-tenant (US-D7).
+Three rules the tables keep by themselves:
+
+- **A tenant keeps an owner** (US-D7): the last owner who is not removed
+  can be neither removed nor made an agent. A trigger, with a lock for
+  each tenant, so that two owners who demote each other at one moment
+  are not both let through. An owner who was invited and has not
+  accepted counts as an owner here; whether that is right is M4 unit
+  U10's design note's.
+- **A session is made only for a user who is not removed and has a
+  password.** The user's row is held while it is made.
+- **Removing a user ends their sessions in the statement that removes
+  them** (ADR 0008; US-D7, 3). With the rule before it, a session made at
+  the moment of a removal either is ended by it or is refused.
+
+The application's role may change a user's address, password, role and
+removal, and nothing else of the row. There is no name of a person here:
+decisions row 68 asks whether one is shown, and the column comes with
+its answer.
 
 ### `user_sessions` — tenant-owned
 
-`session_id_hash` (unique), `user_id`, `last_used_at`. Deleting a user's rows
-ends their sessions (ADR 0008).
+`session_id_hash` (SHA-256, 32 bytes, unique), `csrf_token` (32 bytes,
+returned to the signed-in page: ADR 0008's amendment, "Forgery
+protection"), `user_id`, `created_at`, `last_used_at`. Deleting a user's
+rows ends their sessions (ADR 0008). The application's role may insert
+and delete a row and change only `last_used_at`.
 
 ### `auth_tokens` — tenant-owned
 
-Invitations and password resets: `token_hash` (unique), `kind`, `user_id`,
-`expires_at`, `used_at`.
+Invitations and password resets: `token_hash` (SHA-256, 32 bytes,
+unique), `kind`, `user_id`, `expires_at`, `used_at`. **A row is written
+with no hash and no expiry;** the job that sends the email makes the
+token and fills both, and fills them again at each attempt (ADR 0015).
+The table has no column that could hold the token itself, and a test
+holds its list of columns. The application's role may insert a row and
+change only those three columns; it cannot delete one. What the limits
+of ADR 0008 are counted in is not here: M4 unit U4's.
 
 ## Customers and conversations
 
@@ -471,8 +502,9 @@ many of the session's calls have no cost.
 
 ### `audit_log` — tenant-owned
 
-`actor_user_id` (nullable for the system), `action`, `subject_type`,
-`subject_id`, `details`. Append-only: the application role has no update or
+`actor_user_id` (nullable for the system; **added in M4 unit U2,**
+migration 0021, and it can name only a user of the same tenant),
+`action`, `subject_type`, `subject_id`, `details`. Append-only: the application role has no update or
 delete privilege on it. `details` never holds a phone number, a name or
 message text; a deletion entry records the contact's `id`, not its number.
 

@@ -37,6 +37,10 @@ const PRIVILEGES = {
     handovers: "INSERT,SELECT,UPDATE",
     reply_checks: "INSERT,SELECT",
     audit_log: "INSERT,SELECT",
+    // What each may change of a row is by column, in the test of the users' tables.
+    auth_tokens: "INSERT,SELECT",
+    user_sessions: "DELETE,INSERT,SELECT",
+    users: "INSERT,SELECT",
     channel_accounts: "SELECT",
     contacts: "INSERT,SELECT,UPDATE",
     conversations: "INSERT,SELECT,UPDATE",
@@ -113,6 +117,7 @@ describe("the seed covers every tenant-owned table", () => {
     expect(tables).toEqual([
       "ai_traces",
       "audit_log",
+      "auth_tokens",
       "channel_accounts",
       "consent_records",
       "contacts",
@@ -126,6 +131,8 @@ describe("the seed covers every tenant-owned table", () => {
       "sessions",
       "tenants",
       "tool_calls",
+      "user_sessions",
+      "users",
     ]);
   });
 
@@ -476,7 +483,7 @@ describe("the application role cannot go around the policies", () => {
 });
 
 describe("privileges", () => {
-  test("the two working roles hold exactly the table privileges listed, and privileges by column on one table only", async () => {
+  test("the two working roles hold exactly the table privileges listed, and privileges by column on the tables named", async () => {
     const grants = await migrate.query<{ grantee: string; table_name: string; privileges: string }>(
       `SELECT grantee, table_name, string_agg(privilege_type, ',' ORDER BY privilege_type) AS privileges
        FROM information_schema.role_table_grants
@@ -504,11 +511,20 @@ describe("privileges", () => {
         .map((row) => row.attname)
         .sort();
     expect([...new Set(columns.rows.map((row) => row.table))].sort()).toEqual([
+      "auth_tokens",
       "jobs",
       "operator_log",
       "sessions",
       "tenants",
+      "user_sessions",
+      "users",
     ]);
+    // The users' tables (migration 0021): what the application role may change of a row.
+    // Not who the row is about, not its tenant, not when it was made; of a session, only
+    // when it was last used; of an invitation or reset, its hash, its expiry and its use.
+    expect(of("users")).toEqual(["email", "password_hash", "removed_at", "role"]);
+    expect(of("user_sessions")).toEqual(["last_used_at"]);
+    expect(of("auth_tokens")).toEqual(["expires_at", "token_hash", "used_at"]);
     // `sessions`: what the cross-tenant role may read for degraded mode (migration
     // 0020), and may not write. Nothing a customer wrote.
     expect(of("sessions")).toEqual([
@@ -643,6 +659,20 @@ describe("privileges", () => {
         cross: true,
         everyone: false,
       },
+      // The three triggers of the users' tables (migration 0021): run by the
+      // tables, with the rights of whoever changes a row; called by no role.
+      ...[
+        "user_sessions_for_a_present_user",
+        "users_keep_an_owner",
+        "users_removal_ends_sessions",
+      ].map((name) => ({
+        name,
+        definer: false,
+        settings: ["search_path=pg_catalog, public"],
+        app: false,
+        cross: false,
+        everyone: false,
+      })),
     ]);
   });
 

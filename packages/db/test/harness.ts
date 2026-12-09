@@ -245,10 +245,27 @@ export async function seedTenant(
        VALUES ($1, $2, gen_random_uuid(), now(), now(), 0, '{reply}', '{1}', 'timeout')`,
       [tenantId, sessionId],
     );
+    // An owner who has accepted, with a session and a used invitation.
+    const user = await tx.query<{ id: string }>(
+      `INSERT INTO users (tenant_id, email, password_hash, role)
+       VALUES ($1, $2, '$scrypt$ln=16,r=8,p=2$c2FsdA$aGFzaA', 'owner') RETURNING id`,
+      [tenantId, `owner-${label}@example.com`],
+    );
+    const userId = user.rows[0]?.id as string;
     await tx.query(
-      `INSERT INTO audit_log (tenant_id, action, subject_type, subject_id)
-       VALUES ($1, 'seeded', 'contact', $2)`,
-      [tenantId, contactId],
+      `INSERT INTO user_sessions (tenant_id, user_id, session_id_hash, csrf_token)
+       VALUES ($1, $2, sha256(convert_to('session-' || $3, 'UTF8')), sha256(convert_to('csrf-' || $3, 'UTF8')))`,
+      [tenantId, userId, label],
+    );
+    await tx.query(
+      `INSERT INTO auth_tokens (tenant_id, user_id, kind, token_hash, expires_at, used_at)
+       VALUES ($1, $2, 'invitation', sha256(convert_to('token-' || $3, 'UTF8')), now() + interval '7 days', now())`,
+      [tenantId, userId, label],
+    );
+    await tx.query(
+      `INSERT INTO audit_log (tenant_id, action, subject_type, subject_id, actor_user_id)
+       VALUES ($1, 'seeded', 'contact', $2, $3)`,
+      [tenantId, contactId, userId],
     );
     await tx.query(
       `INSERT INTO services (tenant_id, name, name_key, description, price_minor)
