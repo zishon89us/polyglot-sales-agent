@@ -131,7 +131,9 @@ Rules the tables keep by themselves:
   application uses: each waits for a lock and must then see what was
   committed meanwhile. A transaction at another level is refused where
   a rule would decide (found by the code's review, which let two owners
-  demote each other at REPEATABLE READ).
+  demote each other at REPEATABLE READ). A removed user's role and
+address can still be changed; nothing reads them, and the retention
+rule empties the address.
 
 The application's role may give a new user a tenant, an address, a
 password and a role, and change a user's address, password, role and
@@ -158,10 +160,13 @@ unique), `kind`, `user_id`, `expires_at`, `used_at`. **A row is written
 with no hash and no expiry,** and the application's role cannot write
 one otherwise; the job that sends the email makes the token and fills
 both, and fills them again at each attempt (ADR 0015). **A row that was
-used is never changed again.** The table has no column that could hold
+used is never changed again, nor deleted.** The table has no column that could hold
 the token itself, and a test holds its list of columns. The
-application's role changes only those three columns, and deletes a row
-only as a removal does. What the limits of ADR 0008 are counted in is
+application's role changes only those three columns, and may delete a
+row that was not used, as a removal does. **For the unit that uses a
+link (M4 unit U4):** take the user's row before the link's, as a
+removal does, or the two can deadlock and the database ends one of them
+(seen by the code's review). What the limits of ADR 0008 are counted in is
 not here: M4 unit U4's.
 
 ## Customers and conversations

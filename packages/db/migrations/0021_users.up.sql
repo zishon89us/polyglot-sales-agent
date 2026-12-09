@@ -52,7 +52,8 @@ CREATE FUNCTION users_rules_need_read_committed() RETURNS void
   SET search_path = pg_catalog, public
 AS $$
 BEGIN
-  IF current_setting('transaction_isolation') <> 'read committed' THEN
+  -- READ UNCOMMITTED is run by PostgreSQL as READ COMMITTED.
+  IF current_setting('transaction_isolation') NOT IN ('read committed', 'read uncommitted') THEN
     RAISE EXCEPTION 'the rules of the users'' tables hold only at READ COMMITTED'
       USING ERRCODE = '0A000';
   END IF;
@@ -170,7 +171,8 @@ ALTER TABLE auth_tokens FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON auth_tokens FOR ALL TO psa_app
   USING (tenant_id = app_tenant_id()) WITH CHECK (tenant_id = app_tenant_id());
 -- A row is written with no token (ADR 0015): the application cannot insert
--- a hash, only fill one in. It deletes a row only through a removal.
+-- a hash, only fill one in. It may delete a row that was not used, as a
+-- removal does; a used one stays.
 GRANT SELECT, DELETE ON auth_tokens TO psa_app;
 GRANT INSERT (tenant_id, user_id, kind) ON auth_tokens TO psa_app;
 GRANT UPDATE (token_hash, expires_at, used_at) ON auth_tokens TO psa_app;
@@ -197,7 +199,7 @@ REVOKE ALL ON FUNCTION auth_tokens_for_a_present_user() FROM PUBLIC;
 CREATE TRIGGER auth_tokens_for_a_present_user BEFORE INSERT ON auth_tokens
   FOR EACH ROW EXECUTE FUNCTION auth_tokens_for_a_present_user();
 
--- Used once: a row that was used is never changed again.
+-- Used once: a row that was used is never changed again, nor deleted.
 CREATE FUNCTION auth_tokens_used_is_final() RETURNS trigger
   LANGUAGE plpgsql
   SET search_path = pg_catalog, public
@@ -207,11 +209,14 @@ BEGIN
     RAISE EXCEPTION 'a used invitation or reset is not changed'
       USING ERRCODE = '23514', CONSTRAINT = 'auth_tokens_used_is_final';
   END IF;
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
   RETURN NEW;
 END;
 $$;
 REVOKE ALL ON FUNCTION auth_tokens_used_is_final() FROM PUBLIC;
-CREATE TRIGGER auth_tokens_used_is_final BEFORE UPDATE ON auth_tokens
+CREATE TRIGGER auth_tokens_used_is_final BEFORE UPDATE OR DELETE ON auth_tokens
   FOR EACH ROW EXECUTE FUNCTION auth_tokens_used_is_final();
 
 -- Removing a user ends their sessions, and their invitations and resets

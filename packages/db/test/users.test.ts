@@ -43,6 +43,8 @@ afterAll(async () => {
 
 // Each test starts from the seed: one owner in each tenant, with a session and a used invitation.
 beforeEach(async () => {
+  // The administrator clears what a test left, used rows too, which the table itself keeps.
+  await administrator.query("ALTER TABLE auth_tokens DISABLE TRIGGER USER");
   await administrator.query(
     "DELETE FROM audit_log WHERE action <> 'seeded'; DELETE FROM auth_tokens WHERE used_at IS NULL OR kind = 'reset'",
   );
@@ -52,6 +54,7 @@ beforeEach(async () => {
   await administrator.query(
     "DELETE FROM auth_tokens WHERE user_id NOT IN (SELECT id FROM users WHERE email LIKE 'owner-%')",
   );
+  await administrator.query("ALTER TABLE auth_tokens ENABLE TRIGGER USER");
   await administrator.query("DELETE FROM users WHERE email NOT LIKE 'owner-%' OR email IS NULL");
   await administrator.query(
     "ALTER TABLE users DISABLE TRIGGER USER; UPDATE users SET role = 'owner', removed_at = NULL, password_hash = $$" +
@@ -517,6 +520,8 @@ describe("what the review of the first version asked for", () => {
       ).toBe(LEVEL);
       expect(await atLevel(level, REMOVE, [agent]), level).toBe(LEVEL);
     }
+    // READ UNCOMMITTED is READ COMMITTED to this database.
+    expect(await atLevel("READ UNCOMMITTED", REMOVE, [agent])).toBe(OK);
     expect(await atLevel("READ COMMITTED", REMOVE, [agent])).toBe(OK);
     // A change that no rule decides is let through at any level.
     expect(
@@ -581,6 +586,7 @@ describe("what the review of the first version asked for", () => {
       await asA("UPDATE auth_tokens SET used_at = clock_timestamp() WHERE id = $1", [token]),
     ).toBe(OK);
     expect(await asA("UPDATE auth_tokens SET used_at = NULL WHERE id = $1", [token])).toBe(CHECK);
+    expect(await asA("DELETE FROM auth_tokens WHERE id = $1", [token])).toBe(CHECK);
     expect(
       await asA(
         "UPDATE auth_tokens SET token_hash = sha256('again'), expires_at = now() + interval '7 days' WHERE id = $1",
