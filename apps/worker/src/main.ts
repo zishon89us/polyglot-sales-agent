@@ -176,9 +176,11 @@ try {
       texts,
     },
   });
+  // One record of every job the worker runs, for the queue and for the log's names.
+  const all = { ...handlers, ...emails };
   await runWorker({
     cross,
-    handlers: { ...handlers, ...emails },
+    handlers: all,
     signal: stop.signal,
     report,
     ran: (job) =>
@@ -189,7 +191,7 @@ try {
         jobId: job.jobId,
         tenantId: job.tenantId,
         conversationId: job.conversationId,
-        names: [jobName(handlers, job.type)],
+        names: [jobName(all, job.type)],
         n: { durationMs: job.durationMs, attempts: job.attempts },
       }),
   });

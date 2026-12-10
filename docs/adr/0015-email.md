@@ -146,3 +146,39 @@ imports the sender.
 - Decisions rows 30 and 63; findings #178, #221, #230, #282.
 - The notices M3 queued and only logged are sent by this sender from M4
   unit U15; the operator's alerts from U3.
+
+## Amendment, 2026-12-10: as built in M4 unit U3
+
+What the build and its reviews found that the record above does not
+say, or says too broadly.
+
+- **"Three attempts" counts attempts that reached the server and failed
+  for now.** An email the server refuses for good is not tried again:
+  its job is dead at its first run. A run that fails before it reaches
+  the sender is counted by the queue, which allows more runs than three.
+- **An email is sent at least once, not exactly once.** If the server
+  takes it and the worker stops before the job is marked done, it is
+  sent again. For an alert that is harmless. An email whose second copy
+  would do harm guards against it itself; the invitation does, by the
+  rule above that a job which finds its row used does nothing.
+- **An address is narrower than a mail server would take:** letters,
+  digits and `._+-` before the @, a host name with a dot after it. The
+  SMTP library reads a parenthesis, a comma or a colon as more than a
+  part of one address, and a message went to another mailbox in the
+  first review.
+- **An operator's alerts are not limited.** One email for each job that
+  stops for good and for each event that could not be read (an event is
+  kept once for one body). A fault that stops fifty jobs is fifty
+  emails. The notices to staff are limited in U15; nothing limits
+  these. Recorded as an open point of #390.
+- **The operator's address is a setting of the worker,**
+  `PSA_OPERATOR_EMAIL`, and production refuses to start without it
+  (NFR-R5). Outside production, without it, alerts are counted by the
+  operator's probe as before.
+- **The log writer's line is not a line of the service's log.** It is a
+  whole message, which that log may not hold, written beside it by the
+  worker's main file and by nothing else; a test holds the exact line.
+- **In the "Confirmation" above,** "when the in-memory sender is set"
+  cannot be done by a setting: the in-memory sender is a test's. The
+  scan of the end-to-end run's logs, which is U19's, is made with the
+  log writer and must find the staff address only in its lines.

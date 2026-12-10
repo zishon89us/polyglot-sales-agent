@@ -173,7 +173,7 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): W
       PSA_WHATSAPP_APP_SECRET: config.whatsappAppSecrets.join(","),
       PSA_WHATSAPP_ACCESS_TOKEN: config.whatsappAccessToken,
       PSA_PROMPT_CANARY: config.promptCanary,
-      // The example file's placeholder is refused like the others.
+      // A password that carries the placeholders' mark is refused like the others.
       ...(config.email.smtp?.password === undefined
         ? {}
         : { PSA_SMTP_PASSWORD: config.email.smtp.password }),
@@ -185,6 +185,7 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): W
     loggingNoticeWriter: true,
     // The log writer sends nothing (ADR 0015).
     loggingEmailSender: config.email.adapter === EMAIL_LOG,
+    noOperatorAddress: config.email.operatorAddress === undefined,
     sharedChannelCredential: true,
   };
   const refused = productionProblems(environment, facts);

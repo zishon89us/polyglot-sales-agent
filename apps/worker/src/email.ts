@@ -7,6 +7,7 @@
 // U3, and U4), and the notices to staff (U15), which are still written to
 // the log by `loggingNoticeWriter`.
 
+import { isIP } from "node:net";
 import { OPERATOR_ALERT_JOB } from "@polyglot-sales-agent/core";
 import {
   type AlertSubject,
@@ -21,6 +22,10 @@ import { type SmtpSettings, smtpSender } from "@polyglot-sales-agent/email/smtp"
 /** The two ways email leaves. */
 export const EMAIL_LOG = "log";
 export const EMAIL_SMTP = "smtp";
+
+// A host's name: parts of letters, digits and hyphens, joined by dots, no part starting or ending with a hyphen.
+const HOST_NAME =
+  /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:[.][A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
 
 /** How often one email is tried before it is given up (ADR 0015; US-C14, 3). */
 export const EMAIL_ATTEMPTS = 3;
@@ -61,7 +66,7 @@ export function readEmailSettings(env: Readonly<Record<string, string | undefine
     return { settings: { adapter: EMAIL_LOG, ...operator }, problems };
   }
   const host = value("PSA_SMTP_HOST");
-  if (host === "" || /[^A-Za-z0-9.:-]/.test(host)) {
+  if (isIP(host) === 0 && !HOST_NAME.test(host)) {
     problems.push("PSA_SMTP_HOST must be a host name or an address");
   }
   const portText = value("PSA_SMTP_PORT");
@@ -114,6 +119,13 @@ function failure(code: string, final: boolean): Error {
  * the job is dead now. Failed for now: the queue tries again, until this
  * was the third run, and then the job is dead. A dead job raises the
  * operator's alert, but for an alert's own job (NFR-R5).
+ *
+ * **At least once, not exactly once.** If the server takes the message
+ * and the worker stops before the job is marked done, the job runs again
+ * and the message is sent again. And a run that fails before it reaches
+ * the sender (the database, say) is the queue's to count, not this
+ * function's: such a job may be tried more than three times. An email
+ * whose second copy would do harm must guard against it itself.
  */
 export async function sendOnce(
   sender: EmailSender,
@@ -127,7 +139,7 @@ export async function sendOnce(
   // The reason is a short name from the sender: nothing of the message is
   // in it. A job's recorded error takes no digit, so a server's reply code
   // is left out: "email-failed-smtp" for a 451, "email-failed-smtp-etimedout".
-  const reason = result.reason.replace(/-?[0-9]+/g, "").replace(/[^A-Za-z_-]/g, "");
+  const reason = result.reason.replace(/[^A-Za-z_-]/g, "");
   throw failure(
     `email-${result.kind}-${reason}`.replace(/-+$/, "").slice(0, 40),
     result.kind === "refused" || job.attempts >= EMAIL_ATTEMPTS,

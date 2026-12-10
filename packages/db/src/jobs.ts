@@ -216,7 +216,13 @@ export async function failJob(
 ): Promise<"retry" | "dead" | "not-held"> {
   // A handler that knows another run cannot help says so, and the job is
   // dead now, with its alert, not after the runs it has left.
-  const final = (error as { final?: unknown } | null)?.final === true;
+  // Read as carefully as the error's code is: an error may be anything.
+  let final = false;
+  try {
+    final = (error as { final?: unknown } | null)?.final === true;
+  } catch {
+    // A getter or a proxy that throws: an ordinary failure.
+  }
   const wait = final ? undefined : retryDelayMs(job.attempts);
   const result = await db.query(
     `WITH failed AS (

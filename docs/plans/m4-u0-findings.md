@@ -64,7 +64,7 @@ design note, or waits on a row.
 | #95 | How the operator acts and is known | Already answered: ADR 0011 |
 | | Two tenants entering one number | U9, with #197 |
 | | What happens when verification fails or credentials stop working | U9 (state machines, section 9) |
-| | The operator's alert address has no home | U9 |
+| | The operator's alert address has no home | Settled by U3: a setting of the worker, `PSA_OPERATOR_EMAIL`, not a row |
 | | Suspending or deleting a tenant; seeing unroutable events | Moved to M6, with #193's offboarding |
 | #101 | The instant a removal takes effect | U10's note: ADR 0008 deletes the sessions at once, so 60 seconds is a ceiling |
 | | Changing another user's role, and that user's sessions | U10 |

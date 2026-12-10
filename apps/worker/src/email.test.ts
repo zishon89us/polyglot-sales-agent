@@ -72,6 +72,18 @@ describe("the email settings", () => {
       { ...SMTP, PSA_SMTP_HOST: "smtp.example.com/x" },
       ["PSA_SMTP_HOST must be a host name or an address"],
     ],
+    [
+      { ...SMTP, PSA_SMTP_HOST: "smtp.example.com:25" },
+      ["PSA_SMTP_HOST must be a host name or an address"],
+    ],
+    [
+      { ...SMTP, PSA_SMTP_HOST: "-smtp.example.com" },
+      ["PSA_SMTP_HOST must be a host name or an address"],
+    ],
+    [
+      { ...SMTP, PSA_SMTP_HOST: "smtp..example.com" },
+      ["PSA_SMTP_HOST must be a host name or an address"],
+    ],
     [{ ...SMTP, PSA_SMTP_PORT: "0" }, ["PSA_SMTP_PORT must be a port number"]],
     [{ ...SMTP, PSA_SMTP_PORT: "70000" }, ["PSA_SMTP_PORT must be a port number"]],
     [{ ...SMTP, PSA_SMTP_PORT: "5x7" }, ["PSA_SMTP_PORT must be a port number"]],
@@ -100,6 +112,12 @@ describe("the email settings", () => {
       if (value.length > 3) {
         expect(read.problems.join(" ")).not.toContain(value);
       }
+    }
+  });
+
+  test("a host may be a name or an address of either kind", () => {
+    for (const host of ["smtp.example.com", "mail", "192.0.2.10", "2001:db8::25"]) {
+      expect(readEmailSettings({ ...SMTP, PSA_SMTP_HOST: host }).problems, host).toEqual([]);
     }
   });
 
@@ -139,6 +157,11 @@ describe("the email settings", () => {
     };
     expect(reasons({})).toContain("logging-email-sender");
     expect(reasons(SMTP)).not.toContain("logging-email-sender");
+    // And a production worker has somewhere to send an alert (NFR-R5).
+    expect(reasons(SMTP)).toContain("no-operator-address");
+    expect(reasons({ ...SMTP, PSA_OPERATOR_EMAIL: "operator@example.com" })).not.toContain(
+      "no-operator-address",
+    );
     // The example file's password is refused like its other placeholders.
     const withPlaceholder = (() => {
       try {
@@ -266,6 +289,18 @@ describe("an operator's alert, sent (#282)", () => {
     expect(sender.sent[0]?.text).toContain(`Event: ${id}`);
     expect(sender.sent[0]?.text).toContain("Channel: mock");
     expect(sender.sent[0]?.text).toContain("Error: not-an-object");
+    // A second event is told by its own row, not by the first one's.
+    const other = await administrator.query<{ id: string }>(
+      `INSERT INTO unparsed_events (channel, payload_hash, size_bytes, error_code, items_left_out)
+       VALUES ('other', encode(sha256('y'), 'hex'), 10, 'too-deep', NULL) RETURNING id`,
+    );
+    await administrator.query(
+      "INSERT INTO jobs (type, payload, run_at) VALUES ($1, jsonb_build_object('unparsedEventId', $2::uuid), $3)",
+      [OPERATOR_ALERT_JOB, other.rows[0]?.id, clock],
+    );
+    expect((await run()).result).toBe("done");
+    expect(sender.sent[1]?.text).toContain("Channel: other");
+    expect(sender.sent[1]?.text).toContain("Error: too-deep");
   });
 
   test("an alert about a row that is gone, or of a kind this version does not know, is still sent", async () => {
@@ -315,6 +350,15 @@ describe("an operator's alert, sent (#282)", () => {
     expect((await jobs())[0]?.last_error).toBe("email-failed-smtp");
     expect((await run()).result).toBe("done");
     expect(sender.sent).toHaveLength(1);
+  });
+
+  test("what is recorded of a failure is a name of at most forty letters, whatever the sender said", async () => {
+    await deadJob();
+    sender.answerNext({ kind: "failed", reason: `smtp-451 ${"x".repeat(80)} +15550100` });
+    expect((await run()).result).toBe("retry");
+    const recorded = (await jobs())[0]?.last_error as string;
+    expect(recorded).toMatch(/^email-failed-smtp-x+$/);
+    expect(recorded).toHaveLength(40);
   });
 
   test("an email refused for good is not tried again", async () => {

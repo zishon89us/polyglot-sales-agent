@@ -62,6 +62,8 @@ export interface DeploymentFacts {
    * it, and the log would hold addresses and links that let a reader in.
    */
   readonly loggingEmailSender?: boolean;
+  /** No address is set for the operator's alerts: a dead job would tell nobody (NFR-R5). */
+  readonly noOperatorAddress?: boolean;
 }
 
 /**
@@ -80,6 +82,7 @@ export const PRODUCTION_REASONS = [
   "stand-in-model",
   "logging-notice-writer",
   "logging-email-sender",
+  "no-operator-address",
   "shared-channel-credential",
 ] as const;
 export type ProductionReason = (typeof PRODUCTION_REASONS)[number];
@@ -142,6 +145,12 @@ function refusals(
     problems.push({
       reason: "logging-email-sender",
       text: "PSA_EMAIL_ADAPTER is the log writer, which sends nothing and writes addresses and links to the log; set it to smtp",
+    });
+  }
+  if (facts.noOperatorAddress === true) {
+    problems.push({
+      reason: "no-operator-address",
+      text: "PSA_OPERATOR_EMAIL is not set, so a job that stops for good would tell nobody",
     });
   }
   if (facts.sharedChannelCredential === true) {

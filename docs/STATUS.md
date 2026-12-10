@@ -1155,8 +1155,10 @@ M0 Inception met its exit criteria on 2026-11-16; see
   email settings (`PSA_EMAIL_ADAPTER` and the SMTP ones), the production
   guard against the log writer, and the first email there is: **an
   operator's alert, sent to `PSA_OPERATOR_EMAIL`,** tried three times,
-  then dead and counted as before. A handler can now mark a failure
-  final, and the job is dead at once. Not built: the owner's invitation.
+  then dead and counted as before. Production refuses to start without
+  that address. A handler can now mark a failure final, and the job is
+  dead at once. **Open:** nothing limits how many alerts are emailed.
+  Not built: the owner's invitation.
 
 ## Next
 
