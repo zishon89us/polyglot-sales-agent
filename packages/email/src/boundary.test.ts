@@ -1,5 +1,7 @@
-// Two walls (ADR 0015). The SMTP library is named by one file, so that
-// another way of sending is one more file and nothing else changes. And
+// Two walls (ADR 0015). The SMTP library is named by one source file, so
+// that another way of sending is one more file and nothing else changes.
+// The scan reads names as they are written: an import put together from
+// pieces would pass it, and is a reviewer's to see. And
 // this package imports nothing else from this repository: what an email
 // says is its caller's business.
 
@@ -22,6 +24,8 @@ function sources(): string[] {
       }
     }
   }
+  // The repository's own package file, where a dependency could also be named.
+  found.push("package.json");
   return found.sort();
 }
 

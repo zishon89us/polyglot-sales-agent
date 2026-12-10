@@ -46,13 +46,23 @@ export const SUBJECT_MAX_CHARS = 200;
 /** The longest a text may be here. The agent's figure: these are notices, not documents. */
 export const TEXT_MAX_CHARS = 20_000;
 
-// Printable ASCII with one @, as the users' table takes an address
-// (migration 0021). No space, no comma, no angle bracket: nothing that a
-// mail header would read as a second recipient or a second header.
-const ADDRESS = /^[!#-+\--9=?A-Z^-~]+@[!#-+\--9=?A-Z^-~]+$/;
+// What this package takes for an address is narrower than what a mail
+// server would: letters, digits and four marks before the @, a host name
+// with a dot after it. No space, comma, colon, semicolon, bracket, quote
+// or parenthesis: the SMTP library reads each of those as more than a
+// part of one address (a second recipient, a group, a display name, a
+// comment), and a message would go where its caller did not say. It is
+// narrower than the users' table (migration 0021) too, so whatever stores
+// an address that is to be written to should ask `emailProblem` first.
+const ADDRESS =
+  /^[A-Za-z0-9](?:[A-Za-z0-9._+-]*[A-Za-z0-9_+-])?@(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?[.])+[A-Za-z]{2,}$/;
 // A line break or another control character in a header starts a new
 // header for whoever wrote it.
-const CONTROL = /\p{Cc}|\u2028|\u2029/u;
+// So does a character that is not shown (a direction override, a zero
+// width mark): a subject is read by a person, as it looks.
+const CONTROL = /\p{Cc}|\p{Cf}|\u2028|\u2029/u;
+// Half of a character that is written in two units: not text, and sent as a mark of damage.
+const HALF = /\p{Cs}/u;
 // In a text, a line feed is a line's end. Anything else of that kind is not text.
 const CONTROL_IN_TEXT = /[^\P{Cc}\n]|\u2028|\u2029/u;
 
@@ -62,20 +72,35 @@ const CONTROL_IN_TEXT = /[^\P{Cc}\n]|\u2028|\u2029/u;
  * holds a line break must reach no mail server, and no log either.
  */
 export function emailProblem(email: Email): string | undefined {
-  if (Buffer.byteLength(email.to, "utf8") > ADDRESS_MAX_BYTES || !ADDRESS.test(email.to)) {
+  // Asked of whatever a caller hands over, also one that ignored the types.
+  const { to, subject, text } = (email ?? {}) as Partial<Record<keyof Email, unknown>>;
+  if (
+    typeof to !== "string" ||
+    Buffer.byteLength(to, "utf8") > ADDRESS_MAX_BYTES ||
+    !ADDRESS.test(to) ||
+    to.includes("..")
+  ) {
     return "address";
   }
+  if (typeof subject !== "string" || typeof text !== "string") {
+    return typeof subject !== "string" ? "subject" : "text";
+  }
   if (
-    email.subject.trim() === "" ||
-    email.subject.length > SUBJECT_MAX_CHARS ||
-    CONTROL.test(email.subject)
+    subject.trim() === "" ||
+    subject.length > SUBJECT_MAX_CHARS ||
+    CONTROL.test(subject) ||
+    HALF.test(subject) ||
+    // An encoded word written out by hand: a mail reader would decode it
+    // into something other than what this subject looks like here.
+    subject.includes("=?")
   ) {
     return "subject";
   }
   if (
-    email.text.trim() === "" ||
-    email.text.length > TEXT_MAX_CHARS ||
-    CONTROL_IN_TEXT.test(email.text)
+    text.trim() === "" ||
+    text.length > TEXT_MAX_CHARS ||
+    CONTROL_IN_TEXT.test(text) ||
+    HALF.test(text)
   ) {
     return "text";
   }
@@ -107,7 +132,7 @@ export function memorySender(): MemorySender {
       if (told !== undefined && told.kind !== "accepted") {
         return told;
       }
-      sent.push({ ...email });
+      sent.push({ to: email.to, subject: email.subject, text: email.text });
       return { kind: "accepted" };
     },
   };
@@ -129,14 +154,19 @@ export function logSender(write: (line: string) => void): EmailSender {
       if (problem !== undefined) {
         return { kind: "refused", reason: `not-an-email-${problem}` };
       }
-      write(
-        JSON.stringify({
-          email: "not-sent",
-          to: email.to,
-          subject: email.subject,
-          text: email.text,
-        }),
-      );
+      try {
+        write(
+          JSON.stringify({
+            email: "not-sent",
+            to: email.to,
+            subject: email.subject,
+            text: email.text,
+          }),
+        );
+      } catch {
+        // A sender says what happened; it does not throw.
+        return { kind: "failed", reason: "log-not-written" };
+      }
       return { kind: "accepted" };
     },
   };

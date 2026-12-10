@@ -284,6 +284,12 @@ connects a number (#293).
 
 ### U10: Users of a tenant
 
+From U3's review: what the email package takes for an address is
+narrower than what `users.email` takes (migration 0021 admits a
+parenthesis, a comma, a colon). An address is asked of `emailProblem`
+before it is stored, and the table's check is narrowed to match by a
+migration here.
+
 The instant of a removal and a change of role (#101); one answer for
 every invitation (#197, #224); re-inviting (#193); removals and role
 changes in the audit log (#156, #115).

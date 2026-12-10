@@ -35,6 +35,24 @@ describe("what counts as an email here", () => {
     ["a quote", '"owner"@example.com'],
     ["not ASCII", `caf${char(0xe9)}@example.com`],
     ["empty", ""],
+    // Each of these alone, with one @: the SMTP library would read more than an address.
+    ["a comma", "a,b@example.com"],
+    ["an angle bracket", "a<b@example.com"],
+    ["a colon", "a:b@example.com"],
+    ["a semicolon", "a;b@example.com"],
+    ["a square bracket", "a[b@example.com"],
+    ["a comment before the @", "a(x)b@example.com"],
+    ["a comment in the host", "a@b(c)d.com"],
+    ["a comment in front of the host", "a@(evil.org)example.com"],
+    ["a comment at the end", "a@example.com(Bank)"],
+    ["a percent sign", "a%b@example.com"],
+    ["an exclamation mark", "a!b@example.com"],
+    ["a dot at the end of the name", "a.@example.com"],
+    ["two dots", "a..b@example.com"],
+    ["a hyphen in front", "-a@example.com"],
+    ["a host with no dot", "a@localhost"],
+    ["a dot at the end of the host", "a@example.com."],
+    ["an address in brackets", "a@[127.0.0.1]"],
     ["too long", `${"a".repeat(ADDRESS_MAX_BYTES)}@example.com`],
   ])("an address with %s is refused", (_name, to) => {
     expect(emailProblem({ ...GOOD, to })).toBe("address");
@@ -51,6 +69,38 @@ describe("what counts as an email here", () => {
     ["too much", "x".repeat(SUBJECT_MAX_CHARS + 1)],
   ])("a subject with %s is refused", (_name, subject) => {
     expect(emailProblem({ ...GOOD, subject })).toBe("subject");
+  });
+
+  test("an address of exactly the longest length is taken, and one byte more is not", () => {
+    const host = "@example.com";
+    expect(
+      emailProblem({ ...GOOD, to: `${"a".repeat(ADDRESS_MAX_BYTES - host.length)}${host}` }),
+    ).toBeUndefined();
+    expect(
+      emailProblem({ ...GOOD, to: `${"a".repeat(ADDRESS_MAX_BYTES - host.length + 1)}${host}` }),
+    ).toBe("address");
+  });
+
+  test("what a caller hands over against the types is refused, not thrown at", () => {
+    const wrong = (value: unknown) => emailProblem(value as Email);
+    expect(wrong(null)).toBe("address");
+    expect(wrong({ ...GOOD, to: ["owner@example.com", "other@example.com"] })).toBe("address");
+    expect(wrong({ ...GOOD, to: { address: "owner@example.com" } })).toBe("address");
+    expect(wrong({ ...GOOD, subject: undefined })).toBe("subject");
+    expect(wrong({ ...GOOD, text: { path: "/etc/passwd" } })).toBe("text");
+  });
+
+  test.each([
+    ["an encoded word written by hand", "=?utf-8?B?SGVsbG8=?="],
+    ["a direction override", `Invoice ${char(0x202e)}fdp.exe`],
+    ["a zero width mark", `Hel${char(0x200b)}lo`],
+    ["half a character", `Hello ${char(0xd83d)}`],
+  ])("a subject with %s is refused: it would not be read as it looks", (_name, subject) => {
+    expect(emailProblem({ ...GOOD, subject })).toBe("subject");
+  });
+
+  test("half a character in a text is refused", () => {
+    expect(emailProblem({ ...GOOD, text: `Hello ${char(0xdc00)} there` })).toBe("text");
   });
 
   test("a subject may be in any language", () => {
@@ -97,6 +147,14 @@ describe("the sender that keeps messages in memory", () => {
     expect(sender.sent).toHaveLength(1);
   });
 
+  test("told to accept the next, it accepts and keeps it", async () => {
+    const sender = memorySender();
+    sender.answerNext({ kind: "accepted" }, { kind: "failed", reason: "smtp-451" });
+    expect(await sender.send(GOOD)).toEqual({ kind: "accepted" });
+    expect(sender.sent).toHaveLength(1);
+    expect(await sender.send(GOOD)).toEqual({ kind: "failed", reason: "smtp-451" });
+  });
+
   test("refuses what is not an email, and an answer told for the next attempt is kept for it", async () => {
     const sender = memorySender();
     sender.answerNext({ kind: "failed", reason: "smtp-451" });
@@ -121,6 +179,13 @@ describe("the sender that writes the log", () => {
       subject: GOOD.subject,
       text: GOOD.text,
     });
+  });
+
+  test("a log that cannot be written has failed for now; the sender does not throw", async () => {
+    const sender = logSender(() => {
+      throw new Error("disk full");
+    });
+    expect(await sender.send(GOOD)).toEqual({ kind: "failed", reason: "log-not-written" });
   });
 
   test("writes nothing of a message that is not an email", async () => {
