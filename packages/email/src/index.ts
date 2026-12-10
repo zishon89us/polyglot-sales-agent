@@ -78,7 +78,13 @@ export function emailProblem(email: Email): string | undefined {
     typeof to !== "string" ||
     Buffer.byteLength(to, "utf8") > ADDRESS_MAX_BYTES ||
     !ADDRESS.test(to) ||
-    to.includes("..")
+    to.includes("..") ||
+    // The longest a name before the @ and a part of a host name may be (RFC 5321, 4.5.3.1).
+    to.indexOf("@") > 64 ||
+    to
+      .slice(to.indexOf("@") + 1)
+      .split(".")
+      .some((label) => label.length > 63)
   ) {
     return "address";
   }

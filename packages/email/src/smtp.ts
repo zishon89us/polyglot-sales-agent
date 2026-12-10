@@ -136,12 +136,19 @@ export function smtpSender(settings: SmtpSettings, options: SmtpOptions = {}): E
       }
       let transport: ReturnType<typeof createTransport> | undefined;
       let timer: ReturnType<typeof setTimeout> | undefined;
+      // At the deadline the library is told to stop, which closes its
+      // connection: closing the transport alone would leave it open.
+      const stop = new AbortController();
       try {
         transport = createTransport(built);
         const late = new Promise<"late">((resolve) => {
-          timer = setTimeout(() => resolve("late"), deadlineMs);
+          timer = setTimeout(() => {
+            stop.abort();
+            resolve("late");
+          }, deadlineMs);
         });
         const sending = transport.sendMail({
+          signal: stop.signal,
           // Each address is given as an address and nothing else: the
           // library is not asked to read a name, a list or a comment out of it.
           from: { name: "", address: settings.from },
@@ -168,6 +175,9 @@ export function smtpSender(settings: SmtpSettings, options: SmtpOptions = {}): E
         }
         return { kind: "accepted" };
       } catch (error) {
+        if (stop.signal.aborted) {
+          return { kind: "failed", reason: "smtp-deadline" };
+        }
         const { permanent, reason } = reasonOf(error);
         return permanent ? { kind: "refused", reason } : { kind: "failed", reason };
       } finally {

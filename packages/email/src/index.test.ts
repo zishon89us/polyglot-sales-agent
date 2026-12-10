@@ -53,6 +53,8 @@ describe("what counts as an email here", () => {
     ["a host with no dot", "a@localhost"],
     ["a dot at the end of the host", "a@example.com."],
     ["an address in brackets", "a@[127.0.0.1]"],
+    ["a name of 65 characters", `${"a".repeat(65)}@example.com`],
+    ["a part of the host of 64 characters", `a@${"b".repeat(64)}.com`],
     ["too long", `${"a".repeat(ADDRESS_MAX_BYTES)}@example.com`],
   ])("an address with %s is refused", (_name, to) => {
     expect(emailProblem({ ...GOOD, to })).toBe("address");
@@ -72,13 +74,13 @@ describe("what counts as an email here", () => {
   });
 
   test("an address of exactly the longest length is taken, and one byte more is not", () => {
-    const host = "@example.com";
-    expect(
-      emailProblem({ ...GOOD, to: `${"a".repeat(ADDRESS_MAX_BYTES - host.length)}${host}` }),
-    ).toBeUndefined();
-    expect(
-      emailProblem({ ...GOOD, to: `${"a".repeat(ADDRESS_MAX_BYTES - host.length + 1)}${host}` }),
-    ).toBe("address");
+    // A name of 64 and parts of a host of 63 at most, to 254 bytes in all.
+    const name = "a".repeat(64);
+    const withLast = (last: number) =>
+      `${name}@${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(last)}.com`;
+    expect(withLast(57)).toHaveLength(ADDRESS_MAX_BYTES);
+    expect(emailProblem({ ...GOOD, to: withLast(57) })).toBeUndefined();
+    expect(emailProblem({ ...GOOD, to: withLast(58) })).toBe("address");
   });
 
   test("what a caller hands over against the types is refused, not thrown at", () => {

@@ -344,6 +344,7 @@ describe("against a server", () => {
     // It greets, then answers EHLO one line every 200 ms without end: no wait ever runs out.
     const trickle = createServer((socket) => {
       sockets.add(socket);
+      socket.on("close", () => sockets.delete(socket));
       socket.on("error", () => undefined);
       socket.write(`220 test.invalid ESMTP${CRLF}`);
       socket.once("data", () => {
@@ -363,6 +364,11 @@ describe("against a server", () => {
     expect(result).toEqual({ kind: "failed", reason: "smtp-deadline" });
     expect(Date.now() - started).toBeGreaterThanOrEqual(1_100);
     expect(Date.now() - started).toBeLessThan(4_000);
+    // And its connection is closed, not left open behind the answer.
+    for (let tries = 0; tries < 100 && sockets.size > 0; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(sockets.size).toBe(0);
   });
 
   test("the user and password are given to a server that asks", async () => {
