@@ -116,6 +116,9 @@ importers:
       '@polyglot-sales-agent/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@polyglot-sales-agent/email':
+        specifier: workspace:*
+        version: link:../../packages/email
       '@polyglot-sales-agent/pack-interface':
         specifier: workspace:*
         version: link:../../packages/pack-interface

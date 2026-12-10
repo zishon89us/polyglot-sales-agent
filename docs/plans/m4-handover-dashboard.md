@@ -235,9 +235,13 @@ removed user (#193).
 **In two parts, before M3 closed, on the maintainer's word of
 2026-12-10** ("go on to U3"), which covers this unit only (#390).
 **First part, built:** the package `packages/email` with its three
-senders and the SMTP library, `nodemailer` 10.6.4. **Second part, not
-built:** the worker's job, the invitation from `ops tenant create`, the
-operator's alerts, the production guard. As first planned:
+senders and the SMTP library, `nodemailer` 10.6.4. **Second part,
+built:** the worker's email settings and sender, the production guard
+against the log writer, and the operator's alerts, sent to
+`PSA_OPERATOR_EMAIL` (#282; of #95, that address now has a home in the
+settings, not in the database). **Third part, not built:** the owner's
+invitation from `ops tenant create`, with the job that makes its token.
+As first planned:
 
 The sender and its two adapters; the production guard. `ops tenant
 create` invites an owner (#293, #201), also when the address exists

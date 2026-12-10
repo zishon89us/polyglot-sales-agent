@@ -45,6 +45,7 @@ describe("why a program does not start, for a log line that carries no sentence 
     sharedChannelCredential: true,
     standInModel: true,
     loggingNoticeWriter: true,
+    loggingEmailSender: true,
   };
 
   test("the writer of notices that only writes the log is refused on its own, with its own name (M3 unit U10)", () => {
@@ -65,9 +66,10 @@ describe("why a program does not start, for a log line that carries no sentence 
       "placeholder-secret",
       "stand-in-model",
       "logging-notice-writer",
+      "logging-email-sender",
       "shared-channel-credential",
     ]);
-    expect(productionProblems("production", facts)).toHaveLength(7);
+    expect(productionProblems("production", facts)).toHaveLength(8);
     expect(productionReasons("development", facts)).toEqual([]);
     expect(
       productionReasons("production", { whatsappBaseUrl: "https://graph.facebook.com" }),

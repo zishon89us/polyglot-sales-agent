@@ -49,6 +49,17 @@ describe("the email package's walls", () => {
     ]);
   });
 
+  test("only the worker sends: no other app or package imports this one (ADR 0015)", () => {
+    const importing = files.filter(
+      (path) =>
+        !path.startsWith("packages/email/") &&
+        /@polyglot-sales-agent\/email\b/.test(readFileSync(`${root}${path}`, "utf8")),
+    );
+    expect(importing.every((path) => path.startsWith("apps/worker/"))).toBe(true);
+    expect(importing).toContain("apps/worker/package.json");
+    expect(importing).toContain("apps/worker/src/email.ts");
+  });
+
   test("the package imports nothing else from this repository", () => {
     const own = files.filter((path) => path.startsWith("packages/email/"));
     const reaching = own.filter((path) => {

@@ -298,6 +298,33 @@ describe("claiming", () => {
 });
 
 describe("a job that fails (NFR-R5)", () => {
+  test("a failure its handler marks final is dead at its first run, with its alert, and is not run again", async () => {
+    await enqueueJob(cross, { type: "cannot-help", tenantId: a.tenantId, runAt: T0 });
+    await enqueueJob(cross, { type: "may-help", tenantId: a.tenantId, runAt: T0 });
+    const handlers = {
+      "cannot-help": async () => {
+        throw Object.assign(new Error("no"), { code: "refused-for-good", final: true });
+      },
+      // Only `true` is final: anything else is an ordinary failure.
+      "may-help": async () => {
+        throw Object.assign(new Error("no"), { code: "not-now", final: "yes" });
+      },
+    };
+    const first = await runNextJob(cross, handlers, { clock: () => T0 });
+    const second = await runNextJob(cross, handlers, { clock: () => T0 });
+    expect(
+      [first, second].map((outcome) => (outcome.ran ? outcome.result : "nothing")).sort(),
+    ).toEqual(["dead", "retry"]);
+    expect(
+      (await rows()).map((row) => [row.type, row.state, row.attempts, row.last_error]).sort(),
+    ).toEqual([
+      ["cannot-help", "dead", 1, "refused-for-good"],
+      ["may-help", "queued", 1, "not-now"],
+      [OPERATOR_ALERT_JOB, "queued", 0, null],
+    ]);
+    expect(await deadJobs(cross)).toEqual({ dead: 1, deadAlerts: 0 });
+  });
+
   test("is retried 5 times, after 2, 4, 8, 16 and 32 seconds, then is dead with an alert queued", async () => {
     await enqueueJob(cross, {
       type: "always-fails",

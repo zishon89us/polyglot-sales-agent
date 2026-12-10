@@ -32,6 +32,7 @@ import {
 } from "@polyglot-sales-agent/db";
 import { PACKS } from "@polyglot-sales-agent/packs-registry";
 import { readConfig } from "./config.ts";
+import { emailHandlers, senderOf } from "./email.ts";
 import { createHandlers } from "./handlers.ts";
 import { loadFixedTexts } from "./texts.ts";
 import { traceRecorder } from "./traces.ts";
@@ -144,6 +145,15 @@ try {
   } else {
     adapter = standInEcho();
   }
+  // The log writer's line (development only; production refuses it): a
+  // whole email, which no line of `log` may hold, so it is written beside it.
+  const emails = emailHandlers({
+    cross,
+    sender: senderOf(config.email, (line) => process.stdout.write(`${line}\n`)),
+    ...(config.email.operatorAddress === undefined
+      ? {}
+      : { operatorAddress: config.email.operatorAddress }),
+  });
   const handlers = createHandlers({
     app,
     cross,
@@ -168,7 +178,7 @@ try {
   });
   await runWorker({
     cross,
-    handlers,
+    handlers: { ...handlers, ...emails },
     signal: stop.signal,
     report,
     ran: (job) =>

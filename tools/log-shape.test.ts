@@ -60,7 +60,15 @@ describe("how the api and the worker write a line", () => {
     const main = code(`${folder}/main.ts`);
     // One writer, given to logTo; no console at all, and no other way round.
     expect(main).not.toMatch(/\bconsole\b|node:process|writeSync|createWriteStream|globalThis/);
-    expect(main.match(/process\s*\.\s*(stdout|stderr)/g)).toHaveLength(2);
+    // The worker has one more: the email sender for development, which writes a whole
+    // message where a developer can read it (ADR 0015). Production refuses that sender,
+    // and nothing else may use the writer: it is given to `senderOf` where it is made.
+    const emailWriter =
+      /senderOf\(config\.email, \(line\) => process\.stdout\.write\(`\$\{line\}\\n`\)\)/g;
+    expect(main.match(emailWriter) ?? []).toHaveLength(folder === "apps/worker/src" ? 1 : 0);
+    expect(main.match(/process\s*\.\s*(stdout|stderr)/g)).toHaveLength(
+      folder === "apps/worker/src" ? 3 : 2,
+    );
     expect(main).toMatch(
       /const log = logTo\("(api|worker)", \(line, level\) => \{\n\s*\(level === "error" \? process\.stderr : process\.stdout\)\.write\(`\$\{line\}\\n`\);\n\}\);/,
     );

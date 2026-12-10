@@ -1423,6 +1423,7 @@ describe("settings", () => {
       modelPrices: {},
       modelAdapter: "stand-in-echo",
       promptCanary: "canary0123456789",
+      email: { adapter: "log" },
     });
   });
 
@@ -1609,6 +1610,12 @@ describe("settings", () => {
         PSA_BEDROCK_REGION: "us-east-1",
         PSA_BEDROCK_MODEL_ID: "us.example-model-v1:0",
         PSA_BEDROCK_RETENTION: "none",
+        // Email by SMTP: the log writer would be one more reason (ADR 0015).
+        PSA_EMAIL_ADAPTER: "smtp",
+        PSA_SMTP_HOST: "smtp.example.com",
+        PSA_SMTP_PORT: "587",
+        PSA_SMTP_TLS: "starttls",
+        PSA_EMAIL_FROM: "no-reply@example.com",
       };
       expect(
         (() => {
@@ -1634,6 +1641,12 @@ describe("settings", () => {
       PSA_WHATSAPP_ACCESS_TOKEN: "a-real-one",
       PSA_MODEL_ADAPTER: "stand-in-echo",
       PSA_PROMPT_CANARY: "Rk3v9QmT2xLp8WzA",
+      // Email by SMTP: the log writer would be one more reason (ADR 0015).
+      PSA_EMAIL_ADAPTER: "smtp",
+      PSA_SMTP_HOST: "smtp.example.com",
+      PSA_SMTP_PORT: "587",
+      PSA_SMTP_TLS: "starttls",
+      PSA_EMAIL_FROM: "no-reply@example.com",
     };
     // Even with every value a real one. And the stand-in for the model is
     // refused on its own account (design note M3 U7, A2).
