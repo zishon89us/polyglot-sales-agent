@@ -1,0 +1,17 @@
+{
+  "name": "@polyglot-sales-agent/email",
+  "version": "0.0.0",
+  "private": true,
+  "description": "How an email leaves: one interface, a sender that keeps messages in memory for tests, one that writes the log for development, and one that speaks SMTP (ADR 0015). Imports nothing else from this repository.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./smtp": "./src/smtp.ts"
+  },
+  "dependencies": {
+    "nodemailer": "10.6.4"
+  },
+  "devDependencies": {
+    "vitest": "5.1.0"
+  }
+}

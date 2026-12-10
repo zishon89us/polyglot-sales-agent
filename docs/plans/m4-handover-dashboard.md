@@ -232,6 +232,13 @@ removed user (#193).
 
 ### U3: The email sender, and the owner's invitation
 
+**In two parts, before M3 closed, on the maintainer's word of
+2026-12-10** ("go on to U3"), which covers this unit only (#390).
+**First part, built:** the package `packages/email` with its three
+senders and the SMTP library, `nodemailer` 10.6.4. **Second part, not
+built:** the worker's job, the invitation from `ops tenant create`, the
+operator's alerts, the production guard. As first planned:
+
 The sender and its two adapters; the production guard. `ops tenant
 create` invites an owner (#293, #201), also when the address exists
 already (#197). The operator's alerts, which until now are rows nobody
@@ -276,6 +283,12 @@ step (#191); the operator's alert address (#95); whether a command also
 connects a number (#293).
 
 ### U10: Users of a tenant
+
+From U3's review: what the email package takes for an address is
+narrower than what `users.email` takes (migration 0021 admits a
+parenthesis, a comma, a colon). An address is asked of `emailProblem`
+before it is stored, and the table's check is narrowed to match by a
+migration here.
 
 The instant of a removal and a change of role (#101); one answer for
 every invitation (#197, #224); re-inviting (#193); removals and role

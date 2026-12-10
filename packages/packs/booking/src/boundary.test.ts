@@ -92,6 +92,7 @@ describe("the core names nothing of the booking pack (ADR 0012)", () => {
       "packages/channel-whatsapp",
       "packages/core",
       "packages/db",
+      "packages/email",
       "packages/pack-interface",
     ]);
   });
