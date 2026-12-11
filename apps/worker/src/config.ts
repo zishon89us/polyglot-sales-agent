@@ -13,8 +13,12 @@ import {
   startFailure,
 } from "@polyglot-sales-agent/core";
 
+import { EMAIL_LOG, type EmailSettings, readEmailSettings } from "./email.ts";
+
 export interface WorkerConfig {
   readonly environment: Environment;
+  /** How email leaves, and where an operator's alert goes (ADR 0015). */
+  readonly email: EmailSettings;
   readonly appDatabaseUrl: string;
   readonly crossDatabaseUrl: string;
   /** The channel cannot be made without it. The worker verifies no webhook with it. */
@@ -65,6 +69,7 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): W
     environmentProblem = (error as Error).message;
   }
   const prices = readModelPrices(env["PSA_MODEL_PRICES"]);
+  const email = readEmailSettings(env);
   // Optional: not set, or set to nothing, is no budget. Anything else but
   // a whole number above zero is refused, so that a mistyped budget does
   // not start as none.
@@ -86,10 +91,11 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): W
     modelAdapter: STAND_IN_ECHO,
     promptCanary: need("PSA_PROMPT_CANARY"),
     ...(budget === undefined ? {} : { dailyTokenBudget: budget }),
+    email: email.settings,
   };
   const adapter = need("PSA_MODEL_ADAPTER");
   let bedrock: WorkerConfig["bedrock"];
-  const problems = missing.map((name) => `${name} is not set`);
+  const problems = [...missing.map((name) => `${name} is not set`), ...email.problems];
   const script = (env["PSA_MODEL_SCRIPT"] ?? "").trim();
   if (
     adapter !== "" &&
@@ -167,12 +173,19 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): W
       PSA_WHATSAPP_APP_SECRET: config.whatsappAppSecrets.join(","),
       PSA_WHATSAPP_ACCESS_TOKEN: config.whatsappAccessToken,
       PSA_PROMPT_CANARY: config.promptCanary,
+      // A password that carries the placeholders' mark is refused like the others.
+      ...(config.email.smtp?.password === undefined
+        ? {}
+        : { PSA_SMTP_PASSWORD: config.email.smtp.password }),
     },
     // A stand-in must never answer a customer. This refusal stands on its
     // own: it does not depend on the one below.
     standInModel: config.modelAdapter !== BEDROCK,
     // The only writer of notices to staff writes the log (M4 sends email).
     loggingNoticeWriter: true,
+    // The log writer sends nothing (ADR 0015).
+    loggingEmailSender: config.email.adapter === EMAIL_LOG,
+    noOperatorAddress: config.email.operatorAddress === undefined,
     sharedChannelCredential: true,
   };
   const refused = productionProblems(environment, facts);

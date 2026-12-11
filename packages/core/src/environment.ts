@@ -57,6 +57,13 @@ export interface DeploymentFacts {
   readonly standInModel?: boolean;
   /** Notices to staff are taken by a writer that only writes the log: nobody is told. */
   readonly loggingNoticeWriter?: boolean;
+  /**
+   * Email is "sent" by writing it to the log (ADR 0015): nobody receives
+   * it, and the log would hold addresses and links that let a reader in.
+   */
+  readonly loggingEmailSender?: boolean;
+  /** No address is set for the operator's alerts: a dead job would tell nobody (NFR-R5). */
+  readonly noOperatorAddress?: boolean;
 }
 
 /**
@@ -74,6 +81,8 @@ export const PRODUCTION_REASONS = [
   "placeholder-secret",
   "stand-in-model",
   "logging-notice-writer",
+  "logging-email-sender",
+  "no-operator-address",
   "shared-channel-credential",
 ] as const;
 export type ProductionReason = (typeof PRODUCTION_REASONS)[number];
@@ -130,6 +139,18 @@ function refusals(
     problems.push({
       reason: "logging-notice-writer",
       text: "notices to staff are only written to the log, so nobody would be told of an emergency",
+    });
+  }
+  if (facts.loggingEmailSender === true) {
+    problems.push({
+      reason: "logging-email-sender",
+      text: "PSA_EMAIL_ADAPTER is the log writer, which sends nothing and writes addresses and links to the log; set it to smtp",
+    });
+  }
+  if (facts.noOperatorAddress === true) {
+    problems.push({
+      reason: "no-operator-address",
+      text: "PSA_OPERATOR_EMAIL is not set, so a job that stops for good would tell nobody",
     });
   }
   if (facts.sharedChannelCredential === true) {

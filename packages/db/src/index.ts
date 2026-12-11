@@ -38,6 +38,8 @@ export {
   tenantOfReceivingNumber,
 } from "./inbound.ts";
 export {
+  type AlertSubject,
+  alertSubject,
   cancelJobs,
   claimJob,
   completeJob,

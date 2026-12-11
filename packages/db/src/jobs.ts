@@ -23,6 +23,7 @@ import {
   payloadProblems,
   retryDelayMs,
 } from "@polyglot-sales-agent/core";
+import { type Database, poolOf } from "./connect.ts";
 
 /** Anything that runs a query: a `Tx` from `withTenant`, a client or a pool. */
 export interface Queryable {
@@ -203,8 +204,8 @@ export async function deferJob(
 
 /**
  * Records a failed run. The job is queued again after the wait of NFR-R5,
- * or, after its last run, becomes dead and an operator alert is queued in
- * the same statement. Only a short code of the error is stored. Returns
+ * or, after its last run or a failure the handler marked `final`, becomes
+ * dead and an operator alert is queued in the same statement. Only a short code of the error is stored. Returns
  * what happened, or "not-held" if the job is no longer this worker's.
  */
 export async function failJob(
@@ -213,7 +214,16 @@ export async function failJob(
   error: unknown,
   now?: Date,
 ): Promise<"retry" | "dead" | "not-held"> {
-  const wait = retryDelayMs(job.attempts);
+  // A handler that knows another run cannot help says so, and the job is
+  // dead now, with its alert, not after the runs it has left.
+  // Read as carefully as the error's code is: an error may be anything.
+  let final = false;
+  try {
+    final = (error as { final?: unknown } | null)?.final === true;
+  } catch {
+    // A getter or a proxy that throws: an ordinary failure.
+  }
+  const wait = final ? undefined : retryDelayMs(job.attempts);
   const result = await db.query(
     `WITH failed AS (
        UPDATE jobs SET state = $3, locked_until = NULL, last_error = $4,
@@ -316,6 +326,59 @@ export async function runNextJob(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * What an alert to the operator is about, for whoever tells them: the
+ * identifiers and codes to look it up by. The rows an alert points at
+ * hold no tenant's name, no message and no number, and neither does this.
+ */
+export type AlertSubject =
+  | {
+      readonly kind: "dead-job";
+      readonly jobId: string;
+      readonly type?: string;
+      readonly lastError?: string;
+    }
+  | {
+      readonly kind: "unparsed-event";
+      readonly eventId: string;
+      readonly channel?: string;
+      readonly errorCode?: string;
+    }
+  | { readonly kind: "unknown" };
+
+const ALERT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Reads what an alert's job points at. Run as the cross-tenant role: an alert belongs to no tenant. */
+export async function alertSubject(db: Database, job: Job): Promise<AlertSubject> {
+  const payload = (job.payload ?? {}) as { jobId?: unknown; unparsedEventId?: unknown };
+  if (typeof payload.jobId === "string" && ALERT_ID.test(payload.jobId)) {
+    const found = await poolOf(db).query<{ type: string; last_error: string | null }>(
+      "SELECT type, last_error FROM jobs WHERE id = $1",
+      [payload.jobId],
+    );
+    const row = found.rows[0];
+    return {
+      kind: "dead-job",
+      jobId: payload.jobId,
+      ...(row === undefined ? {} : { type: row.type }),
+      ...(row?.last_error == null ? {} : { lastError: row.last_error }),
+    };
+  }
+  if (typeof payload.unparsedEventId === "string" && ALERT_ID.test(payload.unparsedEventId)) {
+    const found = await poolOf(db).query<{ channel: string; error_code: string }>(
+      "SELECT channel, error_code FROM unparsed_events WHERE id = $1",
+      [payload.unparsedEventId],
+    );
+    const row = found.rows[0];
+    return {
+      kind: "unparsed-event",
+      eventId: payload.unparsedEventId,
+      ...(row === undefined ? {} : { channel: row.channel, errorCode: row.error_code }),
+    };
+  }
+  return { kind: "unknown" };
 }
 
 /** How many jobs are dead, and how many of those are alerts nobody received. */

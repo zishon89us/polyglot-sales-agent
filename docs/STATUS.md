@@ -1151,6 +1151,14 @@ M0 Inception met its exit criteria on 2026-11-16; see
   first dependency of M4: `nodemailer` 10.6.4. **Nothing sends an email
   yet:** no app imports the package. The second part wires the worker,
   the owner's invitation and the operator's alerts.
+- **M4 unit U3, second part: the worker sends email** (#390). The
+  email settings (`PSA_EMAIL_ADAPTER` and the SMTP ones), the production
+  guard against the log writer, and the first email there is: **an
+  operator's alert, sent to `PSA_OPERATOR_EMAIL`,** tried three times,
+  then dead and counted as before. Production refuses to start without
+  that address. A handler can now mark a failure final, and the job is
+  dead at once. **Open:** nothing limits how many alerts are emailed.
+  Not built: the owner's invitation.
 
 ## Next
 

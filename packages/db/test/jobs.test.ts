@@ -298,6 +298,58 @@ describe("claiming", () => {
 });
 
 describe("a job that fails (NFR-R5)", () => {
+  test("a failure its handler marks final is dead at its first run, with its alert", async () => {
+    await enqueueJob(cross, { type: "cannot-help", tenantId: a.tenantId, runAt: T0 });
+    const outcome = await runNextJob(
+      cross,
+      {
+        "cannot-help": async () => {
+          throw Object.assign(new Error("no"), { code: "refused-for-good", final: true });
+        },
+      },
+      { clock: () => T0 },
+    );
+    expect(outcome.ran && outcome.result).toBe("dead");
+    expect(
+      (await rows()).map((row) => [row.type, row.state, row.attempts, row.last_error]).sort(),
+    ).toEqual([
+      ["cannot-help", "dead", 1, "refused-for-good"],
+      [OPERATOR_ALERT_JOB, "queued", 0, null],
+    ]);
+    expect(await deadJobs(cross)).toEqual({ dead: 1, deadAlerts: 0 });
+  });
+
+  test("only `true` is final, and an error that cannot be read is an ordinary failure", async () => {
+    for (const [type, error] of [
+      ["says-yes", Object.assign(new Error("no"), { code: "not-now", final: "yes" })],
+      [
+        "throws-when-read",
+        new Proxy(new Error("no"), {
+          get() {
+            throw new Error("not readable");
+          },
+        }),
+      ],
+    ] as const) {
+      await cross.query("DELETE FROM jobs");
+      await enqueueJob(cross, { type, tenantId: a.tenantId, runAt: T0 });
+      const outcome = await runNextJob(
+        cross,
+        {
+          [type]: async () => {
+            throw error;
+          },
+        },
+        { clock: () => T0 },
+      );
+      expect(outcome.ran && outcome.result, type).toBe("retry");
+      expect(
+        (await rows()).map((row) => [row.state, row.attempts]),
+        type,
+      ).toEqual([["queued", 1]]);
+    }
+  });
+
   test("is retried 5 times, after 2, 4, 8, 16 and 32 seconds, then is dead with an alert queued", async () => {
     await enqueueJob(cross, {
       type: "always-fails",
