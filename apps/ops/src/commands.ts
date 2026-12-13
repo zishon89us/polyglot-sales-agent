@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import {
   contactLike,
   errorCode,
+  isStaffAddress,
   PROFILE_BUDGET,
   priceText,
   profileSize,
@@ -20,6 +21,8 @@ import {
 import {
   answering,
   type Database,
+  type InviteOwnerResult,
+  inviteOwner,
   loadBusinessProfile,
   replaceProfile,
 } from "@polyglot-sales-agent/db";
@@ -60,9 +63,56 @@ export class RecordIncomplete extends Error {
   readonly code = "record-incomplete";
 }
 
+/**
+ * An owner was not invited, and why, in words for the operator that hold
+ * no value they typed. Its code is what the command's record keeps.
+ */
+export class NotInvited extends Error {
+  readonly code: string;
+  constructor(kind: Exclude<InviteOwnerResult["kind"], "invited">, lead: string) {
+    super(`ops: ${lead}${NOT_INVITED[kind]}`);
+    this.code = `owner-${kind}`;
+  }
+}
+
+/**
+ * `tenant create` made the tenant and then could not invite its owner,
+ * for any reason. The message names the tenant, so that the operator
+ * does not create it a second time, and the record keeps it as the
+ * command's subject.
+ */
+export class TenantWithoutOwner extends Error {
+  readonly code: string;
+  readonly subjectId: string;
+  constructor(tenantId: string, cause: unknown) {
+    const code = cause instanceof NotInvited ? cause.code : errorCode(cause);
+    const why =
+      cause instanceof NotInvited
+        ? cause.message.replace("ops: the owner was not invited: ", "")
+        : `the invitation failed (${code})`;
+    super(
+      `ops: the tenant was created (${tenantId}), but its owner was not invited: ${why}. Do not create the tenant again: invite an owner to it with ops owner invite`,
+    );
+    this.code = code;
+    this.subjectId = tenantId;
+  }
+}
+
+const NOT_INVITED: Readonly<Record<Exclude<InviteOwnerResult["kind"], "invited">, string>> = {
+  "has-account": "that address has an account in this tenant already; they can sign in",
+  "not-an-owner": "that address is a user of this tenant who is not an owner",
+  "address-taken": "that address is a user of another tenant; an address signs in to one tenant",
+  "no-tenant": "there is no such tenant",
+};
+
+const OWNER_EMAIL =
+  "--owner-email is an email address in lower case: letters, digits, dots, hyphens, underscores and plus signs before the @, a host name after it";
+
 export const USAGE = `ops: the operator's commands. Each needs --as <your name>.
 
-  ops tenant create --name <name> --pack <${PACKS.join("|")}> --time-zone <zone> --language <tag> --as <name>
+  ops tenant create --name <name> --pack <${PACKS.join("|")}> --time-zone <zone> --language <tag>
+                    [--owner-email <address>] --as <name>
+  ops owner invite --tenant <tenant id> --owner-email <address> --as <name>
   ops tenant list --as <name>
   ops channel connect --tenant <tenant id> --channel <${CHANNELS.join("|")}> --number-id <the channel's id of the number> --as <name>
   ops jobs list-dead --as <name>
@@ -76,6 +126,15 @@ export const USAGE = `ops: the operator's commands. Each needs --as <your name>.
             and underscores, at most 64. It is a claim, not proof.
 --time-zone a named IANA zone, such as Asia/Riyadh. Zones written with a
             plus sign, such as Etc/GMT+5, are not taken.
+--owner-email
+            the address of the business's owner, in lower case. They are sent
+            a link, good once and for 7 days, to choose a password with. The
+            address is not recorded. The link is made and sent by the worker,
+            a moment later; this command does not see it.
+owner invite
+            invites an owner to a tenant that exists, or sends a new link to
+            one who has not used theirs: the earlier link stops working.
+            With --owner-email, these commands also need PSA_DB_APP_URL.
 channel connect
             connects a receiving number to a tenant, so that messages to it
             reach that tenant. --number-id is
@@ -255,7 +314,11 @@ export function prepare(argv: readonly string[], readFile: FileReader): Prepared
     };
 
   if (command === "tenant create") {
-    only(parsed, ["as", "name", "pack", "time-zone", "language"], 2);
+    only(parsed, ["as", "name", "pack", "time-zone", "language", "owner-email"], 2);
+    const ownerEmail = parsed.options["owner-email"];
+    if (ownerEmail !== undefined && !isStaffAddress(ownerEmail)) {
+      throw new UsageError(OWNER_EMAIL);
+    }
     const name = need(parsed, "name");
     const pack = need(parsed, "pack");
     const zone = timeZone(need(parsed, "time-zone"));
@@ -278,13 +341,66 @@ export function prepare(argv: readonly string[], readFile: FileReader): Prepared
       throw new UsageError("--language is a language tag, such as ar or en-GB");
     }
     // The tenant's name is not recorded: it can be a person's. The row is, by its identifier.
+    // Nor the owner's address: only that one was given.
     return ready(
-      { pack, timeZone: zone, language: defaultLanguage },
-      async (cross) => {
+      {
+        pack,
+        timeZone: zone,
+        language: defaultLanguage,
+        ...(ownerEmail === undefined ? {} : { owner: "invited" }),
+      },
+      async (cross, app) => {
         const id = await createTenant(cross, { name, pack, timeZone: zone, defaultLanguage });
+        if (ownerEmail !== undefined) {
+          // A second transaction, as the other role: the tenant stays if
+          // this is refused or fails, and the operator is told its identifier.
+          try {
+            const invited = await inviteOwner(app(), id, ownerEmail);
+            if (invited.kind !== "invited") {
+              throw new NotInvited(invited.kind, "the owner was not invited: ");
+            }
+          } catch (error) {
+            throw new TenantWithoutOwner(id, error);
+          }
+        }
         return { value: id, subjectId: id };
       },
-      (id, output) => output.out(`tenant created: ${id}`),
+      (id, output) => {
+        output.out(`tenant created: ${id}`);
+        if (ownerEmail !== undefined) {
+          output.out("owner invited: the worker sends the link");
+        }
+      },
+      ownerEmail !== undefined,
+    );
+  }
+
+  if (command === "owner invite") {
+    only(parsed, ["as", "tenant", "owner-email"], 2);
+    const tenantId = need(parsed, "tenant");
+    if (!UUID.test(tenantId)) {
+      throw new UsageError("--tenant is a tenant's identifier");
+    }
+    const ownerEmail = need(parsed, "owner-email");
+    if (!isStaffAddress(ownerEmail)) {
+      throw new UsageError(OWNER_EMAIL);
+    }
+    return ready(
+      { tenant: tenantId },
+      async (_cross, app) => {
+        const invited = await inviteOwner(app(), tenantId, ownerEmail);
+        if (invited.kind !== "invited") {
+          throw new NotInvited(invited.kind, "the owner was not invited: ");
+        }
+        return { value: invited.again, subjectId: tenantId };
+      },
+      (again, output) =>
+        output.out(
+          again
+            ? "owner invited again: the worker sends a new link, and the earlier one no longer works"
+            : "owner invited: the worker sends the link",
+        ),
+      true,
     );
   }
 

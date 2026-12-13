@@ -2,20 +2,39 @@
 // way one email is one run of a job, and the operator's alert. Against
 // PostgreSQL and the sender that keeps messages in memory: nothing is sent.
 
-import { OPERATOR_ALERT_JOB } from "@polyglot-sales-agent/core";
+import { createHash } from "node:crypto";
 import {
+  INVITATION_EMAIL_JOB,
+  isStaffAddress,
+  OPERATOR_ALERT_JOB,
+} from "@polyglot-sales-agent/core";
+import {
+  APP_ROLE,
   CROSS_ROLE,
   type Database,
   deadJobs,
   enqueueJob,
+  inviteOwner,
   runNextJob,
 } from "@polyglot-sales-agent/db";
-import { adopt, createTestDatabase, type TestDatabase } from "@polyglot-sales-agent/db/testing";
-import { type MemorySender, memorySender } from "@polyglot-sales-agent/email";
+import {
+  adopt,
+  createTestDatabase,
+  type SeededTenant,
+  seedTenant,
+  type TestDatabase,
+} from "@polyglot-sales-agent/db/testing";
+import { emailProblem, type MemorySender, memorySender } from "@polyglot-sales-agent/email";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { readConfig } from "./config.ts";
-import { EMAIL_ATTEMPTS, emailHandlers, readEmailSettings, senderOf } from "./email.ts";
+import {
+  EMAIL_ATTEMPTS,
+  emailHandlers,
+  invitationEmail,
+  readEmailSettings,
+  senderOf,
+} from "./email.ts";
 
 describe("the email settings", () => {
   const SMTP = {
@@ -157,6 +176,14 @@ describe("the email settings", () => {
     };
     expect(reasons({})).toContain("logging-email-sender");
     expect(reasons(SMTP)).not.toContain("logging-email-sender");
+    // And a link in an email starts with an https address (ADR 0008).
+    expect(reasons(SMTP)).toContain("no-dashboard-address");
+    expect(reasons({ ...SMTP, PSA_DASHBOARD_URL: "http://dashboard.example.com" })).toContain(
+      "no-dashboard-address",
+    );
+    expect(reasons({ ...SMTP, PSA_DASHBOARD_URL: "https://dashboard.example.com" })).not.toContain(
+      "no-dashboard-address",
+    );
     // And a production worker has somewhere to send an alert (NFR-R5).
     expect(reasons(SMTP)).toContain("no-operator-address");
     expect(reasons({ ...SMTP, PSA_OPERATOR_EMAIL: "operator@example.com" })).not.toContain(
@@ -224,7 +251,12 @@ describe("an operator's alert, sent (#282)", () => {
     clock = new Date(clock.getTime() + 3_600_000);
     return (await runNextJob(
       pool,
-      emailHandlers({ cross, sender, ...(operatorAddress === null ? {} : { operatorAddress }) }),
+      emailHandlers({
+        app: cross,
+        cross,
+        sender,
+        ...(operatorAddress === null ? {} : { operatorAddress }),
+      }),
       { clock: () => clock },
     )) as { ran: boolean; result?: string };
   }
@@ -383,5 +415,322 @@ describe("an operator's alert, sent (#282)", () => {
     expect(sender.sent).toEqual([]);
     expect((await jobs())[0]).toMatchObject({ state: "dead", last_error: "no-operator-address" });
     expect(await deadJobs(pool)).toEqual({ dead: 2, deadAlerts: 1 });
+  });
+});
+
+describe("the dashboard's address", () => {
+  test.each([
+    ["https://dashboard.example.com", "https://dashboard.example.com"],
+    ["https://dashboard.example.com/", "https://dashboard.example.com"],
+    [" http://127.0.0.1:3000 ", "http://127.0.0.1:3000"],
+    ["https://Dashboard.Example.com", "https://dashboard.example.com"],
+  ])("%j is kept as %j", (given, kept) => {
+    expect(readEmailSettings({ PSA_DASHBOARD_URL: given })).toEqual({
+      settings: { adapter: "log", dashboardUrl: kept },
+      problems: [],
+    });
+  });
+
+  test.each([
+    "dashboard.example.com",
+    "ftp://dashboard.example.com",
+    "https://dashboard.example.com/app",
+    // Each of these is read as an address only after being put right.
+    "https://dashboard.example.com:443",
+    "https://dashboard.example.com/..",
+    "https://dashboard.example.com/%2e%2e",
+    "https:dashboard.example.com",
+    "https://@dashboard.example.com",
+    "https://dashboard.example.com;x",
+    "https://0x7f.1",
+    "https://dashboard.example.com/?next=x",
+    "https://dashboard.example.com?",
+    "https://dashboard.example.com/#part",
+    "https://dashboard.example.com#",
+    "https://someone:local-only-word@dashboard.example.com",
+    "javascript:alert(1)",
+    "https://",
+  ])("%j is refused, and not shown", (given) => {
+    const read = readEmailSettings({ PSA_DASHBOARD_URL: given });
+    expect(read.problems).toEqual([
+      "PSA_DASHBOARD_URL must be the dashboard's address, http or https, with nothing after the host and port",
+    ]);
+    expect(read.settings.dashboardUrl).toBeUndefined();
+  });
+});
+
+describe("an address a user may have, and an address an email may go to", () => {
+  // Two packages keep one rule each and may not see each other; the worker sees both.
+  test.each([
+    "noor@example.com",
+    "a.b+c_d-e@mail.example.co",
+    "Noor@example.com",
+    "noor@Example.com",
+    "noor@example",
+    ".noor@example.com",
+    "noor.@example.com",
+    "no..or@example.com",
+    "noor@exa mple.com",
+    "noor@example.com, other@example.com",
+    "Noor <noor@example.com>",
+    "noor(x)@example.com",
+    `${"a".repeat(64)}@example.com`,
+    `${"a".repeat(65)}@example.com`,
+    `a@${"b".repeat(63)}.com`,
+    `a@${"b".repeat(64)}.com`,
+    `a@${"b.".repeat(124)}com`,
+    `a@${"b.".repeat(125)}com`,
+    "",
+  ])("%j: a user's address is one in lower case that an email may go to", (address) => {
+    const sendable = emailProblem({ to: address, subject: "s", text: "t" }) === undefined;
+    expect(isStaffAddress(address)).toBe(sendable && address === address.toLowerCase());
+  });
+
+  test("the list above holds addresses of both kinds", () => {
+    expect(isStaffAddress("noor@example.com")).toBe(true);
+    expect(isStaffAddress("Noor@example.com")).toBe(false);
+    expect(isStaffAddress(`${"a".repeat(65)}@example.com`)).toBe(false);
+    // 253 bytes, and 255: the most is 254.
+    expect(isStaffAddress(`a@${"b.".repeat(124)}com`)).toBe(true);
+    expect(isStaffAddress(`a@${"b.".repeat(125)}com`)).toBe(false);
+    expect(isStaffAddress(undefined)).toBe(false);
+  });
+});
+
+describe("an owner's invitation, sent (US-D10, 1)", () => {
+  let database: TestDatabase;
+  let pool: pg.Pool;
+  let workerPool: pg.Pool;
+  let app: Database;
+  let administrator: pg.Client;
+  let sender: MemorySender;
+  let a: SeededTenant;
+  let clock: Date;
+  let tokenId: string;
+  const NEW = "noor@example.com";
+  const DASHBOARD = "https://dashboard.example.com";
+  /** The tokens the test hands out, in order: 32 bytes of 1, of 2, and so on. */
+  let made: number;
+  const token = () => {
+    made += 1;
+    return new Uint8Array(32).fill(made);
+  };
+  const linkOf = (n: number) =>
+    `${DASHBOARD}/invitation#${Buffer.alloc(32, n).toString("base64url")}`;
+  const hashOf = (n: number) => createHash("sha256").update(Buffer.alloc(32, n)).digest();
+
+  beforeAll(async () => {
+    database = await createTestDatabase({ migrate: true });
+    pool = new pg.Pool({ connectionString: database.url(APP_ROLE), max: 4 });
+    workerPool = new pg.Pool({ connectionString: database.url(CROSS_ROLE), max: 2 });
+    app = adopt(APP_ROLE, pool);
+    administrator = await database.administrator();
+    const cross = await database.client(CROSS_ROLE);
+    a = await seedTenant(cross, pool, "a", "+15550100");
+  }, 30_000);
+  afterAll(async () => {
+    await pool.end();
+    await workerPool.end();
+    await database.drop();
+  });
+  beforeEach(async () => {
+    await administrator.query("TRUNCATE jobs, unparsed_events");
+    await administrator.query("ALTER TABLE auth_tokens DISABLE TRIGGER USER");
+    await administrator.query(
+      "DELETE FROM auth_tokens WHERE user_id NOT IN (SELECT id FROM users WHERE email LIKE 'owner-%')",
+    );
+    await administrator.query("ALTER TABLE auth_tokens ENABLE TRIGGER USER");
+    await administrator.query("DELETE FROM users WHERE email NOT LIKE 'owner-%' OR email IS NULL");
+    sender = memorySender();
+    made = 0;
+    clock = new Date(Date.now() + 60_000);
+    const invited = await inviteOwner(app, a.tenantId, NEW);
+    tokenId = invited.kind === "invited" ? invited.tokenId : "";
+  });
+
+  /** Runs the next due job, an hour later than the last one. `null`: no dashboard's address is set. */
+  async function run(dashboardUrl: string | null = DASHBOARD) {
+    clock = new Date(clock.getTime() + 3_600_000);
+    return (await runNextJob(
+      workerPool,
+      emailHandlers({
+        app,
+        cross: adopt(CROSS_ROLE, workerPool),
+        sender,
+        token,
+        ...(dashboardUrl === null ? {} : { dashboardUrl }),
+      }),
+      { clock: () => clock },
+    )) as { ran: boolean; result?: string };
+  }
+  const job = async () =>
+    (
+      await administrator.query<{ state: string; attempts: number; last_error: string | null }>(
+        "SELECT state, attempts, last_error FROM jobs WHERE type = $1",
+        [INVITATION_EMAIL_JOB],
+      )
+    ).rows[0];
+  const stored = async () =>
+    (
+      await administrator.query<{ token_hash: Buffer | null }>(
+        "SELECT token_hash FROM auth_tokens WHERE id = $1",
+        [tokenId],
+      )
+    ).rows[0]?.token_hash;
+
+  test("W1: the link is sent to the owner, and only the token's hash is stored", async () => {
+    expect((await run()).result).toBe("done");
+    expect(sender.sent).toHaveLength(1);
+    const email = sender.sent[0];
+    expect(email?.to).toBe(NEW);
+    expect(email?.subject).toMatch(/^You are invited to .+ on Polyglot Sales Agent$/);
+    expect(email?.text.split("\n")).toContain(linkOf(1));
+    expect(email?.text).toContain("once, and for 7 days");
+    expect(await stored()).toEqual(hashOf(1));
+    // The token is 32 bytes, as 43 characters, after the mark a browser keeps to itself.
+    expect(linkOf(1)).toMatch(
+      /^https:\/\/dashboard[.]example[.]com\/invitation#[A-Za-z0-9_-]{43}$/,
+    );
+  });
+
+  test("W2: left out, the token is 32 random bytes, new each time", async () => {
+    const handlers = emailHandlers({
+      app,
+      cross: adopt(CROSS_ROLE, workerPool),
+      sender,
+      dashboardUrl: DASHBOARD,
+    });
+    await runNextJob(workerPool, handlers, { clock: () => new Date(clock.getTime() + 3_600_000) });
+    const first = sender.sent[0]?.text.match(/#([A-Za-z0-9_-]+)$/m)?.[1] as string;
+    expect(Buffer.from(first, "base64url")).toHaveLength(32);
+    expect(await stored()).toEqual(
+      createHash("sha256").update(Buffer.from(first, "base64url")).digest(),
+    );
+    await inviteOwner(app, a.tenantId, NEW);
+    await runNextJob(workerPool, handlers, { clock: () => new Date(clock.getTime() + 7_200_000) });
+    const second = sender.sent[1]?.text.match(/#([A-Za-z0-9_-]+)$/m)?.[1] as string;
+    expect(second).not.toBe(first);
+  });
+
+  test("W3: a send that failed is tried again with a new token, and the first one is dead", async () => {
+    sender.answerNext({ kind: "failed", reason: "smtp-timeout" });
+    // What the handler throws holds no token: a caller may log an error.
+    const handler = emailHandlers({
+      app,
+      cross: adopt(CROSS_ROLE, workerPool),
+      sender: {
+        send: async () => ({ kind: "failed", reason: "smtp-timeout" }),
+      },
+      token: () => new Uint8Array(32).fill(9),
+      dashboardUrl: DASHBOARD,
+    })[INVITATION_EMAIL_JOB];
+    const thrown = await handler?.(
+      {
+        id: "00000000-0000-4000-8000-000000000001",
+        type: INVITATION_EMAIL_JOB,
+        tenantId: a.tenantId,
+        payload: { tokenId },
+        attempts: 1,
+      } as never,
+      new AbortController().signal,
+    ).catch((error: unknown) => error);
+    expect(thrown).toBeInstanceOf(Error);
+    expect(JSON.stringify([(thrown as Error).message, { ...(thrown as Error) }])).not.toContain(
+      Buffer.alloc(32, 9).toString("base64url"),
+    );
+    expect((await run()).result).toBe("retry");
+    expect(await stored()).toEqual(hashOf(1));
+    expect((await run()).result).toBe("done");
+    expect(sender.sent.map((email) => email.text.includes(linkOf(2)))).toEqual([true]);
+    expect(await stored()).toEqual(hashOf(2));
+  });
+
+  test("W4: after the third failed send the job is dead, and its alert is raised", async () => {
+    const results: (string | undefined)[] = [];
+    for (let tries = 0; tries < EMAIL_ATTEMPTS; tries += 1) {
+      sender.answerNext({ kind: "failed", reason: "smtp-timeout" });
+      results.push((await run()).result);
+    }
+    expect(results).toEqual(["retry", "retry", "dead"]);
+    expect(await job()).toEqual({
+      state: "dead",
+      attempts: 3,
+      last_error: "email-failed-smtp-timeout",
+    });
+    expect(sender.sent).toEqual([]);
+    // No token is in the job's row, which stays: only the last one's hash is anywhere.
+    const row = await administrator.query<{ text: string }>(
+      "SELECT row_to_json(j)::text AS text FROM jobs j WHERE type = $1",
+      [INVITATION_EMAIL_JOB],
+    );
+    for (const n of [1, 2, 3]) {
+      expect(row.rows[0]?.text).not.toContain(Buffer.alloc(32, n).toString("base64url"));
+    }
+    expect(await stored()).toEqual(hashOf(3));
+  });
+
+  test("W5: a job that runs after the link was used sends nothing and changes nothing", async () => {
+    await run();
+    await administrator.query("UPDATE auth_tokens SET used_at = now() WHERE id = $1", [tokenId]);
+    // The same job, run a second time: as after a worker that stopped before it could say "done".
+    await enqueueJob(workerPool, {
+      type: INVITATION_EMAIL_JOB,
+      tenantId: a.tenantId,
+      payload: { tokenId },
+    });
+    expect((await run()).result).toBe("done");
+    expect(sender.sent).toHaveLength(1);
+    expect(await stored()).toEqual(hashOf(1));
+  });
+
+  test("W6: an invitation replaced by a newer one sends nothing; the newer one sends", async () => {
+    await inviteOwner(app, a.tenantId, NEW);
+    expect((await run()).result).toBe("done");
+    expect((await run()).result).toBe("done");
+    expect(sender.sent).toHaveLength(1);
+    expect(await stored()).toBeUndefined();
+  });
+
+  test("W7: with no dashboard's address set, nothing is stored or sent, and the job is tried again", async () => {
+    expect((await run(null)).result).toBe("retry");
+    expect(await job()).toMatchObject({ state: "queued", last_error: "no-dashboard-address" });
+    expect(await stored()).toBeNull();
+    expect(sender.sent).toEqual([]);
+    expect((await run()).result).toBe("done");
+    expect(sender.sent).toHaveLength(1);
+  });
+
+  test.each([
+    [true, {}],
+    [false, { tokenId: "00000000-0000-4000-8000-000000000000" }],
+  ])(
+    "W8: a job that does not name an invitation in a tenant is dead at once: %j %j",
+    async (inTenant, payload: Record<string, string>) => {
+      await administrator.query("TRUNCATE jobs");
+      await enqueueJob(workerPool, {
+        type: INVITATION_EMAIL_JOB,
+        tenantId: inTenant ? a.tenantId : null,
+        payload,
+      });
+      expect((await run()).result).toBe("dead");
+      expect(await job()).toMatchObject({ last_error: "invitation-not-named" });
+    },
+  );
+
+  test("W9: a tenant's name adds no header, no hidden mark and no encoded word to the subject", () => {
+    const name = `Noor${String.fromCodePoint(0x0d, 0x0a)}Bcc: other@example.com${String.fromCodePoint(0x202e)} =?utf-8?q?x?=`;
+    const email = invitationEmail(NEW, name, linkOf(1));
+    expect(emailProblem(email)).toBeUndefined();
+    expect(email.subject).toBe(
+      "You are invited to Noor Bcc: other@example.com = ?utf-8?q?x?= on Polyglot Sales Agent",
+    );
+    expect(invitationEmail(NEW, " ", linkOf(1)).subject).toBe(
+      "You are invited to a business on Polyglot Sales Agent",
+    );
+    // The longest name a tenant may have, in characters of two units each: cut between characters.
+    const long = invitationEmail(NEW, String.fromCodePoint(0x1f600).repeat(100), linkOf(1));
+    expect(emailProblem(long)).toBeUndefined();
+    expect(long.subject).toContain(String.fromCodePoint(0x1f600).repeat(60));
+    expect(long.subject).not.toContain(String.fromCodePoint(0x1f600).repeat(61));
   });
 });

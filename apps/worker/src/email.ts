@@ -3,16 +3,18 @@
 // worker is the only process that sends; whatever causes an email queues
 // a job.
 //
-// Not here yet: the invitation and the reset (the second half of M4 unit
-// U3, and U4), and the notices to staff (U15), which are still written to
-// the log by `loggingNoticeWriter`.
+// Here too: the owner's invitation. Not here yet: the reset (U4), and the
+// notices to staff (U15), which are still written to the log by
+// `loggingNoticeWriter`.
 
+import { createHash, randomBytes } from "node:crypto";
 import { isIP } from "node:net";
-import { OPERATOR_ALERT_JOB } from "@polyglot-sales-agent/core";
+import { INVITATION_EMAIL_JOB, OPERATOR_ALERT_JOB } from "@polyglot-sales-agent/core";
 import {
   type AlertSubject,
   alertSubject,
   type Database,
+  issueInvitationLink,
   type Job,
   type JobHandler,
 } from "@polyglot-sales-agent/db";
@@ -27,6 +29,27 @@ export const EMAIL_SMTP = "smtp";
 const HOST_NAME =
   /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:[.][A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
 
+/** The address as a link starts with it, or `undefined` if it is not one a link may start with. */
+function originOf(text: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return undefined;
+  }
+  const bare =
+    (url.protocol === "http:" || url.protocol === "https:") &&
+    /^([a-z0-9.-]+|\[[0-9a-f:.]+\])$/.test(url.hostname) &&
+    url.username === "" &&
+    url.password === "" &&
+    (url.pathname === "/" || url.pathname === "") &&
+    url.search === "" &&
+    url.hash === "" &&
+    // Written as it is used: nothing that is only read as an address after being put right.
+    (text.toLowerCase() === url.origin || text.toLowerCase() === `${url.origin}/`);
+  return bare ? url.origin : undefined;
+}
+
 /** How often one email is tried before it is given up (ADR 0015; US-C14, 3). */
 export const EMAIL_ATTEMPTS = 3;
 
@@ -36,6 +59,12 @@ export interface EmailSettings {
   readonly smtp?: SmtpSettings;
   /** Where an operator's alert goes. Not set: alerts stay rows that the operator's probe counts. */
   readonly operatorAddress?: string;
+  /**
+   * The dashboard's public address, which every link in an email starts
+   * with (ADR 0008: one configured value, never a request's `Host`). No
+   * path and no trailing slash. Not set: a job that needs a link fails.
+   */
+  readonly dashboardUrl?: string;
 }
 
 /**
@@ -56,7 +85,17 @@ export function readEmailSettings(env: Readonly<Record<string, string | undefine
   ) {
     problems.push("PSA_OPERATOR_EMAIL must be one email address, or not set");
   }
-  const operator = operatorAddress === "" ? {} : { operatorAddress };
+  const dashboard = value("PSA_DASHBOARD_URL");
+  const dashboardUrl = dashboard === "" ? undefined : originOf(dashboard);
+  if (dashboard !== "" && dashboardUrl === undefined) {
+    problems.push(
+      "PSA_DASHBOARD_URL must be the dashboard's address, http or https, with nothing after the host and port",
+    );
+  }
+  const operator = {
+    ...(operatorAddress === "" ? {} : { operatorAddress }),
+    ...(dashboardUrl === undefined ? {} : { dashboardUrl }),
+  };
   const adapter = value("PSA_EMAIL_ADAPTER");
   if (adapter === "" || adapter === EMAIL_LOG) {
     return { settings: { adapter: EMAIL_LOG, ...operator }, problems };
@@ -207,7 +246,96 @@ export function operatorAlertHandler(options: OperatorAlertOptions): JobHandler 
   };
 }
 
+export interface InvitationOptions {
+  /** The application role's: an invitation belongs to a tenant. */
+  readonly app: Database;
+  readonly sender: EmailSender;
+  /** Not set: the job fails, since it has nothing to start a link with. */
+  readonly dashboardUrl?: string;
+  /** A test's source of tokens. Left out: 32 random bytes. */
+  readonly token?: () => Uint8Array;
+}
+
+const TOKEN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** What a tenant's name may add to an email's subject: its printable part, one line, not long. */
+const inSubject = (name: string): string =>
+  [
+    ...name
+      .replace(/[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]+/gu, " ")
+      .replace(/=\?/g, "= ?")
+      .replace(/\s+/g, " ")
+      .trim(),
+  ]
+    .slice(0, SUBJECT_NAME_MAX)
+    .join("")
+    .trim();
+/** In characters. With the words around it, a subject stays under the email package's limit. */
+const SUBJECT_NAME_MAX = 60;
+
+/**
+ * The invitation's email (US-D10, 1). The link ends in the token, after a
+ * `#`: the part of an address a browser keeps to itself, so the token
+ * reaches no server's log on the way to the page that posts it (the API's
+ * design, section 4).
+ */
+export function invitationEmail(
+  to: string,
+  tenantName: string,
+  link: string,
+): { to: string; subject: string; text: string } {
+  const name = inSubject(tenantName);
+  return {
+    to,
+    subject: `You are invited to ${name === "" ? "a business" : name} on Polyglot Sales Agent`,
+    text: [
+      `You have been invited to manage ${name === "" ? "a business" : name} on Polyglot Sales Agent.`,
+      "",
+      "Open this link to choose your password:",
+      link,
+      "",
+      "The link works once, and for 7 days.",
+      "If you did not expect this, you can ignore it: nothing happens unless the link is used.",
+    ].join("\n"),
+  };
+}
+
+/**
+ * The handler of an invitation (ADR 0015): makes the token, stores its
+ * hash, sends the link. The token exists only in this run and in the
+ * email. Each run makes a new one, so the link of a run whose email was
+ * lost is dead; and a run that finds the invitation used, past its time
+ * or gone sends nothing.
+ */
+export function invitationHandler(options: InvitationOptions): JobHandler {
+  return async (job) => {
+    const tokenId = (job.payload as { tokenId?: unknown } | null)?.tokenId;
+    if (job.tenantId === null || typeof tokenId !== "string" || !TOKEN_ID.test(tokenId)) {
+      throw failure("invitation-not-named", true);
+    }
+    if (options.dashboardUrl === undefined) {
+      throw failure("no-dashboard-address", false);
+    }
+    const token = Buffer.from(options.token?.() ?? randomBytes(32));
+    const issued = await issueInvitationLink(
+      options.app,
+      job.tenantId,
+      tokenId,
+      createHash("sha256").update(token).digest(),
+    );
+    if (issued.kind === "nothing") {
+      return;
+    }
+    const link = `${options.dashboardUrl}/invitation#${token.toString("base64url")}`;
+    await sendOnce(options.sender, job, invitationEmail(issued.email, issued.tenantName, link));
+  };
+}
+
 /** The email jobs the worker runs, by type. */
-export function emailHandlers(options: OperatorAlertOptions): Record<string, JobHandler> {
-  return { [OPERATOR_ALERT_JOB]: operatorAlertHandler(options) };
+export function emailHandlers(
+  options: OperatorAlertOptions & InvitationOptions,
+): Record<string, JobHandler> {
+  return {
+    [OPERATOR_ALERT_JOB]: operatorAlertHandler(options),
+    [INVITATION_EMAIL_JOB]: invitationHandler(options),
+  };
 }

@@ -148,11 +148,13 @@ try {
   // The log writer's line (development only; production refuses it): a
   // whole email, which no line of `log` may hold, so it is written beside it.
   const emails = emailHandlers({
+    app,
     cross,
     sender: senderOf(config.email, (line) => process.stdout.write(`${line}\n`)),
     ...(config.email.operatorAddress === undefined
       ? {}
       : { operatorAddress: config.email.operatorAddress }),
+    ...(config.email.dashboardUrl === undefined ? {} : { dashboardUrl: config.email.dashboardUrl }),
   });
   const handlers = createHandlers({
     app,

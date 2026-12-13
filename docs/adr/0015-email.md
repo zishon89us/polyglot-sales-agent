@@ -178,6 +178,14 @@ say, or says too broadly.
 - **The log writer's line is not a line of the service's log.** It is a
   whole message, which that log may not hold, written beside it by the
   worker's main file and by nothing else; a test holds the exact line.
+- **The invitation, as built** (M4 unit U3, third part;
+  `design/notes/m4-u3-owner-invitation.md`): the link is
+  `<PSA_DASHBOARD_URL>/invitation#<token>`, the token after a `#` so
+  that no server on the way logs it. `PSA_DASHBOARD_URL` is the one
+  configured address of ADR 0008, a setting of the worker, and
+  production refuses to start unless it is https. The lifetime starts
+  again at each attempt. With the log writer the link is in the
+  worker's output, which is why production refuses that writer.
 - **In the "Confirmation" above,** "when the in-memory sender is set"
   cannot be done by a setting: the in-memory sender is a test's. The
   scan of the end-to-end run's logs, which is U19's, is made with the

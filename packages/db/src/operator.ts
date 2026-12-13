@@ -68,7 +68,13 @@ export async function recorded<T>(
   try {
     result = await action();
   } catch (error) {
-    await finish(errorCode(error), undefined).catch(() => undefined);
+    // A failure may still name what the command made before it failed.
+    const subject = (error as { subjectId?: unknown } | null)?.subjectId;
+    const subjectId =
+      typeof subject === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(subject)
+        ? subject
+        : undefined;
+    await finish(errorCode(error), subjectId).catch(() => undefined);
     throw error;
   }
   await finish("ok", result.subjectId).catch(incomplete);

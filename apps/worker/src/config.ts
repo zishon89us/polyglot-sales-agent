@@ -186,6 +186,7 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): W
     // The log writer sends nothing (ADR 0015).
     loggingEmailSender: config.email.adapter === EMAIL_LOG,
     noOperatorAddress: config.email.operatorAddress === undefined,
+    noDashboardAddress: config.email.dashboardUrl?.startsWith("https://") !== true,
     sharedChannelCredential: true,
   };
   const refused = productionProblems(environment, facts);

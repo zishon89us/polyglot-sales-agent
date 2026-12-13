@@ -131,6 +131,12 @@ export {
   serviceDegraded,
   serviceState,
 } from "./service.ts";
+export {
+  type InviteOwnerResult,
+  type IssueLinkResult,
+  inviteOwner,
+  issueInvitationLink,
+} from "./staff.ts";
 export { type Tx, withTenant } from "./tenant.ts";
 export { costOfSession, type SessionCost, storeTrace, type TraceToStore } from "./traces.ts";
 export { beat, workOnce } from "./worker.ts";
