@@ -167,7 +167,11 @@ row that was not used, as a removal does. **For the unit that uses a
 link (M4 unit U4):** take the user's row before the link's, as a
 removal does, or the two can deadlock and the database ends one of them
 (seen by the code's review). What the limits of ADR 0008 are counted in is
-not here: M4 unit U4's.
+not here: M4 unit U4's. **Built in M4 unit U3:** `inviteOwner` writes an
+owner with no password, the invitation and its `invitation-email` job in
+one transaction, and ends an earlier invitation that was not used;
+`issueInvitationLink` is the job's, and leaves alone a row that was used
+or whose time has passed (`notes/m4-u3-owner-invitation.md`).
 
 ## Customers and conversations
 

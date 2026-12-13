@@ -665,6 +665,7 @@ describe("a command that fails, or is written wrongly", () => {
     for (const command of [
       "tenant create",
       "tenant list",
+      "owner invite",
       "channel connect",
       "jobs list-dead",
       "jobs retry",
@@ -1384,5 +1385,214 @@ describe("profile load and profile show (M3 unit U3; design note, section 5)", (
     expect(USAGE).toContain("ops profile show --tenant");
     expect(USAGE).toContain("it does not name is deleted, and both lists must be written");
     expect(USAGE).toContain("PSA_DB_APP_URL");
+  });
+});
+
+describe("an owner's invitation (US-D10, 1; M4 unit U3)", () => {
+  const OWNER = "noor@example.com";
+  beforeEach(async () => {
+    await added();
+  });
+  const users = async () =>
+    (
+      await administrator.query(
+        "SELECT tenant_id, email, role, password_hash FROM users ORDER BY created_at, id",
+      )
+    ).rows;
+  const invitationJobs = async () =>
+    (await administrator.query("SELECT type, tenant_id, payload FROM jobs ORDER BY id")).rows;
+  const tokens = async () =>
+    (
+      await administrator.query(
+        "SELECT id, kind, token_hash FROM auth_tokens ORDER BY created_at, id",
+      )
+    ).rows;
+
+  test("tenant create with an owner's address: the owner, the invitation with no token and its job; the address is not recorded", async () => {
+    await ops(...CREATE, "--owner-email", OWNER, "--as", "Zeeshan");
+    const tenants = await administrator.query<{ id: string }>("SELECT id FROM tenants");
+    const id = tenants.rows[0]?.id as string;
+    expect(lines).toEqual([`tenant created: ${id}`, "owner invited: the worker sends the link"]);
+    expect(await users()).toEqual([
+      { tenant_id: id, email: OWNER, role: "owner", password_hash: null },
+    ]);
+    const made = await tokens();
+    expect(made).toEqual([
+      { id: expect.stringMatching(UUID), kind: "invitation", token_hash: null },
+    ]);
+    expect(await invitationJobs()).toEqual([
+      { type: "invitation-email", tenant_id: id, payload: { tokenId: made[0]?.id } },
+    ]);
+    const rows = await added();
+    const settings = { pack: "booking", timeZone: "Asia/Riyadh", language: "ar", owner: "invited" };
+    expect(rows.map((row) => [row.phase, row.arguments, row.outcome, row.subject_id])).toEqual([
+      ["started", settings, null, null],
+      ["finished", settings, "ok", id],
+    ]);
+    expect(JSON.stringify(rows)).not.toContain("noor");
+  });
+
+  test("tenant create without an owner's address invites nobody and does not ask for the tenant's role", async () => {
+    await run(
+      cross,
+      [...CREATE, "--as", "Zeeshan"],
+      output,
+      () => {
+        throw new Error("the application's role was asked for");
+      },
+      readFile,
+    );
+    expect(await users()).toEqual([]);
+    expect(await invitationJobs()).toEqual([]);
+  });
+
+  test("tenant create with an address that another tenant holds: the tenant stays, the operator is told its identifier, and the record says why", async () => {
+    await ops(...CREATE, "--owner-email", OWNER, "--as", "Zeeshan");
+    await added();
+    lines = [];
+    const failed = await ops(...CREATE, "--owner-email", OWNER, "--as", "Zeeshan").catch(
+      (error: unknown) => error as { code: string; message: string },
+    );
+    const tenants = await administrator.query<{ id: string }>(
+      "SELECT id FROM tenants ORDER BY created_at",
+    );
+    expect(tenants.rows).toHaveLength(2);
+    expect(failed).toMatchObject({
+      code: "owner-address-taken",
+      message: `ops: the tenant was created (${tenants.rows[1]?.id}), but its owner was not invited: that address is a user of another tenant; an address signs in to one tenant`,
+    });
+    expect(lines).toEqual([]);
+    expect((await users()).map((user) => user.tenant_id)).toEqual([tenants.rows[0]?.id]);
+    expect((await added()).map((row) => [row.phase, row.outcome, row.subject_id])).toEqual([
+      ["started", null, null],
+      ["finished", "owner-address-taken", null],
+    ]);
+    // And the owner can then be invited by another address.
+    await ops(
+      "owner",
+      "invite",
+      "--tenant",
+      tenants.rows[1]?.id as string,
+      "--owner-email",
+      "sara@example.com",
+      "--as",
+      "Zeeshan",
+    );
+    expect(lines).toEqual(["owner invited: the worker sends the link"]);
+  });
+
+  test("owner invite: again before the link is used, the earlier invitation is replaced; recorded by the tenant", async () => {
+    await ops(...CREATE, "--as", "Zeeshan");
+    const id = lines[0]?.replace("tenant created: ", "") as string;
+    await added();
+    lines = [];
+    await ops("owner", "invite", "--tenant", id, "--owner-email", OWNER, "--as", "Zeeshan");
+    const first = await tokens();
+    await ops("owner", "invite", "--tenant", id, "--owner-email", OWNER, "--as", "Zeeshan");
+    expect(lines).toEqual([
+      "owner invited: the worker sends the link",
+      "owner invited again: the worker sends a new link, and the earlier one no longer works",
+    ]);
+    const second = await tokens();
+    expect(second).toHaveLength(1);
+    expect(second[0]?.id).not.toBe(first[0]?.id);
+    expect(await users()).toHaveLength(1);
+    const rows = await added();
+    expect(rows.map((row) => [row.command, row.arguments, row.outcome, row.subject_id])).toEqual([
+      ["owner invite", { tenant: id }, null, null],
+      ["owner invite", { tenant: id }, "ok", id],
+      ["owner invite", { tenant: id }, null, null],
+      ["owner invite", { tenant: id }, "ok", id],
+    ]);
+    expect(JSON.stringify(rows)).not.toContain("noor");
+  });
+
+  test("owner invite: an owner who has a password, and a tenant that does not exist, are refused with a code and nothing is written", async () => {
+    await ops(...CREATE, "--owner-email", OWNER, "--as", "Zeeshan");
+    const id = lines[0]?.replace("tenant created: ", "") as string;
+    await administrator.query(
+      "UPDATE users SET password_hash = '$scrypt$ln=16,r=8,p=2$c2FsdA$aGFzaA'",
+    );
+    await administrator.query("TRUNCATE jobs");
+    await expect(
+      ops("owner", "invite", "--tenant", id, "--owner-email", OWNER, "--as", "Zeeshan"),
+    ).rejects.toMatchObject({
+      code: "owner-has-account",
+      message:
+        "ops: the owner was not invited: that address has an account in this tenant already; they can sign in",
+    });
+    await expect(
+      ops(
+        "owner",
+        "invite",
+        "--tenant",
+        "00000000-0000-4000-8000-000000000000",
+        "--owner-email",
+        "sara@example.com",
+        "--as",
+        "Zeeshan",
+      ),
+    ).rejects.toMatchObject({
+      code: "owner-no-tenant",
+      message: "ops: the owner was not invited: there is no such tenant",
+    });
+    expect(await invitationJobs()).toEqual([]);
+    expect(await users()).toHaveLength(1);
+  });
+
+  test.each([
+    ["Noor@example.com"],
+    ["noor@example"],
+    ["noor@example.com,sara@example.com"],
+    ["Noor <noor@example.com>"],
+    [" "],
+  ])(
+    "an address that is not one is refused before anything is recorded, and is not repeated: %j",
+    async (address) => {
+      for (const argv of [
+        [...CREATE, "--owner-email", address, "--as", "Zeeshan"],
+        [
+          "owner",
+          "invite",
+          "--tenant",
+          "00000000-0000-4000-8000-000000000000",
+          "--owner-email",
+          address,
+          "--as",
+          "Zeeshan",
+        ],
+      ]) {
+        const refused = await ops(...argv).catch((error: unknown) => error);
+        expect(refused).toBeInstanceOf(UsageError);
+        if (address.trim() !== "") {
+          expect((refused as Error).message).not.toContain(address);
+        }
+      }
+      expect(await added()).toEqual([]);
+      expect((await administrator.query("SELECT 1 FROM tenants")).rows).toEqual([]);
+    },
+  );
+
+  test("owner invite needs a tenant's identifier and an address, and takes no other option", async () => {
+    for (const argv of [
+      ["owner", "invite", "--owner-email", OWNER, "--as", "Zeeshan"],
+      ["owner", "invite", "--tenant", "x", "--owner-email", OWNER, "--as", "Zeeshan"],
+      ["owner", "invite", "--tenant", "00000000-0000-4000-8000-000000000000", "--as", "Zeeshan"],
+      [
+        "owner",
+        "invite",
+        "--tenant",
+        "00000000-0000-4000-8000-000000000000",
+        "--owner-email",
+        OWNER,
+        "--name",
+        "x",
+        "--as",
+        "Zeeshan",
+      ],
+    ]) {
+      await expect(ops(...argv)).rejects.toBeInstanceOf(UsageError);
+    }
+    expect(await added()).toEqual([]);
   });
 });

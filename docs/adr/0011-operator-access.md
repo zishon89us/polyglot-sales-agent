@@ -200,7 +200,12 @@ Each point is the agent's and awaits the maintainer.
   stored as the platform writes it and may hold no plus sign, so the zones
   named `Etc/GMT+5` and the like are not taken.
 - **Commands built:** `tenant create` (the tenant only: name, pack, time
-  zone, default language; no owner and no invitation until M4, #201),
+  zone, default language; no owner and no invitation until M4, #201;
+  since M4 unit U3 an owner's address may be given, and `owner invite`
+  invites one to a tenant that exists: the address is never recorded,
+  and the invitation is written by the application's role inside the
+  tenant, not by the cross-tenant role,
+  `design/notes/m4-u3-owner-invitation.md`),
   `tenant list`, `jobs list-dead`, `jobs retry`, and `log show`, which was
   added so that the record can be read without SQL: the newest 50 rows, or
   up to 1,000 with `--limit`; older rows need SQL. A retried job that

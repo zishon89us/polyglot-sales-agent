@@ -225,7 +225,10 @@ Decided in ADR 0008; gaps found by the threat model are in #156.
   or an unknown address (US-D10 criterion 4).
 - Invitation and reset tokens travel in the request body, not in the path
   the API sees, so they do not reach the API's access log. The link in the
-  email points at a dashboard page, which posts the token.
+  email points at a dashboard page, which posts the token. As built (M4
+  unit U3): `<dashboard>/invitation#<token>`, the token after a `#`, which
+  a browser sends to no server, so the dashboard's log does not hold it
+  either.
 - `changePassword`, and a completed reset, end the user's other sessions.
 
 ## 5. Roles

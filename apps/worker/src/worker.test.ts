@@ -1617,6 +1617,7 @@ describe("settings", () => {
         PSA_SMTP_TLS: "starttls",
         PSA_EMAIL_FROM: "no-reply@example.com",
         PSA_OPERATOR_EMAIL: "operator@example.com",
+        PSA_DASHBOARD_URL: "https://dashboard.example.com",
       };
       expect(
         (() => {
@@ -1649,6 +1650,7 @@ describe("settings", () => {
       PSA_SMTP_TLS: "starttls",
       PSA_EMAIL_FROM: "no-reply@example.com",
       PSA_OPERATOR_EMAIL: "operator@example.com",
+      PSA_DASHBOARD_URL: "https://dashboard.example.com",
     };
     // Even with every value a real one. And the stand-in for the model is
     // refused on its own account (design note M3 U7, A2).

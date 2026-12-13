@@ -64,6 +64,8 @@ export interface DeploymentFacts {
   readonly loggingEmailSender?: boolean;
   /** No address is set for the operator's alerts: a dead job would tell nobody (NFR-R5). */
   readonly noOperatorAddress?: boolean;
+  /** The dashboard's address is not set, or is not https: a link in an email would lead nowhere safe (ADR 0008). */
+  readonly noDashboardAddress?: boolean;
 }
 
 /**
@@ -83,6 +85,7 @@ export const PRODUCTION_REASONS = [
   "logging-notice-writer",
   "logging-email-sender",
   "no-operator-address",
+  "no-dashboard-address",
   "shared-channel-credential",
 ] as const;
 export type ProductionReason = (typeof PRODUCTION_REASONS)[number];
@@ -151,6 +154,12 @@ function refusals(
     problems.push({
       reason: "no-operator-address",
       text: "PSA_OPERATOR_EMAIL is not set, so a job that stops for good would tell nobody",
+    });
+  }
+  if (facts.noDashboardAddress === true) {
+    problems.push({
+      reason: "no-dashboard-address",
+      text: "PSA_DASHBOARD_URL is not set or is not https, so an invitation's link could not be made safely",
     });
   }
   if (facts.sharedChannelCredential === true) {

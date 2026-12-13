@@ -1159,6 +1159,15 @@ M0 Inception met its exit criteria on 2026-11-16; see
   that address. A handler can now mark a failure final, and the job is
   dead at once. **Open:** nothing limits how many alerts are emailed.
   Not built: the owner's invitation.
+- **M4 unit U3, third part: the owner's invitation** (#390; US-D10, 1).
+  `ops tenant create --owner-email <address>` and the new
+  `ops owner invite` write an owner with no password, an invitation and
+  a job; the worker's job makes the token, stores its hash for 7 days
+  and emails `<PSA_DASHBOARD_URL>/invitation#<token>`. Each attempt, and
+  each new invitation, kills the earlier link. Production refuses to
+  start without an https `PSA_DASHBOARD_URL`. **Nobody can use the link
+  yet:** accepting it is U4's and its page U7's. With the log writer
+  (development) the link is in the worker's output. U3 is built in full.
 
 ## Next
 

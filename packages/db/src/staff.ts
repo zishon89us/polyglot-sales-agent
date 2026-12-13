@@ -1,0 +1,178 @@
+// The business's own people, as rows (M4; migration 0021): inviting an
+// owner, and giving an invitation its link. Signing in is M4 unit U4's.
+//
+// Everything here runs as the application's role inside one tenant. An
+// address that another tenant holds is refused by the table's index, by
+// name; what a caller may tell whom about that is the caller's to decide
+// (the operator is told; an owner must not be: #224).
+
+import { INVITATION_EMAIL_JOB, INVITATION_LIFETIME_MS } from "@polyglot-sales-agent/core";
+import { type Database, poolOf } from "./connect.ts";
+import { enqueueJob } from "./jobs.ts";
+import { stamp } from "./sessions.ts";
+import { withTenant } from "./tenant.ts";
+
+export type InviteOwnerResult =
+  /** The link's row is written and its email is queued. `again`: the person had been invited before. */
+  | {
+      readonly kind: "invited";
+      readonly userId: string;
+      readonly tokenId: string;
+      readonly again: boolean;
+    }
+  /** The address is a user of this tenant who has a password already. */
+  | { readonly kind: "has-account" }
+  /** The address is a user of this tenant who is not an owner. */
+  | { readonly kind: "not-an-owner" }
+  /** The address is a user of another tenant. */
+  | { readonly kind: "address-taken" }
+  /** No such tenant. */
+  | { readonly kind: "no-tenant" };
+
+/**
+ * Invites an owner to a tenant (US-D10, 1): the user, with no password;
+ * the invitation, with no token; and the job that makes the token and
+ * sends the link (ADR 0015), all in one transaction. An earlier
+ * invitation of the same person that was not used is ended: only the
+ * newest link works.
+ *
+ * `email` is taken as given: the caller has checked it with
+ * `isStaffAddress`.
+ */
+export function inviteOwner(
+  app: Database,
+  tenantId: string,
+  email: string,
+  now?: Date,
+): Promise<InviteOwnerResult> {
+  return withTenant(poolOf(app), tenantId, async (tx): Promise<InviteOwnerResult> => {
+    const at = await stamp(tx, now);
+    const tenant = await tx.query("SELECT 1 FROM tenants WHERE id = $1", [tenantId]);
+    if (tenant.rowCount !== 1) {
+      return { kind: "no-tenant" } as const;
+    }
+    // The tenant's own user of that address, if there is one, held: an
+    // invitation is written for a user who is not removed (migration 0021).
+    const own = async () =>
+      (
+        await tx.query<{ id: string; has_password: boolean; role: string }>(
+          `SELECT id, password_hash IS NOT NULL AS has_password, role FROM users
+           WHERE email = $1 AND removed_at IS NULL FOR NO KEY UPDATE`,
+          [email],
+        )
+      ).rows[0];
+    let known = await own();
+    let userId = known?.id ?? "";
+    if (known === undefined) {
+      // Another tenant's user of that address is not seen above, and is
+      // met here as the index's refusal; so is this tenant's own, written
+      // by an invitation that ran at the same moment, which is then seen.
+      await tx.query("SAVEPOINT invite_owner");
+      try {
+        const made = await tx.query<{ id: string }>(
+          "INSERT INTO users (tenant_id, email, role) VALUES ($1, $2, 'owner') RETURNING id",
+          [tenantId, email],
+        );
+        userId = made.rows[0]?.id as string;
+      } catch (error) {
+        const refused = error as { code?: unknown; constraint?: unknown };
+        if (refused.code !== "23505" || refused.constraint !== "users_one_address") {
+          throw error;
+        }
+        await tx.query("ROLLBACK TO SAVEPOINT invite_owner");
+        known = await own();
+        if (known === undefined) {
+          return { kind: "address-taken" } as const;
+        }
+        userId = known.id;
+      }
+    }
+    const again = known !== undefined;
+    if (known?.has_password === true) {
+      return { kind: "has-account" } as const;
+    }
+    if (known !== undefined && known.role !== "owner") {
+      return { kind: "not-an-owner" } as const;
+    }
+    await tx.query(
+      "DELETE FROM auth_tokens WHERE user_id = $1 AND kind = 'invitation' AND used_at IS NULL",
+      [userId],
+    );
+    const token = await tx.query<{ id: string }>(
+      "INSERT INTO auth_tokens (tenant_id, user_id, kind) VALUES ($1, $2, 'invitation') RETURNING id",
+      [tenantId, userId],
+    );
+    const tokenId = token.rows[0]?.id as string;
+    await enqueueJob(tx, {
+      type: INVITATION_EMAIL_JOB,
+      tenantId,
+      payload: { tokenId },
+      runAt: new Date(at),
+    });
+    return { kind: "invited", userId, tokenId, again } as const;
+  });
+}
+
+export type IssueLinkResult =
+  /** The hash is stored; the link may be sent to `email`. */
+  | {
+      readonly kind: "issued";
+      readonly email: string;
+      readonly tenantName: string;
+      readonly expiresAt: Date;
+    }
+  /** There is nothing to send: the row is gone, used or past its time, or its user is removed. */
+  | { readonly kind: "nothing" };
+
+/**
+ * Gives an invitation its link (ADR 0015): stores the hash of a token the
+ * caller has just made, replacing any earlier one, with a lifetime that
+ * starts now. The token itself never comes here. **A row that was used,
+ * or whose time has passed, is left alone,** so a job that runs again
+ * after its link was used makes no second link.
+ *
+ * `tokenHash` is the SHA-256 of the token, 32 bytes.
+ */
+export function issueInvitationLink(
+  app: Database,
+  tenantId: string,
+  tokenId: string,
+  tokenHash: Uint8Array,
+  now?: Date,
+): Promise<IssueLinkResult> {
+  return withTenant(poolOf(app), tenantId, async (tx) => {
+    const at = await stamp(tx, now);
+    const whose = await tx.query<{ user_id: string }>(
+      "SELECT user_id FROM auth_tokens WHERE id = $1 AND kind = 'invitation'",
+      [tokenId],
+    );
+    const userId = whose.rows[0]?.user_id;
+    if (userId === undefined) {
+      return { kind: "nothing" } as const;
+    }
+    // The user's row before the link's, as a removal takes them (the data
+    // model's note on `auth_tokens`): the other order can deadlock with one.
+    const user = await tx.query<{ email: string | null; removed: boolean; name: string }>(
+      `SELECT u.email, u.removed_at IS NOT NULL AS removed, t.name
+       FROM users u JOIN tenants t ON t.id = u.tenant_id
+       WHERE u.id = $1 FOR NO KEY UPDATE OF u`,
+      [userId],
+    );
+    const found = user.rows[0];
+    if (found === undefined || found.removed || found.email === null) {
+      return { kind: "nothing" } as const;
+    }
+    const stored = await tx.query<{ expires_at: Date }>(
+      `UPDATE auth_tokens
+       SET token_hash = $2, expires_at = $3::timestamptz + $4::bigint * interval '1 millisecond'
+       WHERE id = $1 AND used_at IS NULL AND (expires_at IS NULL OR expires_at > $3::timestamptz)
+       RETURNING expires_at`,
+      [tokenId, Buffer.from(tokenHash), at, INVITATION_LIFETIME_MS],
+    );
+    const expiresAt = stored.rows[0]?.expires_at;
+    if (expiresAt === undefined) {
+      return { kind: "nothing" } as const;
+    }
+    return { kind: "issued", email: found.email, tenantName: found.name, expiresAt } as const;
+  });
+}

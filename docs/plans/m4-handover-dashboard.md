@@ -239,9 +239,13 @@ senders and the SMTP library, `nodemailer` 10.6.4. **Second part,
 built:** the worker's email settings and sender, the production guard
 against the log writer, and the operator's alerts, sent to
 `PSA_OPERATOR_EMAIL` (#282; of #95, that address now has a home in the
-settings, not in the database). **Third part, not built:** the owner's
-invitation from `ops tenant create`, with the job that makes its token.
-As first planned:
+settings, not in the database). **Third part, built:** the owner's
+invitation from `ops tenant create --owner-email` and from the new
+`ops owner invite`, with the job that makes its token and sends the
+link (`design/notes/m4-u3-owner-invitation.md`; of #201, the invitation
+that ADR 0011 promised for M2; of #197, an address that exists is
+answered by name to the operator). **U3 is built in full; nobody can
+use the link before U4 and U7.** As first planned:
 
 The sender and its two adapters; the production guard. `ops tenant
 create` invites an owner (#293, #201), also when the address exists

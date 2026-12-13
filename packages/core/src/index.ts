@@ -1,3 +1,4 @@
+export * from "./access.ts";
 export * from "./buttons.ts";
 export * from "./consent.ts";
 export * from "./conversation.ts";
