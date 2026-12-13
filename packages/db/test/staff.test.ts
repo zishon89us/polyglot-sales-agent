@@ -106,6 +106,21 @@ describe("inviting an owner", () => {
         state: "queued",
       },
     ]);
+    // The tenant's audit log names the user, never the address (ADR 0008).
+    const audit = await administrator.query(
+      "SELECT tenant_id, action, subject_type, subject_id, actor_user_id, details FROM audit_log WHERE action = 'user.invited'",
+    );
+    expect(audit.rows).toEqual([
+      {
+        tenant_id: a.tenantId,
+        action: "user.invited",
+        subject_type: "user",
+        subject_id: invited.kind === "invited" ? invited.userId : "",
+        actor_user_id: null,
+        details: { role: "owner", by: "ops", again: false },
+      },
+    ]);
+    expect(JSON.stringify(audit.rows)).not.toContain("noor");
   });
 
   test("I2: invited again before the link is used, the earlier invitation is gone and only the new one is left", async () => {
@@ -114,8 +129,15 @@ describe("inviting an owner", () => {
     expect((await issueInvitationLink(app, a.tenantId, firstId, hashOf("one"), NOW)).kind).toBe(
       "issued",
     );
+    // A reset of the same person is not an invitation, and stays.
+    await administrator.query(
+      "INSERT INTO auth_tokens (tenant_id, user_id, kind) SELECT tenant_id, id, 'reset' FROM users WHERE email = $1",
+      [NEW],
+    );
     const second = await inviteOwner(app, a.tenantId, NEW, NOW);
     expect(second).toMatchObject({ kind: "invited", again: true });
+    expect((await tokens(NEW)).filter((row) => row.kind === "reset")).toHaveLength(1);
+    await administrator.query("DELETE FROM auth_tokens WHERE kind = 'reset' AND used_at IS NULL");
     const left = await tokens(NEW);
     expect(left.map((row) => row.id)).toEqual([second.kind === "invited" ? second.tokenId : ""]);
     expect(left[0]?.token_hash).toBeNull();
@@ -162,14 +184,65 @@ describe("inviting an owner", () => {
     expect(await users(NEW)).toEqual([]);
   });
 
-  test("I7: two invitations of one new address at once leave one user and one invitation that works", async () => {
-    const both = await Promise.all([
-      inviteOwner(app, a.tenantId, NEW),
-      inviteOwner(app, a.tenantId, NEW),
+  test.each([
+    ["this tenant's", true],
+    ["another tenant's", false],
+  ])(
+    "I7: an invitation that meets %s user of the address, written a moment before and not yet kept",
+    async (_whose, same) => {
+      // A second connection writes the user and holds it; the invitation
+      // waits at the index, and goes on when the other is kept.
+      const other = await database.administrator();
+      try {
+        await other.query("BEGIN");
+        await other.query("INSERT INTO users (tenant_id, email, role) VALUES ($1, $2, 'owner')", [
+          same ? a.tenantId : b.tenantId,
+          NEW,
+        ]);
+        const waiting = inviteOwner(app, a.tenantId, NEW);
+        // Long enough for the invitation to reach the index and wait there.
+        for (let tries = 0; tries < 50; tries += 1) {
+          const held = await administrator.query(
+            "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE 'INSERT INTO users%'",
+          );
+          if (held.rowCount === 1) {
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        await other.query("COMMIT");
+        const result = await waiting;
+        if (same) {
+          expect(result).toMatchObject({ kind: "invited", again: true });
+          expect((await tokens(NEW)).length).toBe(1);
+        } else {
+          expect(result).toEqual({ kind: "address-taken" });
+          expect(await tokens(NEW)).toEqual([]);
+        }
+        expect((await users(NEW)).length).toBe(1);
+      } finally {
+        await other.query("ROLLBACK").catch(() => undefined);
+        await other.end();
+      }
+    },
+  );
+
+  test("I8: a removed user's address is free: a new user is made, and the old one stays removed", async () => {
+    const first = await inviteOwner(app, a.tenantId, NEW, NOW);
+    const firstToken = first.kind === "invited" ? first.tokenId : "";
+    await administrator.query(
+      "ALTER TABLE users DISABLE TRIGGER USER; UPDATE users SET removed_at = now() WHERE email = 'noor@example.com'; ALTER TABLE users ENABLE TRIGGER USER",
+    );
+    const second = await inviteOwner(app, a.tenantId, NEW, NOW);
+    expect(second).toMatchObject({ kind: "invited", again: false });
+    expect((await users(NEW)).map((user) => user.removed_at === null).sort()).toEqual([
+      false,
+      true,
     ]);
-    expect(both.map((one) => one.kind).sort()).toEqual(["invited", "invited"]);
-    expect((await users(NEW)).length).toBe(1);
-    expect((await tokens(NEW)).length).toBe(1);
+    // The removed user's invitation gets no link (L6).
+    expect(await issueInvitationLink(app, a.tenantId, firstToken, hashOf("one"), NOW)).toEqual({
+      kind: "nothing",
+    });
   });
 });
 

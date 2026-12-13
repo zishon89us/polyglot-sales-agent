@@ -423,7 +423,7 @@ describe("the dashboard's address", () => {
     ["https://dashboard.example.com", "https://dashboard.example.com"],
     ["https://dashboard.example.com/", "https://dashboard.example.com"],
     [" http://127.0.0.1:3000 ", "http://127.0.0.1:3000"],
-    ["https://Dashboard.Example.com:443", "https://dashboard.example.com"],
+    ["https://Dashboard.Example.com", "https://dashboard.example.com"],
   ])("%j is kept as %j", (given, kept) => {
     expect(readEmailSettings({ PSA_DASHBOARD_URL: given })).toEqual({
       settings: { adapter: "log", dashboardUrl: kept },
@@ -435,6 +435,14 @@ describe("the dashboard's address", () => {
     "dashboard.example.com",
     "ftp://dashboard.example.com",
     "https://dashboard.example.com/app",
+    // Each of these is read as an address only after being put right.
+    "https://dashboard.example.com:443",
+    "https://dashboard.example.com/..",
+    "https://dashboard.example.com/%2e%2e",
+    "https:dashboard.example.com",
+    "https://@dashboard.example.com",
+    "https://dashboard.example.com;x",
+    "https://0x7f.1",
     "https://dashboard.example.com/?next=x",
     "https://dashboard.example.com?",
     "https://dashboard.example.com/#part",
@@ -606,6 +614,30 @@ describe("an owner's invitation, sent (US-D10, 1)", () => {
 
   test("W3: a send that failed is tried again with a new token, and the first one is dead", async () => {
     sender.answerNext({ kind: "failed", reason: "smtp-timeout" });
+    // What the handler throws holds no token: a caller may log an error.
+    const handler = emailHandlers({
+      app,
+      cross: adopt(CROSS_ROLE, workerPool),
+      sender: {
+        send: async () => ({ kind: "failed", reason: "smtp-timeout" }),
+      },
+      token: () => new Uint8Array(32).fill(9),
+      dashboardUrl: DASHBOARD,
+    })[INVITATION_EMAIL_JOB];
+    const thrown = await handler?.(
+      {
+        id: "00000000-0000-4000-8000-000000000001",
+        type: INVITATION_EMAIL_JOB,
+        tenantId: a.tenantId,
+        payload: { tokenId },
+        attempts: 1,
+      } as never,
+      new AbortController().signal,
+    ).catch((error: unknown) => error);
+    expect(thrown).toBeInstanceOf(Error);
+    expect(JSON.stringify([(thrown as Error).message, { ...(thrown as Error) }])).not.toContain(
+      Buffer.alloc(32, 9).toString("base64url"),
+    );
     expect((await run()).result).toBe("retry");
     expect(await stored()).toEqual(hashOf(1));
     expect((await run()).result).toBe("done");

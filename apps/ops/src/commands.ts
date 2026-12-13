@@ -75,6 +75,29 @@ export class NotInvited extends Error {
   }
 }
 
+/**
+ * `tenant create` made the tenant and then could not invite its owner,
+ * for any reason. The message names the tenant, so that the operator
+ * does not create it a second time, and the record keeps it as the
+ * command's subject.
+ */
+export class TenantWithoutOwner extends Error {
+  readonly code: string;
+  readonly subjectId: string;
+  constructor(tenantId: string, cause: unknown) {
+    const code = cause instanceof NotInvited ? cause.code : errorCode(cause);
+    const why =
+      cause instanceof NotInvited
+        ? cause.message.replace("ops: the owner was not invited: ", "")
+        : `the invitation failed (${code})`;
+    super(
+      `ops: the tenant was created (${tenantId}), but its owner was not invited: ${why}. Do not create the tenant again: invite an owner to it with ops owner invite`,
+    );
+    this.code = code;
+    this.subjectId = tenantId;
+  }
+}
+
 const NOT_INVITED: Readonly<Record<Exclude<InviteOwnerResult["kind"], "invited">, string>> = {
   "has-account": "that address has an account in this tenant already; they can sign in",
   "not-an-owner": "that address is a user of this tenant who is not an owner",
@@ -330,13 +353,14 @@ export function prepare(argv: readonly string[], readFile: FileReader): Prepared
         const id = await createTenant(cross, { name, pack, timeZone: zone, defaultLanguage });
         if (ownerEmail !== undefined) {
           // A second transaction, as the other role: the tenant stays if
-          // this is refused, and the operator is told its identifier.
-          const invited = await inviteOwner(app(), id, ownerEmail);
-          if (invited.kind !== "invited") {
-            throw new NotInvited(
-              invited.kind,
-              `the tenant was created (${id}), but its owner was not invited: `,
-            );
+          // this is refused or fails, and the operator is told its identifier.
+          try {
+            const invited = await inviteOwner(app(), id, ownerEmail);
+            if (invited.kind !== "invited") {
+              throw new NotInvited(invited.kind, "the owner was not invited: ");
+            }
+          } catch (error) {
+            throw new TenantWithoutOwner(id, error);
           }
         }
         return { value: id, subjectId: id };

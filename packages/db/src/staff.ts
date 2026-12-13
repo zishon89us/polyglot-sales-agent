@@ -103,6 +103,13 @@ export function inviteOwner(
       [tenantId, userId],
     );
     const tokenId = token.rows[0]?.id as string;
+    // ADR 0008, "The audit log": an invitation sent, with the user as its
+    // subject and never the address. No actor: an operator is not a user.
+    await tx.query(
+      `INSERT INTO audit_log (tenant_id, action, subject_type, subject_id, details)
+       VALUES ($1, 'user.invited', 'user', $2, $3::jsonb)`,
+      [tenantId, userId, JSON.stringify({ role: "owner", by: "ops", again })],
+    );
     await enqueueJob(tx, {
       type: INVITATION_EMAIL_JOB,
       tenantId,

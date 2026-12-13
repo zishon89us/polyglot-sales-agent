@@ -1459,13 +1459,15 @@ describe("an owner's invitation (US-D10, 1; M4 unit U3)", () => {
     expect(tenants.rows).toHaveLength(2);
     expect(failed).toMatchObject({
       code: "owner-address-taken",
-      message: `ops: the tenant was created (${tenants.rows[1]?.id}), but its owner was not invited: that address is a user of another tenant; an address signs in to one tenant`,
+      subjectId: tenants.rows[1]?.id,
+      message: `ops: the tenant was created (${tenants.rows[1]?.id}), but its owner was not invited: that address is a user of another tenant; an address signs in to one tenant. Do not create the tenant again: invite an owner to it with ops owner invite`,
     });
     expect(lines).toEqual([]);
     expect((await users()).map((user) => user.tenant_id)).toEqual([tenants.rows[0]?.id]);
     expect((await added()).map((row) => [row.phase, row.outcome, row.subject_id])).toEqual([
       ["started", null, null],
-      ["finished", "owner-address-taken", null],
+      // The record names the tenant the command made, though it failed.
+      ["finished", "owner-address-taken", tenants.rows[1]?.id],
     ]);
     // And the owner can then be invited by another address.
     await ops(
@@ -1479,6 +1481,41 @@ describe("an owner's invitation (US-D10, 1; M4 unit U3)", () => {
       "Zeeshan",
     );
     expect(lines).toEqual(["owner invited: the worker sends the link"]);
+  });
+
+  test("tenant create with an owner's address, when the invitation fails for a reason of the database: the tenant is still named, to the operator and in the record", async () => {
+    await administrator.query("ALTER TABLE users ADD CONSTRAINT no_owner CHECK (role <> 'owner')");
+    const failed = await ops(...CREATE, "--owner-email", OWNER, "--as", "Zeeshan")
+      .catch((error: unknown) => error as { code: string; message: string })
+      .finally(() => administrator.query("ALTER TABLE users DROP CONSTRAINT no_owner"));
+    const tenants = await administrator.query<{ id: string }>("SELECT id FROM tenants");
+    expect(tenants.rows).toHaveLength(1);
+    const id = tenants.rows[0]?.id as string;
+    expect(failed).toMatchObject({
+      code: "23514",
+      subjectId: id,
+      message: `ops: the tenant was created (${id}), but its owner was not invited: the invitation failed (23514). Do not create the tenant again: invite an owner to it with ops owner invite`,
+    });
+    expect((await added()).map((row) => [row.phase, row.outcome, row.subject_id])).toEqual([
+      ["started", null, null],
+      ["finished", "23514", id],
+    ]);
+  });
+
+  test("tenant create with an owner's address and no way to the tenant's role: nothing is made and nothing recorded", async () => {
+    await expect(
+      run(
+        cross,
+        [...CREATE, "--owner-email", OWNER, "--as", "Zeeshan"],
+        output,
+        () => {
+          throw new Error("ops: PSA_DB_APP_URL is not set, and this command needs it");
+        },
+        readFile,
+      ),
+    ).rejects.toThrow("PSA_DB_APP_URL is not set");
+    expect((await administrator.query("SELECT 1 FROM tenants")).rows).toEqual([]);
+    expect(await added()).toEqual([]);
   });
 
   test("owner invite: again before the link is used, the earlier invitation is replaced; recorded by the tenant", async () => {

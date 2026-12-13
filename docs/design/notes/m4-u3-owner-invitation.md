@@ -23,9 +23,23 @@ operator's commands). Findings: #201, #293, #197, #230.
 - **`tenant create` with an address is two transactions.** The tenant
   is made by the cross-tenant role and the invitation by the
   application's role inside the new tenant. If the invitation is
-  refused, the tenant stays; the command fails, names the tenant's
-  identifier, and its record says why. `ops owner invite` then invites
-  another address.
+  refused or fails for any reason, the tenant stays; the command fails,
+  names the tenant's identifier and says not to create it again, and its
+  record holds the reason and the tenant as its subject. `ops owner
+  invite` then invites an owner to it.
+- **A tenant's name goes into the email as the operator wrote it,**
+  less control and format characters and encoded words, cut to 60
+  characters. Characters that show as nothing but are not of those kinds
+  pass, and so does a name that reads as a link. Only the operator
+  names a tenant today; the unit that lets an owner rename one (U8)
+  must look at this again.
+- **Two runs of one job at the same moment both send.** The link of
+  the one that stored its hash last works; the other is dead, whichever
+  email arrives last. A lease that ran out while a send was slow is the
+  only way there.
+- **"Three attempts" counts runs here.** A run that failed for want of
+  `PSA_DASHBOARD_URL` uses one, so after such runs a first failed send
+  can be the last.
 - **The address is checked twice by rules kept in two places:**
   `isStaffAddress` in `packages/core` (lower case; what the email
   package sends to) and `emailProblem` in `packages/email`. Neither
@@ -60,10 +74,12 @@ which posts it in a request's body (the API's design, section 4).
 | I4 | This tenant's user who is not an owner, with no password | `not-an-owner` | Nothing |
 | I5 | Another tenant's user | `address-taken` | Nothing |
 | I6 | (the tenant does not exist) | `no-tenant` | Nothing |
-| I7 | New, invited twice at the same moment | both invited | One user, one invitation that is left |
+| I7 | New here, and written a moment before by another invitation that is not yet kept | This tenant's: invited, `again`. Another tenant's: `address-taken` | One user; one invitation, or none |
+| I8 | A removed user's | invited | A new user; the removed one stays removed, and its invitation gets no link |
 
-A removed user's address is free again (the index covers users who are
-not removed), so it is case I1.
+Each invitation writes one row in the tenant's audit log, `user.invited`
+with the user as its subject and no actor (ADR 0008): never the address.
+A reset of the same person is left alone.
 
 ## 4. Cases: the link (`issueInvitationLink`) and the job
 
@@ -79,7 +95,7 @@ not removed), so it is case I1.
 | W4 | Three sends failed | The job is dead and raises the operator's alert (US-C14, 3's rule, as for every email) |
 | W7 | `PSA_DASHBOARD_URL` is not set | Nothing is stored or sent; the job fails and is tried again, up to the queue's limit |
 | W8 | The job names no invitation, or no tenant | Dead at once |
-| W9 | The tenant's name holds a line break, a hidden mark or an encoded word | The subject holds none of them; at most 60 characters of the name |
+| W9 | The tenant's name holds a control or a format character (a line break, a direction mark) or an encoded word | The subject holds none of them; at most 60 characters of the name |
 
 The user's row is taken before the link's (data model, `auth_tokens`),
 as a removal takes them.

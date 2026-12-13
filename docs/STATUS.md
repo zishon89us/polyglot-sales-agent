@@ -1168,6 +1168,8 @@ M0 Inception met its exit criteria on 2026-11-16; see
   start without an https `PSA_DASHBOARD_URL`. **Nobody can use the link
   yet:** accepting it is U4's and its page U7's. With the log writer
   (development) the link is in the worker's output. U3 is built in full.
+  Review: `reviews/2026-12-13-gate4-m4-u3-owner-invitation.md`, no High
+  finding; its fixes were checked by the author only.
 
 ## Next
 

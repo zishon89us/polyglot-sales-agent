@@ -3,9 +3,9 @@
 // worker is the only process that sends; whatever causes an email queues
 // a job.
 //
-// Not here yet: the invitation and the reset (the second half of M4 unit
-// U3, and U4), and the notices to staff (U15), which are still written to
-// the log by `loggingNoticeWriter`.
+// Here too: the owner's invitation. Not here yet: the reset (U4), and the
+// notices to staff (U15), which are still written to the log by
+// `loggingNoticeWriter`.
 
 import { createHash, randomBytes } from "node:crypto";
 import { isIP } from "node:net";
@@ -39,13 +39,14 @@ function originOf(text: string): string | undefined {
   }
   const bare =
     (url.protocol === "http:" || url.protocol === "https:") &&
+    /^([a-z0-9.-]+|\[[0-9a-f:.]+\])$/.test(url.hostname) &&
     url.username === "" &&
     url.password === "" &&
     (url.pathname === "/" || url.pathname === "") &&
     url.search === "" &&
     url.hash === "" &&
-    !text.includes("?") &&
-    !text.includes("#");
+    // Written as it is used: nothing that is only read as an address after being put right.
+    (text.toLowerCase() === url.origin || text.toLowerCase() === `${url.origin}/`);
   return bare ? url.origin : undefined;
 }
 
