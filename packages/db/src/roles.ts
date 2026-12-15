@@ -17,6 +17,8 @@ export const UNSCOPED_TABLES: Readonly<Record<string, string>> = {
   operator_log: "what the operator did through ops; belongs to no tenant; insert-only",
   schema_migrations: "the migration runner's own record",
   service_state: "one row, the state of the whole service; belongs to no tenant",
+  source_limits:
+    "the attempts counted for one source, before a tenant is known; a hash of an address and times",
   unparsed_events: "a webhook that could not be read has no tenant; metadata only",
   unroutable_events: "an event for a receiving number no tenant has; metadata only",
   worker_heartbeats: "one row per worker process; belongs to no tenant",

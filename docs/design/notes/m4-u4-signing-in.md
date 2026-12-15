@@ -41,14 +41,22 @@ tenant is known, the exact boundaries, and the order of steps.
   sign-ins' (P4), so the reset stays a way out. For the same reason a
   signed-in user who changes their password over and over can take
   half of the gate, and no more.
-- **Every sign-in request, refused ones too, costs one small
-  statement in the database.** They use a pool of their own, so that a
+- **Every sign-in request, refused ones too, costs one short
+  transaction in the database** (two statements; a counted one a third,
+  to tidy). They use a pool of their own, so that a
   flood of them does not take the connections the webhook needs.
 - **A source's address is stored as its SHA-256.** For IPv4 that can
   be undone by trying every address, so the rows are personal data all
   the same, and the data model's inventory gets them (part one). A row
   is deleted once its newest attempt is older than the window, by the
-  next counted request of any source (section 4).
+  next request of the same kind that is counted, from any source
+  (section 4). A reset request's row therefore stays until somebody
+  next asks for a reset.
+- **"Three reset emails an hour" counts the reset rows that are still
+  there** (S5). Completing a reset, or changing the password, deletes
+  the user's unused ones, so a person who does either can be sent three
+  more within the hour. Only the holder of a link or of the password
+  can do that.
 - **A used link's row is never deleted** (migration 0021): it holds a
   hash and three times. Retention is M6's.
 - **A session can end up to one minute early.** Its last use is written
@@ -113,7 +121,9 @@ The tenant of a request is the session row's and nothing else's
 
 **`sign_in_state`**, one row for a user, inside the tenant (row-level
 security as `users`; the application's role may read, insert, update
-and delete): `user_id` (key), `tenant_id`, `failures` (at most five
+and delete, and may set only the two columns below and whose the row
+is): `user_id` (unique; the row has an `id` and a `created_at`
+of its own, as every tenant's table has), `tenant_id`, `failures` (at most five
 times, oldest first), `locked_until`. Made at a user's first failure.
 **Migration 0022 extends the removal trigger of 0021 to delete it,** in
 the statement that removes the user.
@@ -122,12 +132,14 @@ the statement that removes the user.
 only (read, insert, update, delete): `kind` (`sign-in` or
 `reset-request`), `source` (32 bytes), `recent` (the times of the
 attempts counted, oldest first, never more than the limit); one row for
-a kind and a source. **One statement counts an attempt:** it drops the
-times older than the window, and adds this one if fewer than the limit
-are left, and says which happened; so two requests at once cannot both
-be the twentieth, and the limit holds over **any** fifteen minutes, not
-over fixed windows. After it, **in a statement of its own, outside
-the count's transaction,** the same request deletes up to twenty rows
+a kind and a source, with `newest`, its last time, kept beside it for
+an index. **One short transaction counts an attempt:** it makes or
+holds the row, then drops the times older than the window, adds this
+one if fewer than the limit are left, and says which happened; so two
+requests at once cannot both be the twentieth, and the limit holds over **any** fifteen minutes, not
+over fixed windows. After a counted attempt (a refused one tidies
+nothing), **in a statement of its own, outside the count's
+transaction,** the same request deletes up to twenty rows
 of that kind whose newest time is older than the window, passing over
 any row another request holds (`FOR UPDATE SKIP LOCKED`), so that two
 requests cannot wait on each other. The table then holds the sources

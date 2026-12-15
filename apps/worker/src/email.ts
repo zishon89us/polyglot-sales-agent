@@ -14,7 +14,7 @@ import {
   type AlertSubject,
   alertSubject,
   type Database,
-  issueInvitationLink,
+  issueLink,
   type Job,
   type JobHandler,
 } from "@polyglot-sales-agent/db";
@@ -316,10 +316,11 @@ export function invitationHandler(options: InvitationOptions): JobHandler {
       throw failure("no-dashboard-address", false);
     }
     const token = Buffer.from(options.token?.() ?? randomBytes(32));
-    const issued = await issueInvitationLink(
+    const issued = await issueLink(
       options.app,
       job.tenantId,
       tokenId,
+      "invitation",
       createHash("sha256").update(token).digest(),
     );
     if (issued.kind === "nothing") {

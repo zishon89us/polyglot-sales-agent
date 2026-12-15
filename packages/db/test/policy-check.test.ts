@@ -71,6 +71,7 @@ describe("findIsolationProblems", () => {
       "operator_log",
       "schema_migrations",
       "service_state",
+      "source_limits",
       "unparsed_events",
       "unroutable_events",
       "worker_heartbeats",

@@ -170,8 +170,26 @@ removal does, or the two can deadlock and the database ends one of them
 not here: M4 unit U4's. **Built in M4 unit U3:** `inviteOwner` writes an
 owner with no password, the invitation and its `invitation-email` job in
 one transaction, and ends an earlier invitation that was not used;
-`issueInvitationLink` is the job's, and leaves alone a row that was used
-or whose time has passed (`notes/m4-u3-owner-invitation.md`).
+`issueLink` is the job's, for either kind with that kind's lifetime, and
+leaves alone a row that was used or whose time has passed
+(`notes/m4-u3-owner-invitation.md`). **Built in M4 unit U4, part one**
+(`notes/m4-u4-signing-in.md`): `readLink` and `useLink` (a link
+confirmed: the user's row first, the link's second, and the row's hash
+checked again under the lock), `requestReset` (a reset with no token and
+its `reset-email` job; at most three rows an hour for a user).
+
+### `sign_in_state` — tenant-owned
+
+A user's failed sign-ins and lock (US-D1, 3; NFR-S6; migration 0022):
+`user_id` (unique), `failures` (at most five times, oldest first),
+`locked_until`. Made at a user's first failure; emptied by a successful
+sign-in, a completed reset or a changed password; deleted with the
+user's removal, by the trigger of `users`. The figures (five in fifteen
+minutes, then fifteen minutes) are the code's, in `packages/core`.
+Written by the application's role inside the tenant, always holding the
+user's row first; read once without it, before a password is hashed,
+and read again with it after. The role sets `failures` and
+`locked_until` and nothing else of a row.
 
 ## Customers and conversations
 
@@ -552,6 +570,7 @@ known or belong to no tenant. Each is listed with what it can reveal.
 | `worker_heartbeats` | `worker_id`, `started_at`, `last_seen_at` | One row per worker process, so that something outside the worker can tell whether one is alive (ADR 0004, amendment) | Nothing personal |
 | `service_state` | One row: `normal` or `degraded`, since when, and whether the operator is holding it in `degraded`. **Built in M3 unit U15, second part** (migration 0020), with `counted_from`, the time from which failing sessions are counted toward a health check. The cross-tenant role reads and updates it; nothing inserts or deletes; the application role can only ask the function `service_degraded()`. `tenants.degraded_told_at` and `tenants.recovery_owed` record who was told | Service-wide | Nothing personal |
 | `operator_log` | `invocation_id` (the same in a command's two rows), `command`, `arguments`, `operator_name`, `phase` (`started` or `finished`), `outcome` (`ok` or a short code), `subject_id` (the row the command made or changed), `at` | Operator actions belong to no tenant | No role but the table's owner, the migration role, holds the privilege to change or remove a row, and a trigger refuses the owner's plain statements too; the owner could remove that guard with a schema change. Only the cross-tenant role may insert and read, and it cannot set a row's identifier or time; as built the application role has no privilege on it (ADR 0011, amendment). `ops` records only a pack, a time zone, a language, a limit and a job's identifier; the database also refuses a value with a space, an `@` or a `+`, which is a net under that rule and not the rule. A created row is recorded by its identifier. `operator_name` is the name the operator gave, which is a person's |
+| `source_limits` | `kind` (`sign-in` or `reset-request`), `source` (32 bytes), `recent` (at most twenty times), `newest` (the last of them, for the index that finds rows that are over) | A source's attempts are counted before any tenant is known (ADR 0008, "Limits"; migration 0022). The cross-tenant role's only; the application's role has no privilege on it | That some address tried to sign in or asked for a reset, and when, within the last window. `source` is a SHA-256 of the address: **personal data all the same**, since an IPv4 address can be found by trying each. In the inventory below |
 | Migration bookkeeping | | | Nothing personal |
 
 ### Access before the tenant is known
@@ -562,8 +581,16 @@ with the cross-tenant role, and returns only what the next step needs.
 | Lookup | Input | Returns |
 | --- | --- | --- |
 | Route a webhook | Receiving number identifier | Tenant identifier |
-| Authenticate a request | Session identifier from the cookie | User, tenant, role |
-| Start a sign-in, invitation or reset | Email address or token | User and tenant identifiers, password hash for comparison |
+| Authenticate a request | The SHA-256 of the session identifier from the cookie | **As built (M4 unit U4): the tenant's and the session row's identifiers, no more.** The user and the role are read inside that tenant by the application's role |
+| Start a sign-in or a reset; confirm an invitation or reset | Email address, or the SHA-256 of a token | **As built: the tenant's and the row's identifiers, no more;** for an address, of the user who is not removed. The password's hash is read inside the tenant: the cross-tenant role cannot read it |
+
+**As built for the last two (migration 0022):** the cross-tenant role has
+a `FOR SELECT` policy on `users`, `user_sessions` and `auth_tokens` and
+may read four, three and three columns of them (`id`, `tenant_id` and
+`email` with `removed_at`, `session_id_hash`, or `token_hash`). It
+writes none of the three. The worker holds the same role and so can make
+the same reads, staff addresses among them. It also counts a source's
+attempts in `source_limits`, above.
 
 Work that crosses tenants by design: creating a tenant and the other
 operator commands of ADR 0011, the daily credential check, the retention
@@ -627,6 +654,8 @@ hours.
 | `tool_calls` | Customer, indirectly | `arguments` and `result` removed with the conversation's text, by the row's own age: they can hold a customer's words (decisions row 49). The rest of the row kept | `arguments` and `result` removed; the rest kept |
 | `audit_log` | Staff and system | Kept | Kept; it never held the number |
 | `users.email` | Staff | Kept while the user exists | Not covered by US-D5. Set to null 12 months after `removed_at` |
+| `source_limits.source` | Anyone who tried to sign in or asked for a reset | Not the retention job's: a row is deleted by the next counted request once its newest time is older than its window (15 minutes, or an hour) | Not covered by US-D5: it is not tied to a contact. A SHA-256 of an address, which for IPv4 can be undone by trying each |
+| `sign_in_state` | Staff | Deleted with the user's removal | Not covered by US-D5. Times only |
 | `tenants.support_contact`, `notification_email` | Business | Kept | Not personal data of a customer |
 
 What a deleted or anonymised contact leaves behind: a `contacts` row with an

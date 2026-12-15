@@ -6,13 +6,7 @@ import { createHash } from "node:crypto";
 import { INVITATION_EMAIL_JOB, INVITATION_LIFETIME_MS } from "@polyglot-sales-agent/core";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import {
-  APP_ROLE,
-  CROSS_ROLE,
-  type Database,
-  inviteOwner,
-  issueInvitationLink,
-} from "../src/index.ts";
+import { APP_ROLE, CROSS_ROLE, type Database, inviteOwner, issueLink } from "../src/index.ts";
 import {
   adopt,
   createTestDatabase,
@@ -126,7 +120,7 @@ describe("inviting an owner", () => {
   test("I2: invited again before the link is used, the earlier invitation is gone and only the new one is left", async () => {
     const first = await inviteOwner(app, a.tenantId, NEW, NOW);
     const firstId = first.kind === "invited" ? first.tokenId : "";
-    expect((await issueInvitationLink(app, a.tenantId, firstId, hashOf("one"), NOW)).kind).toBe(
+    expect((await issueLink(app, a.tenantId, firstId, "invitation", hashOf("one"), NOW)).kind).toBe(
       "issued",
     );
     // A reset of the same person is not an invitation, and stays.
@@ -144,7 +138,7 @@ describe("inviting an owner", () => {
     expect((await users(NEW)).length).toBe(1);
     // The first job is still there: it finds no row and sends nothing (L4).
     expect((await jobs()).length).toBe(2);
-    expect(await issueInvitationLink(app, a.tenantId, firstId, hashOf("late"), NOW)).toEqual({
+    expect(await issueLink(app, a.tenantId, firstId, "invitation", hashOf("late"), NOW)).toEqual({
       kind: "nothing",
     });
   });
@@ -240,7 +234,7 @@ describe("inviting an owner", () => {
       true,
     ]);
     // The removed user's invitation gets no link (L6).
-    expect(await issueInvitationLink(app, a.tenantId, firstToken, hashOf("one"), NOW)).toEqual({
+    expect(await issueLink(app, a.tenantId, firstToken, "invitation", hashOf("one"), NOW)).toEqual({
       kind: "nothing",
     });
   });
@@ -254,7 +248,7 @@ describe("giving an invitation its link", () => {
   });
 
   test("L1: stores the hash with seven days from now, and names whom to write to", async () => {
-    const issued = await issueInvitationLink(app, a.tenantId, tokenId, hashOf("one"), NOW);
+    const issued = await issueLink(app, a.tenantId, tokenId, "invitation", hashOf("one"), NOW);
     expect(issued).toEqual({
       kind: "issued",
       email: NEW,
@@ -268,27 +262,28 @@ describe("giving an invitation its link", () => {
   });
 
   test("L2: a second run replaces the hash, so the first link is dead", async () => {
-    await issueInvitationLink(app, a.tenantId, tokenId, hashOf("one"), NOW);
+    await issueLink(app, a.tenantId, tokenId, "invitation", hashOf("one"), NOW);
     const later = new Date(NOW.getTime() + 60_000);
-    expect((await issueInvitationLink(app, a.tenantId, tokenId, hashOf("two"), later)).kind).toBe(
-      "issued",
-    );
+    expect(
+      (await issueLink(app, a.tenantId, tokenId, "invitation", hashOf("two"), later)).kind,
+    ).toBe("issued");
     expect(await tokens(NEW)).toMatchObject([
       { token_hash: hashOf("two"), expires_at: new Date(later.getTime() + INVITATION_LIFETIME_MS) },
     ]);
   });
 
   test("L3: a used invitation gets no new link", async () => {
-    await issueInvitationLink(app, a.tenantId, tokenId, hashOf("one"), NOW);
+    await issueLink(app, a.tenantId, tokenId, "invitation", hashOf("one"), NOW);
     await administrator.query("UPDATE auth_tokens SET used_at = $2 WHERE id = $1", [
       tokenId,
       new Date(NOW.getTime() + 1_000),
     ]);
     expect(
-      await issueInvitationLink(
+      await issueLink(
         app,
         a.tenantId,
         tokenId,
+        "invitation",
         hashOf("two"),
         new Date(NOW.getTime() + 2_000),
       ),
@@ -298,29 +293,31 @@ describe("giving an invitation its link", () => {
 
   test("L4: an identifier that names nothing, or a reset", async () => {
     expect(
-      await issueInvitationLink(
+      await issueLink(
         app,
         a.tenantId,
         "00000000-0000-4000-8000-000000000000",
+        "invitation",
         hashOf("one"),
         NOW,
       ),
     ).toEqual({ kind: "nothing" });
     await administrator.query("UPDATE auth_tokens SET kind = 'reset' WHERE id = $1", [tokenId]);
-    expect(await issueInvitationLink(app, a.tenantId, tokenId, hashOf("one"), NOW)).toEqual({
+    expect(await issueLink(app, a.tenantId, tokenId, "invitation", hashOf("one"), NOW)).toEqual({
       kind: "nothing",
     });
     expect(await tokens(NEW)).toMatchObject([{ token_hash: null }]);
   });
 
   test("L5: an invitation whose time has passed gets no new link; the last moment before does", async () => {
-    await issueInvitationLink(app, a.tenantId, tokenId, hashOf("one"), NOW);
+    await issueLink(app, a.tenantId, tokenId, "invitation", hashOf("one"), NOW);
     const end = NOW.getTime() + INVITATION_LIFETIME_MS;
     expect(
-      await issueInvitationLink(app, a.tenantId, tokenId, hashOf("two"), new Date(end)),
+      await issueLink(app, a.tenantId, tokenId, "invitation", hashOf("two"), new Date(end)),
     ).toEqual({ kind: "nothing" });
     expect(
-      (await issueInvitationLink(app, a.tenantId, tokenId, hashOf("two"), new Date(end - 1))).kind,
+      (await issueLink(app, a.tenantId, tokenId, "invitation", hashOf("two"), new Date(end - 1)))
+        .kind,
     ).toBe("issued");
   });
 
@@ -329,13 +326,13 @@ describe("giving an invitation its link", () => {
       "UPDATE users SET removed_at = now(), email = NULL WHERE email = $1",
       [NEW],
     );
-    expect(await issueInvitationLink(app, a.tenantId, tokenId, hashOf("one"), NOW)).toEqual({
+    expect(await issueLink(app, a.tenantId, tokenId, "invitation", hashOf("one"), NOW)).toEqual({
       kind: "nothing",
     });
   });
 
   test("L7: another tenant's scope does not see the invitation", async () => {
-    expect(await issueInvitationLink(app, b.tenantId, tokenId, hashOf("one"), NOW)).toEqual({
+    expect(await issueLink(app, b.tenantId, tokenId, "invitation", hashOf("one"), NOW)).toEqual({
       kind: "nothing",
     });
     expect(await tokens(NEW)).toMatchObject([{ token_hash: null }]);

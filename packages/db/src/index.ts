@@ -132,10 +132,31 @@ export {
   serviceState,
 } from "./service.ts";
 export {
+  countSourceAttempt,
+  endSession,
+  findLink,
+  findSession,
+  findUserByAddress,
+  finishPasswordChange,
+  finishSignIn,
+  type NewSession,
+  type PasswordChangeResult,
+  type PasswordChecked,
+  type PasswordState,
+  readLink,
+  readPasswordState,
+  requestReset,
+  type SessionUse,
+  type SignInResult,
+  type SourceCount,
+  useLink,
+  useSession,
+} from "./signin.ts";
+export {
   type InviteOwnerResult,
   type IssueLinkResult,
   inviteOwner,
-  issueInvitationLink,
+  issueLink,
 } from "./staff.ts";
 export { type Tx, withTenant } from "./tenant.ts";
 export { costOfSession, type SessionCost, storeTrace, type TraceToStore } from "./traces.ts";
