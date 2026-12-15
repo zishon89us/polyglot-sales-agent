@@ -306,3 +306,33 @@ Each is changed by the unit that builds the thing, not here:
 - `design/threat-model.md`: T20 to T24 and the list of #156; the
   sign-in that can be starved; the flow through the dashboard: U4 and
   U6.
+
+## Amendment of 2026-12-16: as built in M4 unit U4, part two
+
+The design note `design/notes/m4-u4-signing-in.md` and its two reviews
+changed three things in the amendment above. Decided by the agent;
+the maintainer accepted the figures of row 69 on 2026-12-15, and these
+are refinements of them, not new figures.
+
+- **Two lines at the hash gate, not one.** Still two hashes at once
+  for every use together. Sign-ins wait in a line of eight;
+  confirmations of an invitation or a reset, and a changed password,
+  in a line of four; a freed place goes to the two in turn. With one
+  line, a flood of sign-ins could keep a reset from being confirmed,
+  and a reset is the way out for a person whose account is kept
+  locked. What is left: a flood can still turn real sign-ins away, and
+  one signed-in user changing their password over and over can take
+  half the gate.
+- **A source is counted over any fifteen minutes** (a list of times,
+  not a fixed window), so twenty is twenty, and the four accounts one
+  source can lock are four.
+- **An IPv6 source is its first 64 bits; an IPv4 address written as
+  IPv6 is that IPv4 address.** The webhook's limiter still counts
+  whole addresses.
+- **A successful sign-in that replaces a weaker hash runs two
+  hashes,** the check and the new one. Every other sign-in runs
+  exactly one, whoever is asked about.
+- **`PSA_DASHBOARD_URL` is read by `apps/api` too,** by the same rule
+  as the worker (now in `packages/core`): the `Origin` a request must
+  carry and the cookie's name come from it. Production refuses to
+  start without an `https` one.

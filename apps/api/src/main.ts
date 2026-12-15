@@ -31,6 +31,9 @@ try {
   const config = readConfig(process.env);
   const app = openDatabase(APP_ROLE, config.appDatabaseUrl);
   const cross = openDatabase(CROSS_ROLE, config.crossDatabaseUrl, { max: 4 });
+  // Signing in looks across tenants and counts attempts on connections of
+  // its own, so that a flood of sign-ins cannot take the webhook's.
+  const authCross = openDatabase(CROSS_ROLE, config.crossDatabaseUrl, { max: 2 });
   // Wrong addresses, passwords or roles are found now, not at the first webhook.
   if (!(await databaseReady(app))) {
     throw startFailure(
@@ -54,11 +57,17 @@ try {
     registration: (query) => registrationChallenge(query, config.whatsappVerifyToken),
     app,
     cross,
+    authCross,
+    ...(config.dashboardOrigin === undefined ? {} : { dashboardOrigin: config.dashboardOrigin }),
     trustedProxies: config.trustedProxies,
     // Every line in the one shape (NFR-O2): no key of it can hold a sentence.
     report: (event, code) => log({ level: "error", event, code }),
     log,
   });
+  if (config.dashboardOrigin === undefined) {
+    // Said once: every request that changes something is refused until it is set.
+    log({ level: "info", event: "sign-in-refused", code: "no-dashboard-address" });
+  }
   await server.listen({ host: config.host, port: config.port });
   log({ level: "info", event: "listening", n: { port: config.port } });
   // Stop taking requests, let those in hand finish, then let go of the database.
@@ -71,7 +80,7 @@ try {
     stopping = true;
     server
       .close()
-      .then(() => Promise.all([closeDatabase(app), closeDatabase(cross)]))
+      .then(() => Promise.all([closeDatabase(app), closeDatabase(cross), closeDatabase(authCross)]))
       .then(
         () => log({ level: "info", event: "stopped" }),
         (error: unknown) => {

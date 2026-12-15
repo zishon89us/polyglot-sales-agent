@@ -6,7 +6,10 @@ import type { Channel } from "@polyglot-sales-agent/channel";
 import { errorCode } from "@polyglot-sales-agent/core";
 import { type Database, databaseReady } from "@polyglot-sales-agent/db";
 import type { FastifyInstance } from "fastify";
+import { registerAuth } from "./auth.ts";
 import type { BadSignatureLimiter } from "./bad-signature-limiter.ts";
+import { HashGate } from "./hash-gate.ts";
+import { type Hasher, scryptHasher } from "./password.ts";
 import { createApiServer, type ServerOptions } from "./server.ts";
 import { createSink } from "./sink.ts";
 import { registerWebhook } from "./webhook.ts";
@@ -28,6 +31,21 @@ export interface ApiOptions extends ServerOptions {
   readonly sinkDeadlineMs?: number;
   /** For tests. Milliseconds. */
   readonly now?: () => number;
+  /**
+   * The cross-tenant role's again, on a pool of its own, for signing in
+   * (`auth.ts`). Left out: the dashboard's routes are not there at all,
+   * as before M4.
+   */
+  readonly authCross?: Database;
+  /** The dashboard's origin, from `PSA_DASHBOARD_URL`. Not set: nobody can sign in. */
+  readonly dashboardOrigin?: string;
+  /** For tests, which cannot spend 64 MiB a hash. */
+  readonly hasher?: Hasher;
+  readonly hashGate?: HashGate;
+  /** For tests: the time the rules of signing in are judged at. */
+  readonly authNow?: () => Date;
+  /** For tests: where a session's identifier and forgery token come from. */
+  readonly authRandom?: () => Buffer;
 }
 
 export async function buildApi(options: ApiOptions): Promise<FastifyInstance> {
@@ -52,6 +70,19 @@ export async function buildApi(options: ApiOptions): Promise<FastifyInstance> {
       .type("application/json")
       .send({ status: ready ? "ready" : "not-ready" });
   });
+
+  if (options.authCross !== undefined) {
+    await registerAuth(server, {
+      app: options.app,
+      authCross: options.authCross,
+      origin: options.dashboardOrigin,
+      hasher: options.hasher ?? scryptHasher(),
+      gate: options.hashGate ?? new HashGate(),
+      ...(options.log === undefined ? {} : { log: options.log }),
+      ...(options.authNow === undefined ? {} : { now: options.authNow }),
+      ...(options.authRandom === undefined ? {} : { random: options.authRandom }),
+    });
+  }
 
   const report = options.report;
   await registerWebhook(server, {

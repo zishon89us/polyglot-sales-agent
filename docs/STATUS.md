@@ -1185,6 +1185,15 @@ M0 Inception met its exit criteria on 2026-11-16; see
   parts two and three. Review:
   `reviews/2026-12-16-gate4-m4-u4-sign-in-tables.md`, no High finding;
   its fixes were checked by the author only.
+  **Part two, the API:** `apps/api/src/auth.ts`, `password.ts`,
+  `hash-gate.ts`. `POST /api/v1/auth/sign-in`, `POST
+  /api/v1/auth/sign-out` and `GET /api/v1/session`; scrypt with the
+  ADR's parameters behind a gate of two; the `Origin` check on every
+  request that changes something, then the session, then the token.
+  **A person with a password can now sign in, by a request: there is
+  no page (U7), and no way to get a password (part three: accepting an
+  invitation, the reset, a changed password).** The API reads
+  `PSA_DASHBOARD_URL` and refuses every change without it.
 
 ## Next
 
