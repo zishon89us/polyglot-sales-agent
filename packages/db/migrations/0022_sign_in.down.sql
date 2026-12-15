@@ -18,6 +18,7 @@ BEGIN
   RETURN NULL;
 END;
 $$;
+DROP INDEX user_sessions_tenant;
 DROP TABLE sign_in_state;
 REVOKE SELECT (id, tenant_id, token_hash) ON auth_tokens FROM psa_cross;
 DROP POLICY cross_lookup ON auth_tokens;

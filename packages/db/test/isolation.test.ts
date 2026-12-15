@@ -42,8 +42,8 @@ const PRIVILEGES = {
     auth_tokens: "DELETE,SELECT",
     user_sessions: "DELETE,SELECT",
     users: "SELECT",
-    // A user's failed sign-ins and lock (migration 0022).
-    sign_in_state: "DELETE,INSERT,SELECT,UPDATE",
+    // A user's failed sign-ins and lock (migration 0022); what it may write is by column.
+    sign_in_state: "DELETE,SELECT",
     channel_accounts: "SELECT",
     contacts: "INSERT,SELECT,UPDATE",
     conversations: "INSERT,SELECT,UPDATE",
@@ -521,6 +521,7 @@ describe("privileges", () => {
       "jobs",
       "operator_log",
       "sessions",
+      "sign_in_state",
       "tenants",
       "user_sessions",
       "users",
@@ -535,7 +536,7 @@ describe("privileges", () => {
               string_agg(column_name, ',' ORDER BY column_name) AS columns
        FROM information_schema.column_privileges
        WHERE table_schema = 'public' AND grantee = $1
-         AND table_name IN ('users', 'user_sessions', 'auth_tokens')
+         AND table_name IN ('users', 'user_sessions', 'auth_tokens', 'sign_in_state')
          AND privilege_type IN ('INSERT', 'UPDATE')
        GROUP BY 1, 2 ORDER BY 1, 2`,
       [APP_ROLE],
@@ -543,6 +544,9 @@ describe("privileges", () => {
     expect(byColumn.rows).toEqual([
       { t: "auth_tokens", held: "INSERT", columns: "kind,tenant_id,user_id" },
       { t: "auth_tokens", held: "UPDATE", columns: "expires_at,token_hash,used_at" },
+      // Of a lockout (migration 0022): never its identifier, its time or whose it is.
+      { t: "sign_in_state", held: "INSERT", columns: "failures,locked_until,tenant_id,user_id" },
+      { t: "sign_in_state", held: "UPDATE", columns: "failures,locked_until" },
       {
         t: "user_sessions",
         held: "INSERT",

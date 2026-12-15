@@ -301,12 +301,33 @@ describe("the limits by source (S1 to S4)", () => {
       Number((await administrator.query("SELECT count(*) AS n FROM source_limits")).rows[0]?.n);
     // 25 old, of which 20 went; the live one and the new one.
     expect(await left()).toBe(7);
+    // A refused attempt tidies nothing: a source held back costs no more than its count.
+    for (let n = 0; n < 20; n += 1) {
+      await count(15 * MIN, hashOf("full"));
+    }
+    await administrator.query("DELETE FROM source_limits WHERE source = $1", [hashOf("new")]);
+    for (let n = 0; n < 25; n += 1) {
+      await count(0, hashOf(`older ${n}`));
+    }
+    const before = await left();
+    expect((await count(15 * MIN, hashOf("full"))).allowed).toBe(false);
+    expect(await left()).toBe(before);
     await count(15 * MIN, hashOf("new"));
-    expect(await left()).toBe(2);
+    await count(15 * MIN, hashOf("new"));
+    await count(15 * MIN, hashOf("new"));
+    // The live one, the full one and the new one.
+    expect(await left()).toBe(3);
     // Another kind's rows are not this kind's to delete.
     await countSourceAttempt(cross, "reset-request", hashOf("old"), at(0));
     await count(60 * MIN, hashOf("new"));
-    expect(await left()).toBe(2);
+    // The reset request's row and the new one: the live and the full one are over by now.
+    const kinds = await administrator.query(
+      "SELECT kind, newest = recent[cardinality(recent)] AS kept FROM source_limits ORDER BY kind",
+    );
+    expect(kinds.rows).toEqual([
+      { kind: "reset-request", kept: true },
+      { kind: "sign-in", kept: true },
+    ]);
   });
 });
 
@@ -816,6 +837,21 @@ describe("a link, confirmed (T1 to T11)", () => {
     expect(await readLink(app, a.tenantId, tokenId, "invitation", at(12_000))).toBe(true);
   });
 
+  test("T4: a reset used a second time, one after the other and at the same moment, is used once", async () => {
+    const id = await reset(10_000, hashOf("reset one"));
+    const use = (ms: number) =>
+      useLink(app, a.tenantId, id, "reset", hashOf("reset one"), OTHER_HASH, at(ms));
+    expect(await use(11_000)).toBe(true);
+    expect(await readLink(app, a.tenantId, id, "reset", at(12_000))).toBe(false);
+    expect(await use(12_000)).toBe(false);
+    const again = await reset(13_000, hashOf("reset two"));
+    const both = await Promise.all([
+      useLink(app, a.tenantId, again, "reset", hashOf("reset two"), OTHER_HASH, at(14_000)),
+      useLink(app, a.tenantId, again, "reset", hashOf("reset two"), OTHER_HASH, at(14_000)),
+    ]);
+    expect(both.sort()).toEqual([false, true]);
+  });
+
   test("a reset's link lasts one hour; the two resets of one user both work until one is used", async () => {
     const first = await reset(0, hashOf("reset one"));
     const second = await reset(1, hashOf("reset two"));
@@ -910,17 +946,34 @@ describe("asking for a reset (Q1 to Q7, S5)", () => {
       }
       return made;
     };
-    // The rows' own times are the database's: all are written at about T0, whatever time the test passes.
-    const expired = await id(0, "expired");
+    // The used one first: using it deletes the user's other unused resets.
     const used = await id(0, "used");
     await useLink(app, a.tenantId, used, "reset", hashOf("used"), OTHER_HASH, at(1_000));
+    const expired = await id(0, "expired");
     const dead = await id(0, null);
     const day = 24 * 60 * MIN;
-    // A second short of a day on: the expired one goes; the one with no token is not yet a day old.
-    const live = await id(day - 1_000, "live");
-    expect((await resets()).map((row) => row.id).sort()).toEqual([dead, live, used].sort());
-    // A minute past the day: the one with no token goes. The live one has 59 minutes left.
-    await requestReset(app, a.tenantId, owner, at(day + MIN));
+    // The rows' own times are the database's, to the microsecond: put on whole
+    // milliseconds, so that the test can stand on a boundary. Made at 1 ms; expiring at an hour.
+    await administrator.query("ALTER TABLE auth_tokens DISABLE TRIGGER USER");
+    await administrator.query(
+      "UPDATE auth_tokens SET created_at = $1, expires_at = CASE WHEN expires_at IS NULL THEN NULL ELSE $2::timestamptz END",
+      [at(1), at(60 * MIN)],
+    );
+    await administrator.query("ALTER TABLE auth_tokens ENABLE TRIGGER USER");
+    // A millisecond before its time the expired one stays; at its time it goes.
+    await requestReset(app, a.tenantId, owner, at(60 * MIN - 1));
+    expect((await resets()).map((row) => row.id)).toContain(expired);
+    await requestReset(app, a.tenantId, owner, at(60 * MIN));
+    expect((await resets()).map((row) => row.id)).not.toContain(expired);
+    // The first wrote nothing: three rows less than an hour old were there. The second
+    // found two, and wrote one more, which has no token and is not a day old below.
+    const extra = (await resets()).find((row) => row.id !== used && row.id !== dead)?.id;
+    expect(await resets()).toHaveLength(3);
+    // A day after T0 the one with no token, made at 1 ms, is a millisecond short of a day old.
+    const live = await id(day, "live");
+    expect((await resets()).map((row) => row.id).sort()).toEqual([dead, extra, live, used].sort());
+    // A millisecond later it goes. The live one has nearly an hour left.
+    await requestReset(app, a.tenantId, owner, at(day + 1));
     const left = (await resets()).map((row) => row.id);
     expect(left).toContain(used);
     expect(left).toContain(live);
@@ -978,6 +1031,17 @@ describe("a changed password (section 8; K7)", () => {
     });
     expect((await readPasswordState(app, a.tenantId, owner))?.passwordHash).toBe(stored);
     expect(await state()).toBeUndefined();
+  });
+
+  test("a session that is not the user's own is the caller's mistake: nothing is changed and no session ends", async () => {
+    for (const id of ["00000000-0000-4000-8000-000000000000"]) {
+      await expect(
+        finishPasswordChange(app, a.tenantId, owner, id, right(), OTHER_HASH, at(0)),
+      ).rejects.toThrow("from a session of the user's own");
+    }
+    expect((await readPasswordState(app, a.tenantId, owner))?.passwordHash).toBe(stored);
+    expect(await sessions()).toHaveLength(2);
+    expect(await actions()).toEqual([]);
   });
 
   test("a match with no new hash is the caller's mistake, and changes nothing", async () => {

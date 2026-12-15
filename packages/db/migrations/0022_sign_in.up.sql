@@ -35,7 +35,14 @@ ALTER TABLE sign_in_state ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sign_in_state FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON sign_in_state FOR ALL TO psa_app
   USING (tenant_id = app_tenant_id()) WITH CHECK (tenant_id = app_tenant_id());
-GRANT SELECT, INSERT, UPDATE, DELETE ON sign_in_state TO psa_app;
+-- A row's identifier and its time are the database's to give, and whose
+-- it is does not change.
+GRANT SELECT, DELETE ON sign_in_state TO psa_app;
+GRANT INSERT (tenant_id, user_id, failures, locked_until) ON sign_in_state TO psa_app;
+GRANT UPDATE (failures, locked_until) ON sign_in_state TO psa_app;
+
+-- A sign-in deletes its tenant's ended sessions: found by tenant.
+CREATE INDEX user_sessions_tenant ON user_sessions (tenant_id);
 
 -- Removing a user also ends what was counted against them: a person
 -- invited again to the same address starts with nothing. The function is
@@ -71,6 +78,12 @@ CREATE TABLE source_limits (
   -- Oldest first; never more than the largest limit.
   recent timestamptz[] NOT NULL DEFAULT '{}'
     CHECK (cardinality(recent) <= 20 AND array_position(recent, NULL) IS NULL),
-  PRIMARY KEY (kind, source)
+  -- The last of `recent`, kept beside it so that the rows that are over
+  -- can be found by an index and not by reading every source.
+  newest timestamptz,
+  PRIMARY KEY (kind, source),
+  CONSTRAINT source_limits_newest_is_the_last
+    CHECK (newest IS NOT DISTINCT FROM recent[cardinality(recent)])
 );
+CREATE INDEX source_limits_over ON source_limits (kind, newest);
 GRANT SELECT, INSERT, UPDATE, DELETE ON source_limits TO psa_cross;

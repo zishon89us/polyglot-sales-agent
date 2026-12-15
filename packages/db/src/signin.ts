@@ -9,9 +9,12 @@
 // source's attempts (section 4). Everything else is the application
 // role's, inside that tenant.
 //
-// Every time is taken once for a call, from the database's clock or from
-// the `now` a test passes, and compared in SQL, so that nothing is lost
-// to a coarser clock on the way.
+// Every time a rule compares is taken once for a call, from the
+// database's clock or from the `now` a test passes, and compared in SQL,
+// so that nothing is lost to a coarser clock on the way. A new row's own
+// times (a session's making and first use, a link's making) are the
+// table's defaults, the start of the transaction, which the application's
+// role cannot set: a moment before the call's time, never after it.
 
 import {
   type LinkKind,
@@ -98,9 +101,11 @@ export type SourceCount =
  * stretch of time and not fixed windows. A refused attempt is not
  * counted. Two at once are taken one after the other: the row is held.
  *
- * Then, in a statement of its own, up to twenty rows of the kind whose
- * newest time is past are deleted, passing over any that another request
- * holds, so that two requests cannot wait on each other.
+ * After a counted attempt, in a statement of its own, up to twenty rows
+ * of the kind whose newest time is past are deleted, found by an index
+ * and passing over any that another request holds, so that two requests
+ * cannot wait on each other. A refused attempt deletes nothing: a source
+ * that is held back costs no more than its count.
  *
  * `source` is 32 bytes: the SHA-256 of the client's address as the API
  * works it out.
@@ -128,7 +133,8 @@ export async function countSourceAttempt(
     );
     const updated = await client.query<{ allowed: boolean; retry: number | null }>(
       `UPDATE source_limits s
-       SET recent = CASE WHEN k.n < $4 THEN k.times || $3::timestamptz ELSE k.times END
+       SET recent = CASE WHEN k.n < $4 THEN k.times || $3::timestamptz ELSE k.times END,
+           newest = CASE WHEN k.n < $4 THEN $3::timestamptz ELSE k.times[cardinality(k.times)] END
        FROM (SELECT coalesce(array_agg(t ORDER BY t), '{}') AS times, count(*) AS n
              FROM source_limits o, unnest(o.recent) AS t
              WHERE o.kind = $1 AND o.source = $2 AND t > $3::timestamptz - $5${MS}) k
@@ -148,19 +154,20 @@ export async function countSourceAttempt(
   if (counted === undefined) {
     throw new Error("a source's attempt was not counted: its row was not there");
   }
+  if (!counted.allowed) {
+    return { allowed: false, retryAfterSeconds: Math.max(1, counted.retry ?? 1) };
+  }
   // Tidying must not fail the request it rides on.
   await pool
     .query(
       `DELETE FROM source_limits WHERE (kind, source) IN (
          SELECT kind, source FROM source_limits
-         WHERE kind = $1 AND recent[cardinality(recent)] <= $2::timestamptz - $3${MS}
-         LIMIT 20 FOR UPDATE SKIP LOCKED)`,
+         WHERE kind = $1 AND newest <= $2::timestamptz - $3${MS}
+         ORDER BY newest LIMIT 20 FOR UPDATE SKIP LOCKED)`,
       [kind, at, windowMs],
     )
     .catch(() => undefined);
-  return counted.allowed
-    ? { allowed: true }
-    : { allowed: false, retryAfterSeconds: Math.max(1, counted.retry ?? 1) };
+  return { allowed: true };
 }
 
 // ---------------------------------------------------------------------
@@ -374,10 +381,13 @@ export function useSession(
 ): Promise<SessionUse> {
   return withTenant(poolOf(app), tenantId, async (tx): Promise<SessionUse> => {
     const at = await stamp(tx, now);
+    // No row is held to read: a page's requests at the same moment do
+    // not wait on each other, and a request that changes nothing writes
+    // nothing. Each change below names its own condition again.
     const read = await tx.query<{ ended: boolean; stale: boolean }>(
       `SELECT ${ENDED.replaceAll("$AT", "$2")} AS ended,
               $2::timestamptz >= s.last_used_at + $3${MS} AS stale
-       FROM user_sessions s WHERE s.id = $1 FOR UPDATE`,
+       FROM user_sessions s WHERE s.id = $1`,
       [sessionId, at, SESSION.touchMs],
     );
     const state = read.rows[0];
@@ -385,11 +395,18 @@ export function useSession(
       return { kind: "ended" };
     }
     if (state.ended) {
-      await tx.query("DELETE FROM user_sessions WHERE id = $1", [sessionId]);
+      await tx.query(
+        `DELETE FROM user_sessions s WHERE s.id = $1 AND ${ENDED.replaceAll("$AT", "$2")}`,
+        [sessionId, at],
+      );
       return { kind: "ended" };
     }
     if (state.stale) {
-      await tx.query("UPDATE user_sessions SET last_used_at = $2 WHERE id = $1", [sessionId, at]);
+      // Only forward: of two requests at once the later time stays.
+      await tx.query(
+        "UPDATE user_sessions SET last_used_at = $2 WHERE id = $1 AND last_used_at < $2::timestamptz",
+        [sessionId, at],
+      );
     }
     const whose = await tx.query<{
       id: string;
@@ -607,7 +624,9 @@ export type PasswordChangeResult =
  *
  * `newHash` is used only on a match; a caller that found the current
  * password wrong passes `matched: false` and need not have hashed a new
- * one.
+ * one. `sessionId` must be a session of this user: with any other, a
+ * match would end every session they have, so the call is refused and
+ * nothing is changed.
  */
 export function finishPasswordChange(
   app: Database,
@@ -626,6 +645,13 @@ export function finishPasswordChange(
     }
     if (newHash === undefined) {
       throw new Error("a matched password change needs the new password's hash");
+    }
+    const own = await tx.query("SELECT 1 FROM user_sessions WHERE id = $1 AND user_id = $2", [
+      sessionId,
+      userId,
+    ]);
+    if (own.rowCount !== 1) {
+      throw new Error("a password is changed from a session of the user's own");
     }
     await tx.query("UPDATE users SET password_hash = $2 WHERE id = $1", [userId, newHash]);
     await tx.query("DELETE FROM user_sessions WHERE user_id = $1 AND id <> $2", [

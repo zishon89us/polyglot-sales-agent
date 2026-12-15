@@ -1182,7 +1182,9 @@ M0 Inception met its exit criteria on 2026-11-16; see
   over any fifteen minutes, a password judged (the lockout), sessions,
   a link confirmed, a reset asked for, a changed password.
   **Nothing calls them yet: nobody can sign in.** The API's routes are
-  parts two and three.
+  parts two and three. Review:
+  `reviews/2026-12-16-gate4-m4-u4-sign-in-tables.md`, no High finding;
+  its fixes were checked by the author only.
 
 ## Next
 
