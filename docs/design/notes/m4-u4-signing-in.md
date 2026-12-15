@@ -3,7 +3,8 @@
 Status: written by the agent on 2026-12-15, **before any code**, as the
 plan asks for a rule about who is let in. Reviewed the same day
 (`reviews/2026-12-15-design-m4-u4-signing-in.md`: one High finding and
-twelve Medium, all answered in this text). Issue #394. Stories: US-D1
+twelve Medium, all answered in this text; a narrow second review found
+the High one fixed and three new Medium, answered too). Issue #394. Stories: US-D1
 (1, 3, 4), US-D10 (2, 4); NFR-S6; threats T20 to T24. Decisions: ADR
 0008 and its amendment of 2026-12-08 (the figures of decisions row 69,
 accepted by the maintainer on 2026-12-15), ADR 0015. Findings it
@@ -36,8 +37,10 @@ tenant is known, the exact boundaries, and the order of steps.
 - **A flood of sign-ins from many sources can still turn real
   sign-ins away** at the hash queue (ADR 0008, "What is left"): two
   hashes at once is about nine a second. Confirmations and a changed
-  password wait in a line of their own that is served first (P4), so
-  the reset stays a way out.
+  password wait in a line of their own, served in turn with the
+  sign-ins' (P4), so the reset stays a way out. For the same reason a
+  signed-in user who changes their password over and over can take
+  half of the gate, and no more.
 - **Every sign-in request, refused ones too, costs one small
   statement in the database.** They use a pool of their own, so that a
   flood of them does not take the connections the webhook needs.
@@ -123,9 +126,12 @@ a kind and a source. **One statement counts an attempt:** it drops the
 times older than the window, and adds this one if fewer than the limit
 are left, and says which happened; so two requests at once cannot both
 be the twentieth, and the limit holds over **any** fifteen minutes, not
-over fixed windows. After it, the same request deletes up to twenty
-rows of that kind whose newest time is older than the window, so the
-table holds the sources of the last window and little more.
+over fixed windows. After it, **in a statement of its own, outside
+the count's transaction,** the same request deletes up to twenty rows
+of that kind whose newest time is older than the window, passing over
+any row another request holds (`FOR UPDATE SKIP LOCKED`), so that two
+requests cannot wait on each other. The table then holds the sources
+of the last window and little more.
 
 A source is the client's address as `apps/api` works it out behind the
 proxies it is told to trust (ADR 0008): an IPv4 address whole, **an
@@ -179,7 +185,7 @@ As ADR 0008 has it. What it left open:
 | P1 | **Wherever a password is hashed or checked** (set, sign-in, the current one at `changePassword`) it is first normalised to NFC, and the 1,024 bytes are measured after that: over is 422 naming the field, the same for every address. A password being **set** must also have 12 code points or more after normalisation (422). At sign-in a short one is hashed like any other |
 | P2 | An address at sign-in or in a reset request is put in lower case, then held to the rule for a user's address (`isStaffAddress`, U3): one that fails is 422 naming the field, whoever asks. The OpenAPI file already says `format: email` there |
 | P3 | Every sign-in that passes S1, P1 and P2 runs **exactly one hash**: against the user's, or against a dummy made at start with the current parameters when there is no user, no password, or a lock (read before the hash). The one exception is A11 |
-| P4 | Hashes go through one gate for the process: **two at once** for every use together. Sign-ins wait in a line of eight; confirmations and `changePassword` in a line of four **that is served first**. Nothing waits longer than five seconds. A request that finds its line full, or waits too long, is 503 `busy` with `Retry-After: 5`; nothing is counted against the account or written for it. The second line is new: part two amends ADR 0008, which has one line of eight |
+| P4 | Hashes go through one gate for the process: **two at once** for every use together. Sign-ins wait in a line of eight; confirmations and `changePassword` in a line of four. **A freed place goes to the two lines in turn** (to the other line when one is empty), so neither can keep the other waiting. Nothing waits longer than five seconds. A request that finds its line full, or waits too long, is 503 `busy` with `Retry-After: 5`; nothing is counted against the account or written for it. The second line is new: part two amends ADR 0008, which has one line of eight |
 | P5 | No database transaction is open while a hash runs. What was read before it is checked again after it (section 6, step 5) |
 | P6 | A stored hash with weaker parameters than the current ones is replaced at a successful sign-in, in the same transaction as the session |
 | P7 | A user's row is always held with `FOR NO KEY UPDATE`, never `FOR UPDATE`: an audit entry that names the user takes a share of the row's key, and must not wait for, or deadlock with, a holder. A statement that waits three seconds for a lock (the API's design, section 7) is 503 `busy` with `Retry-After: 1` |
@@ -196,11 +202,15 @@ As ADR 0008 has it. What it left open:
    one hash (P3, P4), with no transaction open.
 5. Inside the tenant, holding the user's row (P7) and then
    `sign_in_state`: read both again.
-   - The user is removed now: refused.
+   - The user is removed now, or has no password: refused.
    - Locked now: refused (K4).
-   - The stored hash is not the one that was checked: **steps 4 and 5
-     are done once more** with what is stored now (A11). A second
-     difference is refused, not counted.
+   - **The dummy was what step 4 checked** (no password, or a lock,
+     then): refused and not counted, whatever is stored now. A lock
+     that ended between the two steps opens the account from the next
+     request.
+   - A stored hash was checked and another is stored now: **steps 4
+     and 5 are done once more** with it (A11). A second difference is
+     refused, not counted.
    - The hash did not match: a failure (K1 to K3), written to the
      audit log; the fifth also writes the lockout.
    - It matched: the list is emptied; **the tenant's sessions that
@@ -230,6 +240,7 @@ As ADR 0008 has it. What it left open:
 | A12 | Right password, sent with a live cookie, of this user or another, of this tenant or another | 200, a new cookie; the old session is gone | 1 | Source | `sign-in.succeeded` |
 | A13 | An address whose earlier user was removed and who was invited again and accepted | 200 as the new user | 1 | Source | `sign-in.succeeded` |
 | A14 | An address in upper case | As the same in lower case | 1 | Source | |
+| A16 | The lock ends between steps 4 and 5 | 401 | 1 (dummy) | Source | Nothing |
 | A15 | A password typed in another normal form (NFD) of the one set | 200 | 1 | Source | `sign-in.succeeded` |
 
 ### The session on every request
@@ -320,8 +331,9 @@ Both take a token and a new password in the body. One path for both:
 3. Across tenants: the user of the address who is not removed. None,
    or one with no password (invited, not yet accepted: section 1):
    nothing more.
-4. Inside the tenant, holding the user's row (P7): the user's reset
-   rows that were never used and are past their time, or were written
+4. Inside the tenant, holding the user's row (P7), and having read
+   again that the user is not removed and has a password (else nothing
+   more): the user's reset rows that were never used and are past their time, or were written
    more than a day ago and never got a token (their job died), are
    deleted. Then S5; else a reset row with no token, the job
    `reset-email` and `password.reset-requested`, in one transaction.

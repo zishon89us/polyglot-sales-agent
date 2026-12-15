@@ -89,3 +89,71 @@ the author only.**
 | D19 | Low | P2 now follows the schema (422 for what is not an address); the rest is listed in section 12 for parts two and three |
 | D20 | Low | Fixed: the last paragraph before "The lockout" in section 4; section 11 |
 | D21 | Note | Fixed: section 8 step 2 (a failure is logged, not retried; five seconds at shutdown); section 1 (the invited person); S5 and Q4 (the hour's boundary); A8 (not counted) |
+
+---
+
+## The narrow second review, of D1 only
+
+By a second independent agent, on the note after the changes above;
+read only. As handed back, not edited.
+
+# Narrow review: D1
+
+## D1: fixed
+
+Every lookup by address now names the user who is not removed.
+
+| Place | Now says |
+|---|---|
+| Section 3 (note lines 77-81) | An address names at most one user who is not removed; a removed row is never the one found. `psa_cross` may read `removed_at`, so the filter is expressible. |
+| Sign-in step 3 (193-194) | "the user of the address who is not removed"; none goes to the dummy. |
+| Sign-in steps 4-5 | Work by the user found; step 5 re-reads and refuses a user removed meanwhile (A10). |
+| A6 / A13 | A6 is narrowed to an address "which nobody present holds"; A13 is the re-invited person, 200 as the new user. |
+| Reset step 3 (320-322), Q2 | Same wording; Q2 "removed" writes nothing; Q1 covers the re-invited user. |
+| S5, K1, K9, P3 | Act on the user already found; K9 starts the new user with no state. |
+
+Nothing else finds a user by address: section 7 goes by token, `changePassword` by session.
+
+This agrees with `0021_users.up.sql`:
+- Line 34, the index `WHERE removed_at IS NULL`, gives at most one present row.
+- Line 29, `users_present_has_an_address`, means a present user always has an address.
+- Line 30, `users_removed_has_no_password`, means a removed row could never verify anyway.
+
+It also agrees with `staff.ts` lines 59-60 (`email = $1 AND removed_at IS NULL FOR NO KEY UPDATE`).
+
+One small gap, not High: reset step 4 does not say it re-reads "not removed" under the lock. The trigger at 0021 lines 189-193 refuses the insert, so the result is only a logged failure.
+
+## New findings
+
+I found no new High. Three Mediums come from the rewrite:
+
+| ID | Sev | Where | What | Suggested change |
+|---|---|---|---|---|
+| N1 | Medium | P4, second line "served first" | Priority is strict, and `changePassword` with the right current password costs two hashes with no limit in this unit. One signed-in user of any tenant looping it can hold both slots, so every tenant's sign-ins wait five seconds and get 503. U5's 300 a minute would not prevent it: 5 requests a second at two hashes of 0.22 s is more than two slots. | Reserve one slot per line or alternate, rather than strict priority; or cap `changePassword` per user. |
+| N2 | Medium | Step 5, third bullet, against A7, A4 and P3 | "The stored hash is not the one that was checked" is literally true whenever the dummy was checked. An invited user with no password, or a lock that ended between steps 4 and 5, then gets a second hash. A7 says 1, and two hashes against one for an unknown address would be a one-attempt timing tell. | Add "no password: refused" before that bullet; limit the redo to cases where a real stored hash was checked, or state the lock-ended case. |
+| N3 | Medium | Section 4, "deletes up to twenty rows" | If the delete shares a transaction with the count, two sources returning after their windows each hold their own row and try to delete the other's stale version: a deadlock. Unordered multi-row deletes can also cross. | Separate statement, autocommit, selecting rows `FOR UPDATE SKIP LOCKED`. |
+
+Checked and sound:
+- **Step 6:** needs the cookie's 256-bit identifier, which already permits `signOut`. F1 and the `__Host-` prefix block planting a cookie from another site.
+- **`PSA_DASHBOARD_URL` not set:** fails closed.
+- **A11:** the redo is bounded at one.
+- **P7:** matches the lock modes; the `FOR SHARE` in 0021's triggers is taken in the holder's own transaction.
+- **Section 7 step 5:** lock order matches `staff.ts` lines 160-178.
+- **Section 8 step 4:** deletes only unused rows, which `auth_tokens_used_is_final` (lines 208-211) and the grant (line 176) allow; the worker then finds no row and sends nothing.
+
+## Not checked
+
+- I ran nothing; the lock reasoning is from PostgreSQL's documented modes.
+- I did not read ADR 0008, ADR 0015, the OpenAPI file, the worker, or `tenant.ts`.
+- The Medium and Low answers D2-D21 were looked at only where listed above.
+
+### Author's response to the narrow review
+
+**Checked by the author only.**
+
+| ID | Severity | Response |
+| --- | --- | --- |
+| N1 | Medium | Fixed: P4 serves the two lines in turn; section 1 says a user looping `changePassword` can take half the gate |
+| N2 | Medium | Fixed: step 5 refuses a user with no password, refuses whenever the dummy was what step 4 checked, and repeats only when a stored hash was checked and another is stored now; case A16 |
+| N3 | Medium | Fixed: the deletion is a statement of its own outside the count's transaction, with `FOR UPDATE SKIP LOCKED` |
+| The small gap | — | Fixed: the reset request's step 4 reads again, under the lock, that the user is not removed and has a password |
