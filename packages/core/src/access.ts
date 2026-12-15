@@ -40,3 +40,49 @@ export function isStaffAddress(text: unknown): text is string {
       .every((label) => label.length <= 63)
   );
 }
+
+/** The job that makes a reset's link and emails it. Its payload names the link's row, as an invitation's does. */
+export const RESET_EMAIL_JOB = "reset-email";
+
+/** A reset's link works for 1 hour (the glossary; US-D10, 4). */
+export const RESET_LIFETIME_MS = 60 * 60 * 1000;
+
+/** The two kinds of link, and how long each works from the moment its hash is stored. */
+export const LINK_LIFETIME_MS = {
+  invitation: INVITATION_LIFETIME_MS,
+  reset: RESET_LIFETIME_MS,
+} as const;
+export type LinkKind = keyof typeof LINK_LIFETIME_MS;
+
+/**
+ * The lockout (US-D1, 3; NFR-S6; the glossary): the fifth wrong password
+ * within 15 minutes locks the account for 15 minutes from that failure.
+ * The table of migration 0022 keeps at most five times, so `failures`
+ * cannot be raised without a migration.
+ */
+export const LOCKOUT = { failures: 5, windowMs: 15 * 60 * 1000, lockMs: 15 * 60 * 1000 } as const;
+
+/**
+ * A dashboard session (US-D1, 4; the glossary): ended after 60 minutes
+ * without use, or 12 hours after it was made. Its last use is written at
+ * most once a minute, so it can end up to a minute early.
+ */
+export const SESSION = {
+  idleMs: 60 * 60 * 1000,
+  totalMs: 12 * 60 * 60 * 1000,
+  touchMs: 60 * 1000,
+} as const;
+
+/**
+ * What one source may do (ADR 0008, "Limits"; decisions row 69): 20
+ * sign-ins in any 15 minutes, 5 requests for a reset in any hour. The
+ * table of migration 0022 keeps at most 20 times.
+ */
+export const SOURCE_LIMITS = {
+  "sign-in": { limit: 20, windowMs: 15 * 60 * 1000 },
+  "reset-request": { limit: 5, windowMs: 60 * 60 * 1000 },
+} as const;
+export type SourceLimitKind = keyof typeof SOURCE_LIMITS;
+
+/** Reset emails to one user: 3 in any hour (ADR 0008). */
+export const RESET_EMAILS = { limit: 3, windowMs: 60 * 60 * 1000 } as const;

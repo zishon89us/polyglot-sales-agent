@@ -42,6 +42,8 @@ const PRIVILEGES = {
     auth_tokens: "DELETE,SELECT",
     user_sessions: "DELETE,SELECT",
     users: "SELECT",
+    // A user's failed sign-ins and lock (migration 0022).
+    sign_in_state: "DELETE,INSERT,SELECT,UPDATE",
     channel_accounts: "SELECT",
     contacts: "INSERT,SELECT,UPDATE",
     conversations: "INSERT,SELECT,UPDATE",
@@ -60,6 +62,8 @@ const PRIVILEGES = {
     // To read; what it may insert is by column, below.
     operator_log: "SELECT",
     service_state: "SELECT,UPDATE",
+    // The attempts counted for a source, before a tenant is known (migration 0022).
+    source_limits: "DELETE,INSERT,SELECT,UPDATE",
     // `tenants` and `sessions` are not here: this role's privileges on them are by column, below.
     unparsed_events: "INSERT,SELECT",
     unroutable_events: "INSERT,SELECT",
@@ -130,6 +134,7 @@ describe("the seed covers every tenant-owned table", () => {
       "reply_checks",
       "services",
       "sessions",
+      "sign_in_state",
       "tenants",
       "tool_calls",
       "user_sessions",
@@ -546,6 +551,35 @@ describe("privileges", () => {
       { t: "user_sessions", held: "UPDATE", columns: "last_used_at" },
       { t: "users", held: "INSERT", columns: "email,password_hash,role,tenant_id" },
       { t: "users", held: "UPDATE", columns: "email,password_hash,removed_at,role" },
+    ]);
+    // What the cross-tenant role may read of the same three (migration 0022): whose
+    // tenant an address, a session or a link is, before a tenant is known. Never a
+    // password's hash, a forgery token, whose a session is, or whether a link was used.
+    // It may write none of them.
+    const lookups = await migrate.query<{ t: string; held: string; columns: string }>(
+      `SELECT table_name AS t, privilege_type AS held,
+              string_agg(column_name, ',' ORDER BY column_name) AS columns
+       FROM information_schema.column_privileges
+       WHERE table_schema = 'public' AND grantee = $1
+         AND table_name IN ('users', 'user_sessions', 'auth_tokens')
+       GROUP BY 1, 2 ORDER BY 1, 2`,
+      [CROSS_ROLE],
+    );
+    expect(lookups.rows).toEqual([
+      { t: "auth_tokens", held: "SELECT", columns: "id,tenant_id,token_hash" },
+      { t: "user_sessions", held: "SELECT", columns: "id,session_id_hash,tenant_id" },
+      { t: "users", held: "SELECT", columns: "email,id,removed_at,tenant_id" },
+    ]);
+    const policies = await migrate.query<{ t: string; cmd: string }>(
+      `SELECT tablename AS t, cmd FROM pg_policies
+       WHERE schemaname = 'public' AND roles = ARRAY[$1::name]
+         AND tablename IN ('users', 'user_sessions', 'auth_tokens') ORDER BY 1`,
+      [CROSS_ROLE],
+    );
+    expect(policies.rows).toEqual([
+      { t: "auth_tokens", cmd: "SELECT" },
+      { t: "user_sessions", cmd: "SELECT" },
+      { t: "users", cmd: "SELECT" },
     ]);
     // `sessions`: what the cross-tenant role may read for degraded mode (migration
     // 0020), and may not write. Nothing a customer wrote.

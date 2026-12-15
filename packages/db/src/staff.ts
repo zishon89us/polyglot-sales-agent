@@ -6,7 +6,7 @@
 // name; what a caller may tell whom about that is the caller's to decide
 // (the operator is told; an owner must not be: #224).
 
-import { INVITATION_EMAIL_JOB, INVITATION_LIFETIME_MS } from "@polyglot-sales-agent/core";
+import { INVITATION_EMAIL_JOB, LINK_LIFETIME_MS, type LinkKind } from "@polyglot-sales-agent/core";
 import { type Database, poolOf } from "./connect.ts";
 import { enqueueJob } from "./jobs.ts";
 import { stamp } from "./sessions.ts";
@@ -132,26 +132,28 @@ export type IssueLinkResult =
   | { readonly kind: "nothing" };
 
 /**
- * Gives an invitation its link (ADR 0015): stores the hash of a token the
- * caller has just made, replacing any earlier one, with a lifetime that
- * starts now. The token itself never comes here. **A row that was used,
- * or whose time has passed, is left alone,** so a job that runs again
- * after its link was used makes no second link.
+ * Gives an invitation or a reset its link (ADR 0015): stores the hash of
+ * a token the caller has just made, replacing any earlier one, with the
+ * kind's lifetime (7 days, 1 hour) starting now. The token itself never
+ * comes here. **A row that was used, or whose time has passed, is left
+ * alone,** so a job that runs again after its link was used makes no
+ * second link. A row of the other kind is none of this call's.
  *
  * `tokenHash` is the SHA-256 of the token, 32 bytes.
  */
-export function issueInvitationLink(
+export function issueLink(
   app: Database,
   tenantId: string,
   tokenId: string,
+  kind: LinkKind,
   tokenHash: Uint8Array,
   now?: Date,
 ): Promise<IssueLinkResult> {
   return withTenant(poolOf(app), tenantId, async (tx) => {
     const at = await stamp(tx, now);
     const whose = await tx.query<{ user_id: string }>(
-      "SELECT user_id FROM auth_tokens WHERE id = $1 AND kind = 'invitation'",
-      [tokenId],
+      "SELECT user_id FROM auth_tokens WHERE id = $1 AND kind = $2",
+      [tokenId, kind],
     );
     const userId = whose.rows[0]?.user_id;
     if (userId === undefined) {
@@ -172,9 +174,10 @@ export function issueInvitationLink(
     const stored = await tx.query<{ expires_at: Date }>(
       `UPDATE auth_tokens
        SET token_hash = $2, expires_at = $3::timestamptz + $4::bigint * interval '1 millisecond'
-       WHERE id = $1 AND used_at IS NULL AND (expires_at IS NULL OR expires_at > $3::timestamptz)
+       WHERE id = $1 AND kind = $5 AND used_at IS NULL
+         AND (expires_at IS NULL OR expires_at > $3::timestamptz)
        RETURNING expires_at`,
-      [tokenId, Buffer.from(tokenHash), at, INVITATION_LIFETIME_MS],
+      [tokenId, Buffer.from(tokenHash), at, LINK_LIFETIME_MS[kind], kind],
     );
     const expiresAt = stored.rows[0]?.expires_at;
     if (expiresAt === undefined) {

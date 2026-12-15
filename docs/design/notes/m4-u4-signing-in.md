@@ -113,7 +113,8 @@ The tenant of a request is the session row's and nothing else's
 
 **`sign_in_state`**, one row for a user, inside the tenant (row-level
 security as `users`; the application's role may read, insert, update
-and delete): `user_id` (key), `tenant_id`, `failures` (at most five
+and delete): `user_id` (unique; the row has an `id` and a `created_at`
+of its own, as every tenant's table has), `tenant_id`, `failures` (at most five
 times, oldest first), `locked_until`. Made at a user's first failure.
 **Migration 0022 extends the removal trigger of 0021 to delete it,** in
 the statement that removes the user.

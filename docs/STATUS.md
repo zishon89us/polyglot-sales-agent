@@ -1170,6 +1170,19 @@ M0 Inception met its exit criteria on 2026-11-16; see
   (development) the link is in the worker's output. U3 is built in full.
   Review: `reviews/2026-12-13-gate4-m4-u3-owner-invitation.md`, no High
   finding; its fixes were checked by the author only.
+- **M4 unit U4, signing in** (#394; US-D1, US-D10; NFR-S6). Started on
+  the maintainer's word of 2026-12-15, which covers this unit only;
+  decisions row 69 answered the same day. **The design note,**
+  `design/notes/m4-u4-signing-in.md`, was written and reviewed before
+  any code (`reviews/2026-12-15-design-m4-u4-signing-in.md`).
+  **Part one, the tables and the database package's functions:**
+  migration 0022 (`sign_in_state`, `source_limits`, three narrow reads
+  for the cross-tenant role) and `packages/db/src/signin.ts`: the three
+  lookups made before a tenant is known, a source's attempts counted
+  over any fifteen minutes, a password judged (the lockout), sessions,
+  a link confirmed, a reset asked for, a changed password.
+  **Nothing calls them yet: nobody can sign in.** The API's routes are
+  parts two and three.
 
 ## Next
 

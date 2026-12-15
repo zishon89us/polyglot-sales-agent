@@ -271,6 +271,11 @@ export async function seedTenant(
     await tx.query("UPDATE auth_tokens SET used_at = clock_timestamp() WHERE user_id = $1", [
       userId,
     ]);
+    // One failed sign-in, counted.
+    await tx.query(
+      "INSERT INTO sign_in_state (user_id, tenant_id, failures) VALUES ($1, $2, ARRAY[now()])",
+      [userId, tenantId],
+    );
     await tx.query(
       `INSERT INTO audit_log (tenant_id, action, subject_type, subject_id, actor_user_id)
        VALUES ($1, 'seeded', 'contact', $2, $3)`,
