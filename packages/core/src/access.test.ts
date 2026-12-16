@@ -41,6 +41,11 @@ describe("the dashboard's origin", () => {
     "https:dashboard.example.com",
     "https://dashboard.example.com;x",
     "https://0x7f.1",
+    "https://.",
+    "https://a..b",
+    "https://-a.example.com",
+    "https://a-.example.com",
+    "https://dashboard.example.com.",
     " https://dashboard.example.com",
   ])("%j is not written as an origin", (text) => {
     expect(dashboardOrigin(text)).toBeUndefined();

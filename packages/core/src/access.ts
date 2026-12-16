@@ -105,7 +105,10 @@ export function dashboardOrigin(text: string): string | undefined {
   }
   const bare =
     (url.protocol === "http:" || url.protocol === "https:") &&
-    /^([a-z0-9.-]+|\[[0-9a-f:.]+\])$/.test(url.hostname) &&
+    // Labels of letters, digits and inner hyphens, with dots between; or an IPv6 address in brackets.
+    /^([a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*|\[[0-9a-f:.]+\])$/.test(
+      url.hostname,
+    ) &&
     url.username === "" &&
     url.password === "" &&
     (url.pathname === "/" || url.pathname === "") &&

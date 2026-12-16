@@ -100,7 +100,7 @@ criterion 3).
 | 410 | `link-invalid` | An invitation or reset link is used, expired or unknown. One answer for all three |
 | 413 | `too-large` | Webhook only |
 | 422 | `validation-failed` | A value is missing or outside its range |
-| 503 | `busy` | Too many passwords are being checked at once, or a row was waited for too long. `Retry-After` says how long to wait. Nothing was changed |
+| 503 | `busy` | Too many passwords are being checked at once, or a row was waited for too long. `Retry-After` says how long to wait. Nothing the request asked for was done; a sign-in cut short this way may have left its entry in the audit log |
 | 429 | `rate-limited` | Too many requests; `Retry-After` says when to try again |
 
 ### Repeating a request safely
@@ -252,7 +252,9 @@ this section are part three's and answer 404 until then.
   429 `rate-limited` with `Retry-After` for a source over its limit;
   503 `busy` with `Retry-After` when too many passwords are being
   checked. Signing in with a live cookie ends that cookie's session.
-- An answer under `/api/v1` carries `Cache-Control: no-store`.
+- An answer under `/api/v1` carries `Cache-Control: no-store`, and the
+  `Origin` check holds there for a path that matches no route too: both
+  are the whole server's, so a later unit's route has them unasked.
 
 ## 5. Roles
 

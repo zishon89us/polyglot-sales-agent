@@ -1193,7 +1193,9 @@ M0 Inception met its exit criteria on 2026-11-16; see
   **A person with a password can now sign in, by a request: there is
   no page (U7), and no way to get a password (part three: accepting an
   invitation, the reset, a changed password).** The API reads
-  `PSA_DASHBOARD_URL` and refuses every change without it.
+  `PSA_DASHBOARD_URL` and refuses every change without it. Review:
+  `reviews/2026-12-16-gate4-m4-u4-sign-in-api.md`, no High finding;
+  its fixes were checked by the author only.
 
 ## Next
 

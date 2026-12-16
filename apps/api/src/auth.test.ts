@@ -464,6 +464,11 @@ describe("signing in (A1 to A16)", () => {
     expect(await stored()).toMatch(/^\$scrypt\$ln=4,r=8,p=1\$/);
     expect(hashes).toEqual([`verify ${weak}`, "hash"]);
     expect((await signIn(OWNER, PASSWORD)).status).toBe(200);
+    // Only for a password that matched: a wrong one against a weak hash is one hash, and no new one.
+    await administrator.query("UPDATE users SET password_hash = $2 WHERE id = $1", [owner, weak]);
+    hashes = [];
+    await signIn(OWNER, "a wrong password local-only");
+    expect(hashes).toEqual([`verify ${weak}`]);
   });
 
   test.each([
@@ -506,6 +511,77 @@ describe("signing in (A1 to A16)", () => {
       expect((await administrator.query("SELECT 1 FROM source_limits")).rows).toEqual([]);
     },
   );
+
+  test("a body over 16 KiB is refused unread; an address with a letter of another script that folds to ours is not ours", async () => {
+    const big = await send("POST", "/auth/sign-in", {
+      raw: JSON.stringify({ email: OWNER, password: PASSWORD, pad: "x".repeat(17 * 1024) }),
+    });
+    expect(big.status).toBe(400);
+    expect(big.body["code"]).toBe("malformed");
+    // U+212A, the Kelvin sign, becomes "k" in lower case.
+    const kelvin = await signIn(`${String.fromCodePoint(0x212a)}owner-a@example.com`, PASSWORD);
+    expect(kelvin.status).toBe(422);
+    expect(hashes).toEqual([]);
+  });
+
+  test("P7: a row waited for too long is 503 busy with Retry-After 1; any other fault is 503 unavailable, with one line that holds a code and no words", async () => {
+    for (const [fault, code, retry] of [
+      [
+        Object.assign(new Error("canceling statement due to lock timeout"), { code: "55P03" }),
+        "busy",
+        "1",
+      ],
+      [new Error(`could not reach ${OWNER}`), "unavailable", undefined],
+    ] as const) {
+      const failing = createApiServer({ trustedProxies: false });
+      await registerAuth(failing, {
+        app,
+        authCross: cross,
+        origin: ORIGIN,
+        hasher: {
+          ...hasher,
+          verify: async () => {
+            throw fault;
+          },
+        },
+        gate: new HashGate(),
+        log,
+      });
+      lines.length = 0;
+      try {
+        const sent = await signIn(OWNER, PASSWORD, { on: failing });
+        expect(sent.status).toBe(503);
+        expect(sent.body["code"]).toBe(code);
+        expect(sent.headers["retry-after"]).toBe(retry);
+        expect(JSON.stringify(sent.body)).not.toContain("example.com");
+        expect(JSON.stringify(lines)).not.toContain("example.com");
+        expect(lines.filter((line) => line["event"] === "dashboard-unavailable")).toEqual(
+          code === "busy" ? [] : [expect.objectContaining({ level: "error", code: "Error" })],
+        );
+      } finally {
+        await failing.close();
+      }
+    }
+  });
+
+  test("if the dummy hash cannot be made, the server does not start: an unknown address is never answered otherwise than a known one", async () => {
+    const built = createApiServer({ trustedProxies: false });
+    await expect(
+      registerAuth(built, {
+        app,
+        authCross: cross,
+        origin: ORIGIN,
+        hasher: {
+          ...hasher,
+          hash: async () => {
+            throw new Error("no memory for it");
+          },
+        },
+        gate: new HashGate(),
+      }),
+    ).rejects.toThrow("no memory for it");
+    await built.close();
+  });
 
   test("P1: a password of exactly 1,024 bytes is hashed like any other, and a short one too", async () => {
     expect((await signIn(OWNER, "p".repeat(1024))).body).toEqual(FAILED);
@@ -732,6 +808,88 @@ describe("the forgery check on the public routes, and the dashboard's address", 
     }
   });
 
+  test("F1 and no-store are the whole server's under /api/v1: a later unit's route in a scope of its own has them, and so has a path that matches nothing", async () => {
+    const built = createApiServer({ trustedProxies: false });
+    const { requireSession } = await registerAuth(built, {
+      app,
+      authCross: cross,
+      origin: ORIGIN,
+      hasher,
+      gate: new HashGate(),
+      now: clock,
+      random,
+    });
+    let reached = 0;
+    await built.register(
+      async (scope) => {
+        scope.post("/things", async (request, reply) => {
+          reached += 1;
+          const session = await requireSession(request, reply);
+          return session === undefined ? reply : reply.code(200).send({ ok: true });
+        });
+      },
+      { prefix: "/api/v1" },
+    );
+    built.post("/elsewhere", async (_request, reply) => reply.code(200).send({ ok: true }));
+    try {
+      const signedIn = await signIn(OWNER, PASSWORD, { on: built });
+      const cookie = pair(signedIn);
+      const csrf = signedIn.body["csrf_token"] as string;
+      for (const origin of [null, "https://evil.example"]) {
+        const sent = await send("POST", "/things", { on: built, cookie, csrf, origin, body: {} });
+        expect(sent.status).toBe(403);
+        expect(sent.body["code"]).toBe("csrf-failed");
+        expect(sent.headers["cache-control"]).toBe("no-store");
+      }
+      expect(reached).toBe(0);
+      const good = await send("POST", "/things", { on: built, cookie, csrf, body: {} });
+      expect(good.status).toBe(200);
+      expect(good.headers["cache-control"]).toBe("no-store");
+      expect(reached).toBe(1);
+      // A path that matches no route, by every method that changes something.
+      for (const method of ["POST", "PUT", "PATCH", "DELETE"] as const) {
+        for (const url of ["/api/v1/nothing", "/api/v1", "/api/v1/auth/sign-in/more"]) {
+          const sent = await built.inject({ method, url });
+          expect(sent.statusCode, `${method} ${url}`).toBe(403);
+          expect(sent.headers["cache-control"], `${method} ${url}`).toBe("no-store");
+        }
+      }
+      // A path written another way never reaches the route without the origin.
+      for (const url of [
+        "/api/v1/%74hings",
+        "/api/v1/things?x=1",
+        "/api/v1/things/",
+        "/api//v1/things",
+      ]) {
+        await built.inject({ method: "POST", url, payload: {} });
+        expect(reached, url).toBe(1);
+      }
+      // Outside /api/v1 neither applies.
+      const outside = await built.inject({ method: "POST", url: "/elsewhere" });
+      expect(outside.statusCode).toBe(200);
+      expect(outside.headers["cache-control"]).toBeUndefined();
+      const lookalike = await built.inject({ method: "POST", url: "/api/v10/x" });
+      expect(lookalike.statusCode).toBe(404);
+    } finally {
+      await built.close();
+    }
+  });
+
+  test("signing out with the JSON type named and no body is not a malformed request", async () => {
+    const signedIn = await signIn(OWNER, PASSWORD);
+    const sent = await server.inject({
+      method: "POST",
+      url: "/api/v1/auth/sign-out",
+      headers: {
+        origin: ORIGIN,
+        cookie: pair(signedIn),
+        [CSRF_HEADER]: signedIn.body["csrf_token"] as string,
+        "content-type": "application/json",
+      },
+    });
+    expect(sent.statusCode).toBe(204);
+  });
+
   test("no route here takes a tenant from the request", async () => {
     const sent = await signIn(OWNER, PASSWORD);
     const spoofed = await server.inject({
@@ -747,6 +905,7 @@ describe("the forgery check on the public routes, and the dashboard's address", 
       const sent = await send("POST", path, { body: {} });
       expect(sent.status).toBe(404);
       expect(JSON.stringify(sent.body)).not.toContain(path);
+      expect(sent.headers["cache-control"]).toBe("no-store");
     }
   });
 });

@@ -34,6 +34,9 @@ try {
   // Signing in looks across tenants and counts attempts on connections of
   // its own, so that a flood of sign-ins cannot take the webhook's.
   const authCross = openDatabase(CROSS_ROLE, config.crossDatabaseUrl, { max: 2 });
+  // And a signed-in request finds its session on connections that a flood
+  // of sign-ins, each of which still costs a transaction, cannot take.
+  const sessionCross = openDatabase(CROSS_ROLE, config.crossDatabaseUrl, { max: 4 });
   // Wrong addresses, passwords or roles are found now, not at the first webhook.
   if (!(await databaseReady(app))) {
     throw startFailure(
@@ -58,6 +61,7 @@ try {
     app,
     cross,
     authCross,
+    sessionCross,
     ...(config.dashboardOrigin === undefined ? {} : { dashboardOrigin: config.dashboardOrigin }),
     trustedProxies: config.trustedProxies,
     // Every line in the one shape (NFR-O2): no key of it can hold a sentence.
@@ -80,7 +84,14 @@ try {
     stopping = true;
     server
       .close()
-      .then(() => Promise.all([closeDatabase(app), closeDatabase(cross), closeDatabase(authCross)]))
+      .then(() =>
+        Promise.all([
+          closeDatabase(app),
+          closeDatabase(cross),
+          closeDatabase(authCross),
+          closeDatabase(sessionCross),
+        ]),
+      )
       .then(
         () => log({ level: "info", event: "stopped" }),
         (error: unknown) => {

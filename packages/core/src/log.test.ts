@@ -87,6 +87,7 @@ describe("a log line", () => {
       "degraded-entered",
       "degraded-ended",
       "sign-in-refused",
+      "dashboard-unavailable",
     ]);
     expect(LOG_NUMBERS).toEqual(["status", "durationMs", "attempts", "port"]);
   });

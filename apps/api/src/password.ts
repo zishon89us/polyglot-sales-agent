@@ -35,7 +35,12 @@ const PHC =
 export interface Hasher {
   /** A new hash of the password, with a new salt and the current parameters. */
   hash(password: string): Promise<string>;
-  /** Whether the password is the one the stored string was made from. False for a string that is not a hash of ours. */
+  /**
+   * Whether the password is the one the stored string was made from.
+   * Never rejects. For a string that is not a hash of ours it is false
+   * **after one hash at the current cost**, so that a bad row answers as
+   * slowly as a good one and is not told apart by its speed.
+   */
   verify(password: string, stored: string): Promise<boolean>;
   /** Whether the stored string was made with weaker parameters than the current ones (P6). */
   needsRehash(stored: string): boolean;
@@ -79,6 +84,9 @@ function parse(
   };
 }
 
+/** For the hash that is run and thrown away when a stored string is not one of ours. */
+const NO_SALT = Buffer.alloc(SALT_BYTES);
+
 const unpadded = (bytes: Buffer): string => bytes.toString("base64").replace(/=+$/, "");
 
 /** The hasher the API runs with. `parameters` is for tests, which cannot spend 64 MiB a hash. */
@@ -91,11 +99,18 @@ export function scryptHasher(parameters: ScryptParameters = CURRENT_PARAMETERS):
     },
     async verify(password, stored) {
       const parts = parse(stored);
-      if (parts === undefined) {
+      try {
+        if (parts === undefined) {
+          await derive(password, NO_SALT, parameters);
+          return false;
+        }
+        const key = await derive(password, parts.salt, parts.parameters);
+        return key.length === parts.key.length && timingSafeEqual(key, parts.key);
+      } catch {
+        // Parameters this build of OpenSSL refuses, or no memory for them:
+        // not a match, and not a fault of the request's.
         return false;
       }
-      const key = await derive(password, parts.salt, parts.parameters);
-      return key.length === parts.key.length && timingSafeEqual(key, parts.key);
     },
     needsRehash(stored) {
       const parts = parse(stored);

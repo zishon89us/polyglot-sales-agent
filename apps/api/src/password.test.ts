@@ -75,11 +75,33 @@ describe("a password's hash", () => {
   ])(
     "%s is not a hash of ours: never matched, never made at its cost, and not for replacing",
     async (_name, stored) => {
+      // With cheap current parameters: were a hash made at the cost the
+      // string names (N = 2^16 or more), this would take hundreds of
+      // milliseconds, not a few.
       const started = Date.now();
-      expect(await scryptHasher().verify(PASSWORD, stored)).toBe(false);
-      // No hash was run: the real parameters take far longer than this.
-      expect(Date.now() - started).toBeLessThan(50);
+      expect(await cheap.verify(PASSWORD, stored)).toBe(false);
+      expect(Date.now() - started).toBeLessThan(100);
       expect(scryptHasher().needsRehash(stored)).toBe(false);
     },
   );
+
+  test("a string that is not a hash of ours still costs one hash at the current parameters, so a bad row answers no faster than a good one", async () => {
+    const real = scryptHasher();
+    const time = async (stored: string) => {
+      const started = process.hrtime.bigint();
+      expect(await real.verify(PASSWORD, stored)).toBe(false);
+      return Number(process.hrtime.bigint() - started) / 1e6;
+    };
+    const good = await time(await real.hash("another password local-only"));
+    const bad = await time("$scrypt$ln=16,r=8,p=2$c2FsdA$aGFzaA");
+    // Loose, since machines differ: the same order, not a few milliseconds.
+    expect(bad).toBeGreaterThan(good / 4);
+  });
+
+  test("parameters the library refuses are not a match and not a fault", async () => {
+    // r = 1 with N = 2^16 passes the form and is refused by the library itself.
+    const refused =
+      "$scrypt$ln=16,r=1,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    expect(await scryptHasher().verify(PASSWORD, refused)).toBe(false);
+  });
 });

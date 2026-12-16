@@ -309,8 +309,8 @@ Each is changed by the unit that builds the thing, not here:
 
 ## Amendment of 2026-12-16: as built in M4 unit U4, part two
 
-The design note `design/notes/m4-u4-signing-in.md` and its two reviews
-changed three things in the amendment above. Decided by the agent;
+The design note `design/notes/m4-u4-signing-in.md` and its reviews
+changed these things in the amendment above. Decided by the agent;
 the maintainer accepted the figures of row 69 on 2026-12-15, and these
 are refinements of them, not new figures.
 
@@ -329,9 +329,27 @@ are refinements of them, not new figures.
 - **An IPv6 source is its first 64 bits; an IPv4 address written as
   IPv6 is that IPv4 address.** The webhook's limiter still counts
   whole addresses.
-- **A successful sign-in that replaces a weaker hash runs two
-  hashes,** the check and the new one. Every other sign-in runs
-  exactly one, whoever is asked about.
+- **Every sign-in that is refused runs exactly one hash, whoever is
+  asked about,** with two exceptions that an outsider cannot bring
+  about: a stored hash that changed while the check ran is checked
+  once more (two), and a successful sign-in that replaces a weaker
+  hash also makes the new one (two; three with the first exception). A
+  stored value that is not a hash of ours still costs one hash.
+- **What a source is leaves two things open.** Somebody who holds
+  more than a /64 of IPv6 (a /56 is 256 of them, a /48 is 65,536) is
+  that many sources, and the "four accounts" above is four for each.
+  And a request whose address cannot be read is counted with every
+  other such request as one source, twenty sign-ins between them: that
+  happens only if a trusted proxy sends something that is not an
+  address.
+- **Three pools for the cross-tenant role in `apps/api`:** the
+  webhook's; one of two connections for the lookups and counts of
+  signing in; one of four for finding the session of a signed-in
+  request. A source that floods sign-in, each refusal still a short
+  transaction, then waits on its own two connections and not on the
+  ones signed-in people or the channel need.
+- **The dummy hash is made as the server starts, and the server does
+  not start without it.**
 - **`PSA_DASHBOARD_URL` is read by `apps/api` too,** by the same rule
   as the worker (now in `packages/core`): the `Origin` a request must
   carry and the cookie's name come from it. Production refuses to

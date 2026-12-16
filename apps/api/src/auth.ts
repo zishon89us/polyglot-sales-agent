@@ -9,7 +9,13 @@
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
-import { isStaffAddress, type Log, passwordFor, SESSION } from "@polyglot-sales-agent/core";
+import {
+  errorCode,
+  isStaffAddress,
+  type Log,
+  passwordFor,
+  SESSION,
+} from "@polyglot-sales-agent/core";
 import {
   countSourceAttempt,
   type Database,
@@ -44,6 +50,14 @@ export interface AuthOptions {
    * cannot take them (the note, section 3).
    */
   readonly authCross: Database;
+  /**
+   * The cross-tenant role's once more, for finding a request's session,
+   * which every signed-in request does. Apart from `authCross`, so that
+   * a source flooding sign-in, whose every refusal still costs a short
+   * transaction there, does not queue ahead of the people who are signed
+   * in. Left out: `authCross` is used for both.
+   */
+  readonly sessionCross?: Database;
   /**
    * The dashboard's origin, from `PSA_DASHBOARD_URL`: what `Origin` must
    * equal, and whether the cookie is the `__Host-` one. Not set: every
@@ -184,10 +198,24 @@ function fields(body: unknown, names: readonly string[]): Record<string, unknown
 const lockTimedOut = (error: unknown): boolean =>
   (error as { code?: unknown } | null)?.code === "55P03";
 
+/** Whether a request is to the dashboard's API: by the route it matched, or by its path if it matched none. */
+const underApi = (request: FastifyRequest): boolean => {
+  const path = request.routeOptions.url ?? request.url;
+  return path === API_PREFIX || path.startsWith(`${API_PREFIX}/`);
+};
+
 /**
- * Registers the dashboard's routes of this unit under `/api/v1`, with
- * the forgery check on every request there that changes something.
- * Returns what later units' routes use to require a session.
+ * Registers the dashboard's routes of this unit under `/api/v1`.
+ *
+ * **Two things are put on the whole server, not on this unit's routes
+ * alone,** so that a route a later unit registers under `/api/v1`, in
+ * whatever scope, has them without asking: the forgery check F1 on every
+ * request there that changes something, a path that matches no route
+ * included; and `Cache-Control: no-store` on every answer there.
+ *
+ * Returns what later units' routes use: `requireSession` (F2 and F3),
+ * and `errorHandler`, for a scope of theirs to set, which answers a full
+ * hash gate and a lock waited for too long as 503 `busy`.
  */
 export async function registerAuth(
   server: FastifyInstance,
@@ -198,8 +226,10 @@ export async function registerAuth(
     request: FastifyRequest,
     reply: FastifyReply,
   ) => Promise<LiveSession | undefined>;
+  errorHandler: (error: unknown, request: FastifyRequest, reply: FastifyReply) => FastifyReply;
 }> {
   const { app, authCross, origin, hasher, gate } = options;
+  const sessionCross = options.sessionCross ?? authCross;
   const now = (): Date | undefined => options.now?.();
   const random = options.random ?? (() => randomBytes(32));
   const secure = origin?.startsWith("https://") === true;
@@ -210,8 +240,10 @@ export async function registerAuth(
     `${cookieName}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
   // Made once, with the current parameters: what a sign-in is checked
   // against when there is no user, no password or a lock (P3).
-  const dummy = hasher.hash(randomBytes(32).toString("base64url"));
-  dummy.catch(() => undefined);
+  // Awaited here: if it cannot be made the server does not start, since
+  // without it an unknown address would be answered otherwise than a
+  // known one.
+  const dummy = await hasher.hash(randomBytes(32).toString("base64url"));
 
   /** The identifier in the request's cookie, as its hash; `null` if a cookie of ours was sent and is not one. */
   function presented(request: FastifyRequest): Buffer | null | undefined {
@@ -238,7 +270,7 @@ export async function registerAuth(
     if (idHash === null) {
       return "ended";
     }
-    const found = await findSession(authCross, idHash);
+    const found = await findSession(sessionCross, idHash);
     if (found === undefined) {
       return "ended";
     }
@@ -285,47 +317,82 @@ export async function registerAuth(
     expires_at: session.expiresAt.toISOString(),
   });
 
+  // F1: a request that changes something comes from the dashboard's own
+  // pages, or is refused before anything of it is read.
+  server.addHook("onRequest", async (request, reply) => {
+    if (
+      underApi(request) &&
+      !SAFE.has(request.method) &&
+      (origin === undefined || request.headers.origin !== origin)
+    ) {
+      return send(reply, CSRF_FAILED);
+    }
+    return undefined;
+  });
+  // An answer there can hold a forgery token or say who is signed in.
+  server.addHook("onSend", async (request, reply) => {
+    if (underApi(request)) {
+      reply.header("cache-control", "no-store");
+    }
+  });
+
+  const errorHandler = (
+    error: unknown,
+    _request: FastifyRequest,
+    reply: FastifyReply,
+  ): FastifyReply => {
+    if (error instanceof HashGateBusy) {
+      return send(reply, busy(5));
+    }
+    if (lockTimedOut(error)) {
+      return send(reply, busy(1));
+    }
+    const code = (error as { code?: unknown } | null)?.code;
+    const status = (error as { statusCode?: unknown } | null)?.statusCode;
+    if (
+      typeof code === "string" &&
+      code.startsWith("FST_ERR_") &&
+      typeof status === "number" &&
+      status >= 400 &&
+      status < 500
+    ) {
+      return send(reply, MALFORMED);
+    }
+    // A code, never the error's words: they can hold what a request sent.
+    options.log?.({ level: "error", event: "dashboard-unavailable", code: errorCode(error) });
+    return send(reply, {
+      status: 503,
+      code: "unavailable",
+      title: "The request could not be handled; send it again",
+    });
+  };
+
   await server.register(
     async (scope) => {
-      // F1: a request that changes something comes from the dashboard's
-      // own pages, or is refused before anything of it is read.
-      scope.addHook("onRequest", async (request, reply) => {
-        if (
-          !SAFE.has(request.method) &&
-          (origin === undefined || request.headers.origin !== origin)
-        ) {
-          return send(reply, CSRF_FAILED);
-        }
-        return undefined;
-      });
-      // An answer here can hold a forgery token or say who is signed in.
-      scope.addHook("onSend", async (_request, reply) => {
-        reply.header("cache-control", "no-store");
-      });
-      scope.setErrorHandler((error: unknown, _request, reply) => {
-        if (error instanceof HashGateBusy) {
-          return send(reply, busy(5));
-        }
-        if (lockTimedOut(error)) {
-          return send(reply, busy(1));
-        }
-        const code = (error as { code?: unknown } | null)?.code;
-        const status = (error as { statusCode?: unknown } | null)?.statusCode;
-        if (
-          typeof code === "string" &&
-          code.startsWith("FST_ERR_") &&
-          typeof status === "number" &&
-          status >= 400 &&
-          status < 500
-        ) {
-          return send(reply, MALFORMED);
-        }
-        return send(reply, {
-          status: 503,
-          code: "unavailable",
-          title: "The request could not be handled; send it again",
-        });
-      });
+      scope.setErrorHandler(errorHandler);
+      // A JSON body, or none: a page's code may name the type on a
+      // request that has no body, as signing out has none.
+      scope.removeContentTypeParser("application/json");
+      scope.addContentTypeParser(
+        "application/json",
+        { parseAs: "string", bodyLimit: BODY_LIMIT },
+        (_request, text, done) => {
+          if (text === "") {
+            done(null, undefined);
+            return;
+          }
+          try {
+            done(null, JSON.parse(text as string));
+          } catch {
+            done(
+              Object.assign(new Error("not JSON"), {
+                code: "FST_ERR_CTP_INVALID_JSON_BODY",
+                statusCode: 400,
+              }),
+            );
+          }
+        },
+      );
 
       scope.post("/auth/sign-in", { bodyLimit: BODY_LIMIT }, async (request, reply) => {
         const given = fields(request.body, ["email", "password"]);
@@ -333,7 +400,12 @@ export async function registerAuth(
           return send(reply, MALFORMED);
         }
         // P2: in lower case, then held to the rule for a user's address.
-        const email = typeof given["email"] === "string" ? given["email"].toLowerCase() : undefined;
+        // Only what is ASCII is put in lower case: another script's letter
+        // that folds to one of ours is not that letter.
+        const email =
+          typeof given["email"] === "string" && /^[!-~]*$/.test(given["email"])
+            ? given["email"].toLowerCase()
+            : undefined;
         if (email === undefined || !isStaffAddress(email)) {
           return send(reply, invalid("email", "is not an email address"));
         }
@@ -364,8 +436,8 @@ export async function registerAuth(
             : await readPasswordState(app, user.tenantId, user.userId, now());
         // P3: exactly one hash, whoever is asked about. No transaction is open (P5).
         let checked = state === undefined || state.locked ? null : state.passwordHash;
-        let matched = await gate.run("sign-in", async () =>
-          hasher.verify(typed.password, checked ?? (await dummy)),
+        let matched = await gate.run("sign-in", () =>
+          hasher.verify(typed.password, checked ?? dummy),
         );
         if (user === undefined || state === undefined) {
           // A5, A6: nobody present has the address. One line, without it.
@@ -374,11 +446,16 @@ export async function registerAuth(
         }
         const id = random();
         const session = { idHash: sha256(id), csrfToken: random() };
-        // P6: only for a password that matched, and only when the stored hash is weaker.
-        const upgrade = async (): Promise<{ upgradedHash?: string }> =>
-          matched && checked !== null && hasher.needsRehash(checked)
-            ? { upgradedHash: await gate.run("sign-in", () => hasher.hash(typed.password)) }
-            : {};
+        // P6: only for a password that matched, and only when the stored
+        // hash is weaker. Made once, however often the judgment is asked.
+        let upgraded: string | undefined;
+        const upgrade = async (): Promise<{ upgradedHash?: string }> => {
+          if (matched && checked !== null && hasher.needsRehash(checked)) {
+            upgraded ??= await gate.run("sign-in", () => hasher.hash(typed.password));
+            return { upgradedHash: upgraded };
+          }
+          return {};
+        };
         const finish = async () => {
           const time = now();
           return finishSignIn(app, user.tenantId, user.userId, { checked, matched }, session, {
@@ -397,16 +474,26 @@ export async function registerAuth(
         if (result.kind !== "signed-in") {
           return send(reply, SIGN_IN_FAILED);
         }
-        // Step 6: the session of the cookie the request came with is
-        // ended, whoever's: one browser does not keep two.
-        const old = presented(request);
-        if (old !== undefined && old !== null) {
-          const before = await findSession(authCross, old);
-          if (before !== undefined && before.sessionId !== result.sessionId) {
-            await endSession(app, before.tenantId, before.sessionId, { signOut: false });
+        const madeId = result.sessionId;
+        let live: SessionUse;
+        try {
+          // Step 6: the session of the cookie the request came with is
+          // ended, whoever's: one browser does not keep two.
+          const old = presented(request);
+          if (old !== undefined && old !== null) {
+            const before = await findSession(sessionCross, old);
+            if (before !== undefined && before.sessionId !== madeId) {
+              await endSession(app, before.tenantId, before.sessionId, { signOut: false });
+            }
           }
+          live = await useSession(app, user.tenantId, madeId, now());
+        } catch (error) {
+          // The session is made and its cookie will not be sent: ended
+          // again, as far as that can be done, so that none is left that
+          // nobody holds. The sign-in stays in the audit log.
+          await endSession(app, user.tenantId, madeId, { signOut: false }).catch(() => undefined);
+          throw error;
         }
-        const live = await useSession(app, user.tenantId, result.sessionId, now());
         if (live.kind !== "live") {
           return send(reply, SIGN_IN_FAILED);
         }
@@ -434,5 +521,5 @@ export async function registerAuth(
     },
     { prefix: API_PREFIX },
   );
-  return { requireSession };
+  return { requireSession, errorHandler };
 }

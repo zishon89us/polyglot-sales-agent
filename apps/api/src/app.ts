@@ -37,6 +37,8 @@ export interface ApiOptions extends ServerOptions {
    * as before M4.
    */
   readonly authCross?: Database;
+  /** The cross-tenant role's once more, for finding a request's session. Left out: `authCross`. */
+  readonly sessionCross?: Database;
   /** The dashboard's origin, from `PSA_DASHBOARD_URL`. Not set: nobody can sign in. */
   readonly dashboardOrigin?: string;
   /** For tests, which cannot spend 64 MiB a hash. */
@@ -75,6 +77,7 @@ export async function buildApi(options: ApiOptions): Promise<FastifyInstance> {
     await registerAuth(server, {
       app: options.app,
       authCross: options.authCross,
+      ...(options.sessionCross === undefined ? {} : { sessionCross: options.sessionCross }),
       origin: options.dashboardOrigin,
       hasher: options.hasher ?? scryptHasher(),
       gate: options.hashGate ?? new HashGate(),
