@@ -159,7 +159,7 @@ function refusals(
   if (facts.noDashboardAddress === true) {
     problems.push({
       reason: "no-dashboard-address",
-      text: "PSA_DASHBOARD_URL is not set or is not https, so an invitation's link could not be made safely",
+      text: "PSA_DASHBOARD_URL is not set or is not https, so neither a link in an email nor the session cookie would be safe",
     });
   }
   if (facts.sharedChannelCredential === true) {

@@ -3,6 +3,7 @@
 
 import {
   type DeploymentFacts,
+  dashboardOrigin,
   type Environment,
   productionProblems,
   productionReasons,
@@ -21,6 +22,12 @@ export interface ApiConfig {
   readonly whatsappBaseUrl: string;
   readonly whatsappApiVersion: string;
   readonly trustedProxies: false | readonly string[];
+  /**
+   * The dashboard's origin (ADR 0008): what a request's `Origin` must
+   * equal, and whether the session cookie is the `__Host-` one. Not set:
+   * the API starts and nobody can sign in.
+   */
+  readonly dashboardOrigin?: string;
 }
 
 export function readConfig(env: Readonly<Record<string, string | undefined>>): ApiConfig {
@@ -49,6 +56,8 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): A
   } catch (error) {
     environmentProblem = (error as Error).message;
   }
+  const dashboardText = (env["PSA_DASHBOARD_URL"] ?? "").trim();
+  const dashboard = dashboardText === "" ? undefined : dashboardOrigin(dashboardText);
   const config: ApiConfig = {
     environment,
     // A blank host would make Node listen on every interface.
@@ -62,10 +71,16 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): A
     whatsappBaseUrl: need("PSA_WHATSAPP_BASE_URL"),
     whatsappApiVersion: need("PSA_WHATSAPP_API_VERSION"),
     trustedProxies: proxies.length === 0 ? false : proxies,
+    ...(dashboard === undefined ? {} : { dashboardOrigin: dashboard }),
   };
   const problems = missing.map((name) => `${name} is not set`);
   if (environmentProblem !== undefined) {
     problems.unshift(environmentProblem);
+  }
+  if (dashboardText !== "" && dashboard === undefined) {
+    problems.push(
+      "PSA_DASHBOARD_URL must be the dashboard's address, http or https, with nothing after the host and port",
+    );
   }
   if (!Number.isInteger(port) || port < 1 || port > 65_535) {
     problems.push("PSA_API_PORT is not a port number");
@@ -76,6 +91,8 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): A
   // Development components and placeholder secrets have no place in production (#165).
   const facts: DeploymentFacts = {
     whatsappBaseUrl: config.whatsappBaseUrl,
+    // The session cookie is `Secure` only for an https dashboard (ADR 0008).
+    noDashboardAddress: config.dashboardOrigin?.startsWith("https://") !== true,
     secrets: {
       PSA_DB_APP_URL: config.appDatabaseUrl,
       PSA_DB_CROSS_URL: config.crossDatabaseUrl,

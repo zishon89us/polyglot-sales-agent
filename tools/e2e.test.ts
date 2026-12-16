@@ -462,8 +462,10 @@ describe("in production the programs themselves refuse (issue #165)", () => {
         "PSA_DB_CROSS_URL",
         "PSA_WHATSAPP_APP_SECRET",
         "PSA_WHATSAPP_VERIFY_TOKEN",
+        "PSA_DASHBOARD_URL",
         "stand-in-channel",
         "placeholder-secret",
+        "no-dashboard-address",
       ],
     });
     const worker = await refused("apps/worker/src/main.ts", production);

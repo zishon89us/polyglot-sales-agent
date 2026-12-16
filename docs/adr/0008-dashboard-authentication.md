@@ -306,3 +306,51 @@ Each is changed by the unit that builds the thing, not here:
 - `design/threat-model.md`: T20 to T24 and the list of #156; the
   sign-in that can be starved; the flow through the dashboard: U4 and
   U6.
+
+## Amendment of 2026-12-16: as built in M4 unit U4, part two
+
+The design note `design/notes/m4-u4-signing-in.md` and its reviews
+changed these things in the amendment above. Decided by the agent;
+the maintainer accepted the figures of row 69 on 2026-12-15, and these
+are refinements of them, not new figures.
+
+- **Two lines at the hash gate, not one.** Still two hashes at once
+  for every use together. Sign-ins wait in a line of eight;
+  confirmations of an invitation or a reset, and a changed password,
+  in a line of four; a freed place goes to the two in turn. With one
+  line, a flood of sign-ins could keep a reset from being confirmed,
+  and a reset is the way out for a person whose account is kept
+  locked. What is left: a flood can still turn real sign-ins away, and
+  one signed-in user changing their password over and over can take
+  half the gate.
+- **A source is counted over any fifteen minutes** (a list of times,
+  not a fixed window), so twenty is twenty, and the four accounts one
+  source can lock are four.
+- **An IPv6 source is its first 64 bits; an IPv4 address written as
+  IPv6 is that IPv4 address.** The webhook's limiter still counts
+  whole addresses.
+- **Every sign-in that is refused runs exactly one hash, whoever is
+  asked about,** with two exceptions that an outsider cannot bring
+  about: a stored hash that changed while the check ran is checked
+  once more (two), and a successful sign-in that replaces a weaker
+  hash also makes the new one (two; three with the first exception). A
+  stored value that is not a hash of ours still costs one hash.
+- **What a source is leaves two things open.** Somebody who holds
+  more than a /64 of IPv6 (a /56 is 256 of them, a /48 is 65,536) is
+  that many sources, and the "four accounts" above is four for each.
+  And a request whose address cannot be read is counted with every
+  other such request as one source, twenty sign-ins between them: that
+  happens only if a trusted proxy sends something that is not an
+  address.
+- **Three pools for the cross-tenant role in `apps/api`:** the
+  webhook's; one of two connections for the lookups and counts of
+  signing in; one of four for finding the session of a signed-in
+  request. A source that floods sign-in, each refusal still a short
+  transaction, then waits on its own two connections and not on the
+  ones signed-in people or the channel need.
+- **The dummy hash is made as the server starts, and the server does
+  not start without it.**
+- **`PSA_DASHBOARD_URL` is read by `apps/api` too,** by the same rule
+  as the worker (now in `packages/core`): the `Origin` a request must
+  carry and the cookie's name come from it. Production refuses to
+  start without an `https` one.

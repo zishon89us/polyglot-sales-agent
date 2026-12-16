@@ -28,7 +28,7 @@ Links each v1.0 user story to its issue, the pull requests that implement it, it
 | US-B3 Get a reminder and answer it | [#22](https://github.com/zishon89us/polyglot-sales-agent/issues/22) | M5 |  |  |  |
 | US-B4 Reschedule or cancel | [#23](https://github.com/zishon89us/polyglot-sales-agent/issues/23) | M5 |  |  |  |
 | US-B5 See and book times in the business's time zone | [#51](https://github.com/zishon89us/polyglot-sales-agent/issues/51) | M5 |  |  |  |
-| US-D1 Sign in and see only my business | [#28](https://github.com/zishon89us/polyglot-sales-agent/issues/28) | M4 | M4 unit U4, part one (#394): the rows only. The lockout of criterion 3 and the two lifetimes of criterion 4, as functions of the database package that no route calls yet | `packages/db/test/signin.test.ts` | not applicable |
+| US-D1 Sign in and see only my business | [#28](https://github.com/zishon89us/polyglot-sales-agent/issues/28) | M4 | M4 unit U4, parts one and two (#394): criteria 1, 3 and 4 as far as a request (`signIn`, `signOut`, `getSession`); no page yet (U7), and criterion 2 only for these three routes | `packages/db/test/signin.test.ts`, `apps/api/src/auth.test.ts`, `apps/api/src/password.test.ts`, `apps/api/src/hash-gate.test.ts` | not applicable |
 | US-D2 Keep business information current | [#29](https://github.com/zishon89us/polyglot-sales-agent/issues/29) | M5 |  |  | not applicable |
 | US-D3 Read conversations and take over | [#30](https://github.com/zishon89us/polyglot-sales-agent/issues/30) | M4 |  |  | not applicable |
 | US-D4 See whether it is working | [#31](https://github.com/zishon89us/polyglot-sales-agent/issues/31) | M5 |  |  | not applicable |

@@ -110,9 +110,12 @@ that tenant, under row-level security, as all tenant data is. The
 cross-tenant role cannot read a password hash, a forgery token, whose a
 session is, or whether a link was used. **The worker holds the same
 role and so gains the same three reads, staff addresses among them;**
-it could already read every contact's number. In `apps/api` these
-reads and the counting of section 4 use **a pool of their own** (two
-connections), apart from the webhook's.
+it could already read every contact's number. In `apps/api` the
+lookups of signing in and the counting of section 4 use **a pool of
+their own** (two connections), apart from the webhook's; and finding a
+signed-in request's session uses a third (four connections), so that a
+flood of sign-ins does not hold up the people who are signed in (added
+by the review of part two).
 
 The tenant of a request is the session row's and nothing else's
 (US-D1, 2): no route in this unit takes a tenant from the request.

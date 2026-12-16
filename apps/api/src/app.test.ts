@@ -735,8 +735,16 @@ describe("settings", () => {
       PSA_WHATSAPP_VERIFY_TOKEN: "a-real-one",
       PSA_WHATSAPP_BASE_URL: "https://graph.facebook.com",
       PSA_WHATSAPP_API_VERSION: "v27.0",
+      PSA_DASHBOARD_URL: "https://dashboard.example.com",
     };
     expect(readConfig(real).environment).toBe("production");
+    expect(readConfig(real).dashboardOrigin).toBe("https://dashboard.example.com");
+    // The session cookie is `Secure` only for an https dashboard (ADR 0008).
+    for (const PSA_DASHBOARD_URL of ["", "http://dashboard.example.com"]) {
+      expect(() => readConfig({ ...real, PSA_DASHBOARD_URL })).toThrow(
+        "api: will not start in production: PSA_DASHBOARD_URL is not set or is not https",
+      );
+    }
     expect(() => readConfig({ ...complete, PSA_ENV: "production" })).toThrow(
       "api: will not start in production: PSA_WHATSAPP_BASE_URL is not https://graph.facebook.com, so the channel is a stand-in",
     );

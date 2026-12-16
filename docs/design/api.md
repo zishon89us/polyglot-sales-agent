@@ -81,7 +81,7 @@ criterion 3).
 | 401 | `sign-in-failed` | Wrong email or password, **or the account is locked**. One answer for all three, so that the response does not show which addresses have accounts or are locked |
 | 401 | `bad-signature` | Webhook only |
 | 403 | `forbidden-role` | The user's role does not allow the route |
-| 403 | `csrf-failed` | The forgery-protection token is missing or wrong |
+| 403 | `csrf-failed` | The request's `Origin` is not the dashboard's, or the forgery-protection token is missing or wrong |
 | 404 | `not-found` | No such resource in this tenant |
 | 409 | `not-holder` | Another staff user holds the handover, or nobody does |
 | 409 | `reply-window-closed` | Free-form text is not allowed now; the follow-up template may be |
@@ -100,6 +100,7 @@ criterion 3).
 | 410 | `link-invalid` | An invitation or reset link is used, expired or unknown. One answer for all three |
 | 413 | `too-large` | Webhook only |
 | 422 | `validation-failed` | A value is missing or outside its range |
+| 503 | `busy` | Too many passwords are being checked at once, or a row was waited for too long. `Retry-After` says how long to wait. Nothing the request asked for was done; a sign-in cut short this way may have left its entry in the audit log |
 | 429 | `rate-limited` | Too many requests; `Retry-After` says when to try again |
 
 ### Repeating a request safely
@@ -231,6 +232,30 @@ Decided in ADR 0008; gaps found by the threat model are in #156.
   either.
 - `changePassword`, and a completed reset, end the user's other sessions.
 
+**As built (M4 unit U4, part two;** `notes/m4-u4-signing-in.md`**):**
+`signIn`, `signOut` and `getSession` exist; the other four routes of
+this section are part three's and answer 404 until then.
+
+- The cookie is `__Host-session`, `Secure`, `HttpOnly`, `SameSite=Lax`,
+  `Path=/`, `Max-Age` 12 hours, when `PSA_DASHBOARD_URL` is `https`;
+  for an `http` address, which production refuses, it is `session`
+  without `Secure`. With no address set, every request that changes
+  something is refused.
+- Every request under `/api/v1` that is not a GET, HEAD or OPTIONS must
+  carry an `Origin` equal to the dashboard's, the public routes too,
+  checked before the body is read; then a session; then the token.
+- A password is put in the normal form NFC before it is hashed or
+  checked, and may be at most 1,024 bytes after that; an address is put
+  in lower case.
+- `signIn` answers 401 `sign-in-failed` alike for a wrong password, an
+  unknown address, a locked account and an account not yet accepted;
+  429 `rate-limited` with `Retry-After` for a source over its limit;
+  503 `busy` with `Retry-After` when too many passwords are being
+  checked. Signing in with a live cookie ends that cookie's session.
+- An answer under `/api/v1` carries `Cache-Control: no-store`, and the
+  `Origin` check holds there for a path that matches no route too: both
+  are the whole server's, so a later unit's route has them unasked.
+
 ## 5. Roles
 
 Each operation carries `x-role` in the OpenAPI file: `public`, `agent`
@@ -342,7 +367,9 @@ dashboard shows "no data".
 | Limit | Value | Source |
 | --- | --- | --- |
 | Failed sign-ins per account | 5 in 15 minutes, then refused for 15 minutes | NFR-S6 |
-| Sign-in and reset requests per source | Not set | #156 |
+| Sign-in requests per source | 20 in any 15 minutes, then 429 with `Retry-After`. A source is an IPv4 address, or the first 64 bits of an IPv6 one. Counted in the database, so it holds across processes | ADR 0008; decisions row 69 |
+| Reset requests per source; reset emails per address | 5 in any hour; 3 in any hour. Built in the database package; their route is M4 unit U4, part three | ADR 0008; decisions row 69 |
+| Password hashes at once, per API process | 2 running; 8 sign-ins and 4 others waiting at most 5 seconds; beyond that 503 `busy` | ADR 0008 and its amendment of 2026-12-16 |
 | Refused webhook requests, per source | 10 within any 60 seconds, then refused for 60 seconds. Counted in each API process's memory | #154; the agent's proposal |
 | Time for a request to arrive in full | 10 seconds | The agent's proposal |
 | Time for the webhook's sink to finish | 5 seconds, then 503 | The agent's proposal |

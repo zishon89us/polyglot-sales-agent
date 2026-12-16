@@ -33,6 +33,8 @@ export const LOG_EVENTS = [
   "provider-failed",
   "degraded-entered",
   "degraded-ended",
+  "sign-in-refused",
+  "dashboard-unavailable",
 ] as const;
 export type LogEvent = (typeof LOG_EVENTS)[number];
 

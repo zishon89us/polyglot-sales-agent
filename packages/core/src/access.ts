@@ -86,3 +86,64 @@ export type SourceLimitKind = keyof typeof SOURCE_LIMITS;
 
 /** Reset emails to one user: 3 in any hour (ADR 0008). */
 export const RESET_EMAILS = { limit: 3, windowMs: 60 * 60 * 1000 } as const;
+
+/**
+ * The dashboard's origin as `PSA_DASHBOARD_URL` gives it: what a link in
+ * an email starts with (the worker), and what a request's `Origin` must
+ * equal and what names the session cookie (the API). `undefined` for a
+ * value that is not written as an origin: http or https, a plain host, an
+ * optional port, nothing after but an optional slash. Nothing that is
+ * only read as an address after being put right (a default port written
+ * out, a path of dots, a host as a number) is taken.
+ */
+export function dashboardOrigin(text: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return undefined;
+  }
+  const bare =
+    (url.protocol === "http:" || url.protocol === "https:") &&
+    // Labels of letters, digits and inner hyphens, with dots between; or an IPv6 address in brackets.
+    /^([a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*|\[[0-9a-f:.]+\])$/.test(
+      url.hostname,
+    ) &&
+    url.username === "" &&
+    url.password === "" &&
+    (url.pathname === "/" || url.pathname === "") &&
+    url.search === "" &&
+    url.hash === "" &&
+    (text.toLowerCase() === url.origin || text.toLowerCase() === `${url.origin}/`);
+  return bare ? url.origin : undefined;
+}
+
+/**
+ * A password (ADR 0008; the design note for signing in, P1): at least 12
+ * characters when it is set, never more than 1,024 bytes, both counted
+ * after it is put in the normal form NFC.
+ */
+export const PASSWORD = { minCharacters: 12, maxBytes: 1024 } as const;
+
+/**
+ * A password as it is hashed or checked: in the normal form NFC, so that
+ * one typed on another keyboard in another form is the same password.
+ * `undefined` for what is not text, is not well-formed text, or is over
+ * the most bytes after that. `setting`: also under the fewest characters.
+ */
+export function passwordFor(
+  text: unknown,
+  use: "setting" | "checking",
+): { readonly password: string } | { readonly problem: "too-long" | "too-short" | "not-text" } {
+  if (typeof text !== "string" || /\p{Cs}/u.test(text)) {
+    return { problem: "not-text" };
+  }
+  const password = text.normalize("NFC");
+  if (Buffer.byteLength(password, "utf8") > PASSWORD.maxBytes) {
+    return { problem: "too-long" };
+  }
+  if (use === "setting" && [...password].length < PASSWORD.minCharacters) {
+    return { problem: "too-short" };
+  }
+  return { password };
+}

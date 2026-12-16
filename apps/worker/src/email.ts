@@ -9,7 +9,11 @@
 
 import { createHash, randomBytes } from "node:crypto";
 import { isIP } from "node:net";
-import { INVITATION_EMAIL_JOB, OPERATOR_ALERT_JOB } from "@polyglot-sales-agent/core";
+import {
+  dashboardOrigin,
+  INVITATION_EMAIL_JOB,
+  OPERATOR_ALERT_JOB,
+} from "@polyglot-sales-agent/core";
 import {
   type AlertSubject,
   alertSubject,
@@ -28,27 +32,6 @@ export const EMAIL_SMTP = "smtp";
 // A host's name: parts of letters, digits and hyphens, joined by dots, no part starting or ending with a hyphen.
 const HOST_NAME =
   /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:[.][A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
-
-/** The address as a link starts with it, or `undefined` if it is not one a link may start with. */
-function originOf(text: string): string | undefined {
-  let url: URL;
-  try {
-    url = new URL(text);
-  } catch {
-    return undefined;
-  }
-  const bare =
-    (url.protocol === "http:" || url.protocol === "https:") &&
-    /^([a-z0-9.-]+|\[[0-9a-f:.]+\])$/.test(url.hostname) &&
-    url.username === "" &&
-    url.password === "" &&
-    (url.pathname === "/" || url.pathname === "") &&
-    url.search === "" &&
-    url.hash === "" &&
-    // Written as it is used: nothing that is only read as an address after being put right.
-    (text.toLowerCase() === url.origin || text.toLowerCase() === `${url.origin}/`);
-  return bare ? url.origin : undefined;
-}
 
 /** How often one email is tried before it is given up (ADR 0015; US-C14, 3). */
 export const EMAIL_ATTEMPTS = 3;
@@ -86,7 +69,7 @@ export function readEmailSettings(env: Readonly<Record<string, string | undefine
     problems.push("PSA_OPERATOR_EMAIL must be one email address, or not set");
   }
   const dashboard = value("PSA_DASHBOARD_URL");
-  const dashboardUrl = dashboard === "" ? undefined : originOf(dashboard);
+  const dashboardUrl = dashboard === "" ? undefined : dashboardOrigin(dashboard);
   if (dashboard !== "" && dashboardUrl === undefined) {
     problems.push(
       "PSA_DASHBOARD_URL must be the dashboard's address, http or https, with nothing after the host and port",
