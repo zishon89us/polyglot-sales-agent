@@ -12,7 +12,9 @@ import { isIP } from "node:net";
 import {
   dashboardOrigin,
   INVITATION_EMAIL_JOB,
+  type LinkKind,
   OPERATOR_ALERT_JOB,
+  RESET_EMAIL_JOB,
 } from "@polyglot-sales-agent/core";
 import {
   type AlertSubject,
@@ -283,13 +285,41 @@ export function invitationEmail(
 }
 
 /**
- * The handler of an invitation (ADR 0015): makes the token, stores its
- * hash, sends the link. The token exists only in this run and in the
- * email. Each run makes a new one, so the link of a run whose email was
- * lost is dead; and a run that finds the invitation used, past its time
- * or gone sends nothing.
+ * The reset's email (US-D10, 4). The link is the invitation's in form:
+ * the token after a `#`. It says nothing of the account but that a reset
+ * was asked for, and names no tenant: the person knows which business
+ * they work for, and a stranger who triggered it learns nothing.
  */
-export function invitationHandler(options: InvitationOptions): JobHandler {
+export function resetEmail(
+  to: string,
+  link: string,
+): { to: string; subject: string; text: string } {
+  return {
+    to,
+    subject: "Reset your Polyglot Sales Agent password",
+    text: [
+      "A reset of your Polyglot Sales Agent password was asked for.",
+      "",
+      "Open this link to choose a new password:",
+      link,
+      "",
+      "The link works once, and for 1 hour. Using it signs you out everywhere.",
+      "If you did not ask for this, you can ignore it: your password stays as it is.",
+    ].join("\n"),
+  };
+}
+
+/** The page of the dashboard a link of each kind opens. */
+const LINK_PAGE: Readonly<Record<LinkKind, string>> = { invitation: "invitation", reset: "reset" };
+
+/**
+ * The handler of an invitation or of a reset (ADR 0015): makes the token,
+ * stores its hash, sends the link. The token exists only in this run and
+ * in the email. Each run makes a new one, so the link of a run whose
+ * email was lost is dead; and a run that finds the row used, past its
+ * time or gone sends nothing.
+ */
+export function linkHandler(kind: LinkKind, options: InvitationOptions): JobHandler {
   return async (job) => {
     const tokenId = (job.payload as { tokenId?: unknown } | null)?.tokenId;
     if (job.tenantId === null || typeof tokenId !== "string" || !TOKEN_ID.test(tokenId)) {
@@ -303,14 +333,20 @@ export function invitationHandler(options: InvitationOptions): JobHandler {
       options.app,
       job.tenantId,
       tokenId,
-      "invitation",
+      kind,
       createHash("sha256").update(token).digest(),
     );
     if (issued.kind === "nothing") {
       return;
     }
-    const link = `${options.dashboardUrl}/invitation#${token.toString("base64url")}`;
-    await sendOnce(options.sender, job, invitationEmail(issued.email, issued.tenantName, link));
+    const link = `${options.dashboardUrl}/${LINK_PAGE[kind]}#${token.toString("base64url")}`;
+    await sendOnce(
+      options.sender,
+      job,
+      kind === "invitation"
+        ? invitationEmail(issued.email, issued.tenantName, link)
+        : resetEmail(issued.email, link),
+    );
   };
 }
 
@@ -320,6 +356,7 @@ export function emailHandlers(
 ): Record<string, JobHandler> {
   return {
     [OPERATOR_ALERT_JOB]: operatorAlertHandler(options),
-    [INVITATION_EMAIL_JOB]: invitationHandler(options),
+    [INVITATION_EMAIL_JOB]: linkHandler("invitation", options),
+    [RESET_EMAIL_JOB]: linkHandler("reset", options),
   };
 }

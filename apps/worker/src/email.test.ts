@@ -7,6 +7,8 @@ import {
   INVITATION_EMAIL_JOB,
   isStaffAddress,
   OPERATOR_ALERT_JOB,
+  RESET_EMAIL_JOB,
+  RESET_LIFETIME_MS,
 } from "@polyglot-sales-agent/core";
 import {
   APP_ROLE,
@@ -15,6 +17,7 @@ import {
   deadJobs,
   enqueueJob,
   inviteOwner,
+  requestReset,
   runNextJob,
 } from "@polyglot-sales-agent/db";
 import {
@@ -33,6 +36,7 @@ import {
   emailHandlers,
   invitationEmail,
   readEmailSettings,
+  resetEmail,
   senderOf,
 } from "./email.ts";
 
@@ -716,6 +720,41 @@ describe("an owner's invitation, sent (US-D10, 1)", () => {
       expect(await job()).toMatchObject({ last_error: "invitation-not-named" });
     },
   );
+
+  test("a reset's email (US-D10, 4): the link to the reset page, good for an hour, to the user who asked; it names no tenant", async () => {
+    await administrator.query("TRUNCATE jobs");
+    const owner = await administrator.query<{ id: string }>(
+      "SELECT id FROM users WHERE email = 'owner-a@example.com'",
+    );
+    expect(await requestReset(app, a.tenantId, owner.rows[0]?.id as string)).toBe(true);
+    expect((await run()).result).toBe("done");
+    expect(sender.sent).toHaveLength(1);
+    const email = sender.sent[0];
+    expect(email?.to).toBe("owner-a@example.com");
+    expect(email?.subject).toBe("Reset your Polyglot Sales Agent password");
+    const link = `${DASHBOARD}/reset#${Buffer.alloc(32, 1).toString("base64url")}`;
+    expect(email?.text.split("\n")).toContain(link);
+    expect(email?.text).toContain("once, and for 1 hour");
+    expect(emailProblem(resetEmail("owner-a@example.com", link))).toBeUndefined();
+    const row = await administrator.query<{ token_hash: Buffer; life: string }>(
+      `SELECT token_hash, round(extract(epoch FROM (expires_at - created_at)) / 60) AS life
+       FROM auth_tokens WHERE kind = 'reset'`,
+    );
+    expect(row.rows).toHaveLength(1);
+    expect(row.rows[0]?.token_hash).toEqual(hashOf(1));
+    // An hour from when the hash was stored, by the database's clock.
+    expect(Number(row.rows[0]?.life)).toBe(RESET_LIFETIME_MS / 60_000);
+    // A reset's job does not issue an invitation's row, nor the other way.
+    await administrator.query("TRUNCATE jobs");
+    await enqueueJob(workerPool, {
+      type: RESET_EMAIL_JOB,
+      tenantId: a.tenantId,
+      payload: { tokenId },
+    });
+    expect((await run()).result).toBe("done");
+    expect(sender.sent).toHaveLength(1);
+    expect(await stored()).toBeNull();
+  });
 
   test("W9: a tenant's name adds no header, no hidden mark and no encoded word to the subject", () => {
     const name = `Noor${String.fromCodePoint(0x0d, 0x0a)}Bcc: other@example.com${String.fromCodePoint(0x202e)} =?utf-8?q?x?=`;

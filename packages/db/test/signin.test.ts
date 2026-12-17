@@ -999,7 +999,7 @@ describe("a changed password (section 8; K7)", () => {
     await fail(1);
     await requestReset(app, a.tenantId, owner, at(1));
     await administrator.query("DELETE FROM audit_log WHERE subject_type = 'user'");
-    expect(await change(right(), 2)).toEqual({ kind: "changed" });
+    expect(await change(right(), 2)).toEqual({ kind: "stored" });
     expect((await readPasswordState(app, a.tenantId, owner))?.passwordHash).toBe(OTHER_HASH);
     expect(await sessions()).toEqual([sessionId]);
     expect(otherSession).not.toBe(sessionId);
@@ -1033,12 +1033,18 @@ describe("a changed password (section 8; K7)", () => {
     expect(await state()).toBeUndefined();
   });
 
-  test("a session that is not the user's own is the caller's mistake: nothing is changed and no session ends", async () => {
-    for (const id of ["00000000-0000-4000-8000-000000000000"]) {
-      await expect(
-        finishPasswordChange(app, a.tenantId, owner, id, right(), OTHER_HASH, at(0)),
-      ).rejects.toThrow("from a session of the user's own");
-    }
+  test("a session that is not the user's own (ended a moment ago, or never theirs): nothing is changed and no session ends", async () => {
+    expect(
+      await finishPasswordChange(
+        app,
+        a.tenantId,
+        owner,
+        "00000000-0000-4000-8000-000000000000",
+        right(),
+        OTHER_HASH,
+        at(0),
+      ),
+    ).toEqual({ kind: "no-session" });
     expect((await readPasswordState(app, a.tenantId, owner))?.passwordHash).toBe(stored);
     expect(await sessions()).toHaveLength(2);
     expect(await actions()).toEqual([]);

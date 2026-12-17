@@ -12,6 +12,7 @@ import { isIP } from "node:net";
 import {
   errorCode,
   isStaffAddress,
+  type LinkKind,
   type Log,
   passwordFor,
   SESSION,
@@ -20,11 +21,16 @@ import {
   countSourceAttempt,
   type Database,
   endSession,
+  findLink,
   findSession,
   findUserByAddress,
+  finishPasswordChange,
   finishSignIn,
+  readLink,
   readPasswordState,
+  requestReset,
   type SessionUse,
+  useLink,
   useSession,
 } from "@polyglot-sales-agent/db";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -37,6 +43,10 @@ export const CSRF_HEADER = "x-csrf-token";
 /** A JSON body here is two short fields; a password is at most 1,024 bytes, which JSON can write as six times that. */
 const BODY_LIMIT = 16 * 1024;
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
+/** The most pieces of work begun after an answer that may be going on at once. */
+const AFTER_ANSWER_MOST = 100;
+/** Where a route leaves the work its `onResponse` is to begin. */
+const LATER = Symbol("work after the answer");
 /** 32 bytes as the 43 characters a cookie or a header carries. */
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
@@ -121,6 +131,13 @@ const CSRF_FAILED: Problem = {
   code: "csrf-failed",
   title: "The request did not come from the dashboard",
 };
+/** One answer for a link that is unknown, used, past its time or of the other kind (#101). */
+const LINK_INVALID: Problem = {
+  status: 410,
+  code: "link-invalid",
+  title: "This link has been used, has expired or is not a link of ours",
+};
+const NEW_PASSWORD = "12 characters or more, and at most 1,024 bytes";
 const busy = (retryAfter: number): Problem => ({
   status: 503,
   code: "busy",
@@ -227,6 +244,8 @@ export async function registerAuth(
     reply: FastifyReply,
   ) => Promise<LiveSession | undefined>;
   errorHandler: (error: unknown, request: FastifyRequest, reply: FastifyReply) => FastifyReply;
+  /** Resolves when the work begun after an answer (a reset asked for) is over. For tests and for stopping. */
+  settled: () => Promise<void>;
 }> {
   const { app, authCross, origin, hasher, gate } = options;
   const sessionCross = options.sessionCross ?? authCross;
@@ -336,6 +355,47 @@ export async function registerAuth(
     }
   });
 
+  // Work that goes on after its request is answered (section 8, step 2).
+  // It is begun by the route's `onResponse`, when the answer has left,
+  // so that nothing of it can show in the answer or in its time.
+  const pending = new Set<Promise<void>>();
+  const afterAnswer = (work: () => Promise<unknown>): void => {
+    // A flood from many sources is not let hold more than this at once.
+    // What is over it is dropped; the answer was the same.
+    if (pending.size >= AFTER_ANSWER_MOST) {
+      return;
+    }
+    const run: Promise<void> = Promise.resolve()
+      .then(work)
+      .then(
+        () => undefined,
+        // Not retried: the person asks again. A code, never the error's words.
+        (error: unknown) =>
+          options.log?.({ level: "error", event: "dashboard-unavailable", code: errorCode(error) }),
+      )
+      // Whatever the line's writer does, nothing here rejects unheard.
+      .catch(() => undefined)
+      .finally(() => pending.delete(run));
+    pending.add(run);
+  };
+  const settled = async (): Promise<void> => {
+    while (pending.size > 0) {
+      await Promise.all(pending);
+    }
+  };
+  // Before the pools are closed, such work is given five seconds to end.
+  server.addHook("onClose", async () => {
+    await Promise.race([settled(), new Promise((resolve) => setTimeout(resolve, 5_000).unref())]);
+  });
+
+  /** P2: an address as it is looked up, or `undefined` for what is not one. */
+  const addressOf = (given: unknown): string | undefined => {
+    // Only what is ASCII is put in lower case: another script's letter
+    // that folds to one of ours is not that letter.
+    const email = typeof given === "string" && /^[!-~]*$/.test(given) ? given.toLowerCase() : "";
+    return isStaffAddress(email) ? email : undefined;
+  };
+
   const errorHandler = (
     error: unknown,
     _request: FastifyRequest,
@@ -372,7 +432,8 @@ export async function registerAuth(
       scope.setErrorHandler(errorHandler);
       // A JSON body, or none: a page's code may name the type on a
       // request that has no body, as signing out has none.
-      scope.removeContentTypeParser("application/json");
+      // And no other kind of body: one of another type is refused unread.
+      scope.removeAllContentTypeParsers();
       scope.addContentTypeParser(
         "application/json",
         { parseAs: "string", bodyLimit: BODY_LIMIT },
@@ -400,13 +461,8 @@ export async function registerAuth(
           return send(reply, MALFORMED);
         }
         // P2: in lower case, then held to the rule for a user's address.
-        // Only what is ASCII is put in lower case: another script's letter
-        // that folds to one of ours is not that letter.
-        const email =
-          typeof given["email"] === "string" && /^[!-~]*$/.test(given["email"])
-            ? given["email"].toLowerCase()
-            : undefined;
-        if (email === undefined || !isStaffAddress(email)) {
+        const email = addressOf(given["email"]);
+        if (email === undefined) {
           return send(reply, invalid("email", "is not an email address"));
         }
         // P1: the same password in another normal form is the same password.
@@ -511,6 +567,141 @@ export async function registerAuth(
         return reply.code(204).send();
       });
 
+      /**
+       * Section 7: an invitation accepted, or a reset confirmed. One path
+       * for both; one answer, 410, for every link that cannot be used.
+       */
+      const confirm = (kind: LinkKind) => async (request: FastifyRequest, reply: FastifyReply) => {
+        const given = fields(request.body, ["token", "password"]);
+        if (given === undefined) {
+          return send(reply, MALFORMED);
+        }
+        const token = given["token"];
+        if (typeof token !== "string" || !TOKEN.test(token)) {
+          return send(reply, invalid("token", "is not a link's token"));
+        }
+        const typed = passwordFor(given["password"], "setting");
+        if ("problem" in typed) {
+          // T2: the link is not used by a password that cannot be set.
+          return send(reply, invalid("password", "cannot be used as a password", NEW_PASSWORD));
+        }
+        const tokenHash = sha256(Buffer.from(token, "base64url"));
+        const link = await findLink(authCross, tokenHash);
+        // Step 3: no hash is made for a link that cannot be used, so a
+        // made-up token costs no memory.
+        if (
+          link === undefined ||
+          !(await readLink(app, link.tenantId, link.tokenId, kind, now()))
+        ) {
+          return send(reply, LINK_INVALID);
+        }
+        const passwordHash = await gate.run("other", () => hasher.hash(typed.password));
+        const used = await useLink(
+          app,
+          link.tenantId,
+          link.tokenId,
+          kind,
+          tokenHash,
+          passwordHash,
+          now(),
+        );
+        return used ? reply.code(204).send() : send(reply, LINK_INVALID);
+      };
+      scope.post("/auth/invitations/accept", confirm("invitation"));
+      scope.post("/auth/password-reset/confirm", confirm("reset"));
+
+      // Section 8. The answer is sent before anybody is looked up, so that
+      // neither its words nor its time say whether the address is a user's.
+      scope.post(
+        "/auth/password-reset/request",
+        {
+          onResponse: async (request) => {
+            const work = (request as { [LATER]?: () => Promise<unknown> })[LATER];
+            if (work !== undefined) {
+              afterAnswer(work);
+            }
+          },
+        },
+        async (request, reply) => {
+          const given = fields(request.body, ["email"]);
+          if (given === undefined) {
+            return send(reply, MALFORMED);
+          }
+          const email = addressOf(given["email"]);
+          if (email === undefined) {
+            return send(reply, invalid("email", "is not an email address"));
+          }
+          const counted = await countSourceAttempt(
+            authCross,
+            "reset-request",
+            sha256(sourceOf(request.ip)),
+            now(),
+          );
+          if (!counted.allowed) {
+            return send(reply, {
+              status: 429,
+              code: "rate-limited",
+              title: "Too many attempts; try again later",
+              retryAfter: counted.retryAfterSeconds,
+            });
+          }
+          (request as { [LATER]?: () => Promise<unknown> })[LATER] = async () => {
+            const user = await findUserByAddress(authCross, email);
+            if (user !== undefined) {
+              await requestReset(app, user.tenantId, user.userId, now());
+            }
+          };
+          return reply.code(202).send({ status: "accepted" });
+        },
+      );
+
+      // Section 8; K7. A wrong current password is a failure like a wrong
+      // one at sign-in, and the route is refused while the account is locked.
+      scope.post("/auth/password", async (request, reply) => {
+        const session = await requireSession(request, reply);
+        if (session === undefined) {
+          return reply;
+        }
+        const given = fields(request.body, ["current_password", "new_password"]);
+        if (given === undefined) {
+          return send(reply, MALFORMED);
+        }
+        const current = passwordFor(given["current_password"], "checking");
+        if ("problem" in current) {
+          return send(reply, invalid("current_password", "is not a password"));
+        }
+        const next = passwordFor(given["new_password"], "setting");
+        if ("problem" in next) {
+          return send(reply, invalid("new_password", "cannot be used as a password", NEW_PASSWORD));
+        }
+        const WRONG = invalid("current_password", "is wrong, or there were too many attempts");
+        const state = await readPasswordState(app, session.tenantId, session.user.id, now());
+        const checked = state === undefined || state.locked ? null : state.passwordHash;
+        const matched = await gate.run("other", () =>
+          hasher.verify(current.password, checked ?? dummy),
+        );
+        const newHash =
+          matched && checked !== null
+            ? await gate.run("other", () => hasher.hash(next.password))
+            : undefined;
+        const result = await finishPasswordChange(
+          app,
+          session.tenantId,
+          session.user.id,
+          session.sessionId,
+          { checked, matched },
+          newHash,
+          now(),
+        );
+        if (result.kind === "no-session") {
+          // The session ended while the password was being checked.
+          reply.header("set-cookie", cookie("", 0));
+          return send(reply, UNAUTHENTICATED);
+        }
+        // A hash that changed meanwhile is answered as a wrong one, and is not counted.
+        return result.kind === "stored" ? reply.code(204).send() : send(reply, WRONG);
+      });
+
       scope.get("/session", async (request, reply) => {
         const session = await requireSession(request, reply);
         if (session === undefined) {
@@ -521,5 +712,5 @@ export async function registerAuth(
     },
     { prefix: API_PREFIX },
   );
-  return { requireSession, errorHandler };
+  return { requireSession, errorHandler, settled };
 }

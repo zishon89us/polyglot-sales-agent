@@ -3,8 +3,22 @@
 // API decides, by their numbers. The rows' own cases are the database
 // package's (`signin.test.ts` there).
 
-import { LOCKOUT, logTo, SESSION } from "@polyglot-sales-agent/core";
-import { APP_ROLE, CROSS_ROLE, type Database } from "@polyglot-sales-agent/db";
+import { createHash } from "node:crypto";
+import {
+  INVITATION_LIFETIME_MS,
+  LOCKOUT,
+  logTo,
+  RESET_EMAIL_JOB,
+  RESET_LIFETIME_MS,
+  SESSION,
+} from "@polyglot-sales-agent/core";
+import {
+  APP_ROLE,
+  CROSS_ROLE,
+  type Database,
+  inviteOwner,
+  issueLink,
+} from "@polyglot-sales-agent/db";
 import {
   adopt,
   createTestDatabase,
@@ -64,6 +78,8 @@ const random = () => {
 };
 
 let server: FastifyInstance;
+/** Resolves when the main server's work begun after an answer is over. */
+let settled: () => Promise<void> = async () => undefined;
 async function serve(options: { origin?: string | undefined; gate?: HashGate } = {}) {
   const built = createApiServer({ trustedProxies: false, log });
   await registerAuth(built, {
@@ -80,6 +96,12 @@ async function serve(options: { origin?: string | undefined; gate?: HashGate } =
   return built;
 }
 
+/** A link's token as the email carries it, and the hash its row holds. */
+const tokenOf = (n: number) => {
+  const bytes = Buffer.alloc(32, n);
+  return { text: bytes.toString("base64url"), hash: createHash("sha256").update(bytes).digest() };
+};
+
 beforeAll(async () => {
   database = await createTestDatabase({ migrate: true });
   pool = new pg.Pool({ connectionString: database.url(APP_ROLE), max: 8 });
@@ -95,7 +117,18 @@ beforeAll(async () => {
     OWNER,
   ]);
   owner = read.rows[0]?.id as string;
-  server = await serve();
+  server = createApiServer({ trustedProxies: false, log });
+  ({ settled } = await registerAuth(server, {
+    app,
+    authCross: cross,
+    origin: ORIGIN,
+    hasher,
+    gate: new HashGate(),
+    log,
+    now: clock,
+    random,
+  }));
+  await server.ready();
 }, 30_000);
 
 afterAll(async () => {
@@ -901,7 +934,7 @@ describe("the forgery check on the public routes, and the dashboard's address", 
   });
 
   test("an unknown path under /api/v1, and the unbuilt routes, are 404 without repeating anything", async () => {
-    for (const path of ["/auth/password", "/auth/invitations/accept", "/nothing"]) {
+    for (const path of ["/auth/passwords", "/auth/invitations", "/nothing"]) {
       const sent = await send("POST", path, { body: {} });
       expect(sent.status).toBe(404);
       expect(JSON.stringify(sent.body)).not.toContain(path);
@@ -931,5 +964,569 @@ describe("the source a limit counts (section 4)", () => {
     ["1.2.3", "unknown"],
   ])("%j is counted as %j", (address, source) => {
     expect(sourceOf(address)).toBe(source);
+  });
+});
+
+describe("accepting an invitation; confirming a reset (T1 to T11)", () => {
+  const NEW = "noor@example.com";
+  const CHOSEN = "a chosen password local-only";
+  let tokenId: string;
+  const link = tokenOf(41);
+  beforeEach(async () => {
+    const invited = await inviteOwner(app, a.tenantId, NEW);
+    tokenId = invited.kind === "invited" ? invited.tokenId : "";
+    await administrator.query("DELETE FROM audit_log WHERE subject_type = 'user'");
+    // The row's own time is the database's, a little after T0: the test's clock starts after it.
+    const row = await administrator.query<{ at: Date }>(
+      "SELECT created_at AS at FROM auth_tokens WHERE id = $1",
+      [tokenId],
+    );
+    T0 = new Date(row.rows[0]?.at ?? Number.NaN).getTime() + 1;
+    await issueLink(app, a.tenantId, tokenId, "invitation", link.hash, clock());
+    hashes = [];
+  });
+  const accept = (token: string, password: string, options: Parameters<typeof send>[2] = {}) =>
+    send("POST", "/auth/invitations/accept", { ...options, body: { token, password } });
+  const confirm = (token: string, password: string) =>
+    send("POST", "/auth/password-reset/confirm", { body: { token, password } });
+  const INVALID = {
+    type: "about:blank",
+    title: "This link has been used, has expired or is not a link of ours",
+    status: 410,
+    code: "link-invalid",
+  };
+  /** A reset for tenant a's owner, asked for over HTTP, with its link issued as the worker would. */
+  async function reset(n: number) {
+    const asked = await send("POST", "/auth/password-reset/request", { body: { email: OWNER } });
+    expect(asked.status).toBe(202);
+    await settled();
+    const row = await administrator.query<{ id: string }>(
+      "SELECT id FROM auth_tokens WHERE kind = 'reset' AND token_hash IS NULL ORDER BY created_at DESC LIMIT 1",
+    );
+    const id = row.rows[0]?.id as string;
+    const made = tokenOf(n);
+    expect((await issueLink(app, a.tenantId, id, "reset", made.hash, clock())).kind).toBe("issued");
+    return made;
+  }
+
+  test("T1: a valid invitation and a password of twelve characters: 204, the account has its password, nobody is signed in, and the person can then sign in", async () => {
+    moved = 1_000;
+    const sent = await accept(link.text, "twelve chars");
+    expect(sent.status).toBe(204);
+    expect(sent.cookie).toBeUndefined();
+    expect(sent.headers["cache-control"]).toBe("no-store");
+    // One hash, of the new password.
+    expect(hashes).toEqual(["hash"]);
+    expect(await sessionCount()).toBe(0);
+    expect(await actions()).toEqual(["user.invitation-accepted"]);
+    const signedIn = await signIn(NEW, "twelve chars");
+    expect(signedIn.status).toBe(200);
+    expect(signedIn.body["user"]).toMatchObject({ email: NEW, role: "owner" });
+    expect(signedIn.body["tenant_id"]).toBe(a.tenantId);
+  });
+
+  test("T2: a password of eleven characters, or over 1,024 bytes, is 422 and the link is not used", async () => {
+    moved = 1_000;
+    for (const password of ["eleven char", "p".repeat(1025), 7, null]) {
+      const sent = await send("POST", "/auth/invitations/accept", {
+        body: { token: link.text, password },
+      });
+      expect(sent.status).toBe(422);
+      expect(sent.body["errors"]).toEqual([
+        {
+          field: "password",
+          message: "cannot be used as a password",
+          allowed: "12 characters or more, and at most 1,024 bytes",
+        },
+      ]);
+    }
+    expect(hashes).toEqual([]);
+    expect((await accept(link.text, CHOSEN)).status).toBe(204);
+  });
+
+  test("T3: an unknown token, a used link, a reset's token at the invitation's route and the other way: one answer, and no hash is made", async () => {
+    moved = 1_000;
+    const other = await reset(42);
+    hashes = [];
+    expect((await accept(tokenOf(99).text, CHOSEN)).body).toEqual(INVALID);
+    expect((await accept(other.text, CHOSEN)).body).toEqual(INVALID);
+    expect((await confirm(link.text, CHOSEN)).body).toEqual(INVALID);
+    expect(hashes).toEqual([]);
+    expect((await accept(link.text, CHOSEN)).status).toBe(204);
+    hashes = [];
+    const again = await accept(link.text, CHOSEN);
+    expect(again.status).toBe(410);
+    expect(again.body).toEqual(INVALID);
+    expect(hashes).toEqual([]);
+  });
+
+  test("a token that is not a link's token in form is 422; a body with another field is 400", async () => {
+    for (const token of ["short", `${link.text}x`, "!".repeat(43), 7]) {
+      const sent = await send("POST", "/auth/invitations/accept", {
+        body: { token, password: CHOSEN },
+      });
+      expect(sent.status).toBe(422);
+      expect(sent.body["errors"]).toEqual([{ field: "token", message: "is not a link's token" }]);
+    }
+    const extra = await send("POST", "/auth/invitations/accept", {
+      body: { token: link.text, password: CHOSEN, tenant_id: b.tenantId },
+    });
+    expect(extra.status).toBe(400);
+    expect(hashes).toEqual([]);
+  });
+
+  test("T4: a link used twice at the same moment: one 204, one 410", async () => {
+    moved = 1_000;
+    const both = await Promise.all([accept(link.text, CHOSEN), accept(link.text, CHOSEN)]);
+    expect(both.map((sent) => sent.status).sort()).toEqual([204, 410]);
+    expect(await actions()).toEqual(["user.invitation-accepted"]);
+  });
+
+  test("T5: a link works until the last millisecond before its time, and not at it", async () => {
+    moved = INVITATION_LIFETIME_MS;
+    expect((await accept(link.text, CHOSEN)).body).toEqual(INVALID);
+    moved = INVITATION_LIFETIME_MS - 1;
+    expect((await accept(link.text, CHOSEN)).status).toBe(204);
+  });
+
+  test("T6, T8, T9: a removed user's link, a replaced invitation, and a link whose job ran again", async () => {
+    moved = 1_000;
+    // T9: the job ran again and stored another hash; the first token is dead, the second works.
+    const second = tokenOf(43);
+    await issueLink(app, a.tenantId, tokenId, "invitation", second.hash, clock());
+    expect((await accept(link.text, CHOSEN)).body).toEqual(INVALID);
+    // T8: a newer invitation replaced the row.
+    const newer = await inviteOwner(app, a.tenantId, NEW);
+    expect((await accept(second.text, CHOSEN)).body).toEqual(INVALID);
+    // T6: the user is removed.
+    const third = tokenOf(44);
+    await issueLink(
+      app,
+      a.tenantId,
+      newer.kind === "invited" ? newer.tokenId : "",
+      "invitation",
+      third.hash,
+      clock(),
+    );
+    await administrator.query("UPDATE users SET removed_at = now() WHERE email = $1", [NEW]);
+    expect((await accept(third.text, CHOSEN)).body).toEqual(INVALID);
+  });
+
+  test("T7: a reset confirmed: 204, the new password signs in and the old does not, every session is ended, the other reset is dead and the lock is lifted", async () => {
+    const before = await signIn(OWNER, PASSWORD);
+    for (let n = 0; n < LOCKOUT.failures; n += 1) {
+      await signIn(OWNER, "a wrong password local-only");
+    }
+    expect((await failures())?.locked).toBe(true);
+    moved = 10_000;
+    const one = await reset(45);
+    const two = await reset(46);
+    await administrator.query("DELETE FROM audit_log WHERE subject_type = 'user'");
+    moved = 12_000;
+    const sent = await confirm(one.text, CHOSEN);
+    expect(sent.status).toBe(204);
+    expect(sent.cookie).toBeUndefined();
+    expect(await actions()).toEqual(["password.reset-completed"]);
+    expect(await sessionCount()).toBe(0);
+    expect((await send("GET", "/session", { cookie: pair(before) })).status).toBe(401);
+    expect((await confirm(two.text, CHOSEN)).body).toEqual(INVALID);
+    expect((await confirm(one.text, CHOSEN)).body).toEqual(INVALID);
+    // The lock is lifted: the new password signs in at once, the old one does not.
+    expect((await signIn(OWNER, PASSWORD)).status).toBe(401);
+    expect((await signIn(OWNER, CHOSEN)).status).toBe(200);
+  });
+
+  test("a reset's link lasts one hour", async () => {
+    const made = await reset(47);
+    const issuedAt = moved;
+    moved = issuedAt + RESET_LIFETIME_MS;
+    expect((await confirm(made.text, CHOSEN)).body).toEqual(INVALID);
+    moved = issuedAt + RESET_LIFETIME_MS - 1;
+    expect((await confirm(made.text, CHOSEN)).status).toBe(204);
+  });
+
+  test("T11, P1: a password given in another normal form is the same password afterwards", async () => {
+    moved = 1_000;
+    const apart = `cafe${String.fromCodePoint(0x301)} au lait local-only`;
+    const together = `caf${String.fromCodePoint(0xe9)} au lait local-only`;
+    expect((await accept(link.text, apart)).status).toBe(204);
+    expect((await signIn(NEW, together)).status).toBe(200);
+  });
+
+  test("F1, P4: the confirmations are held to the dashboard's origin; with the others' line full they are 503 busy and the link is not used", async () => {
+    moved = 1_000;
+    for (const origin of [null, "https://evil.example"]) {
+      expect((await accept(link.text, CHOSEN, { origin })).status).toBe(403);
+    }
+    const gate = new HashGate({ ...HASH_GATE, concurrent: 1, waiting: { "sign-in": 8, other: 0 } });
+    const busy = await serve({ gate });
+    let free: () => void = () => undefined;
+    const holding = gate.run("sign-in", () => new Promise<void>((resolve) => (free = resolve)));
+    try {
+      const sent = await accept(link.text, CHOSEN, { on: busy });
+      expect(sent.status).toBe(503);
+      expect(sent.body["code"]).toBe("busy");
+      expect(sent.headers["retry-after"]).toBe("5");
+    } finally {
+      free();
+      await holding;
+      await busy.close();
+    }
+    expect((await accept(link.text, CHOSEN)).status).toBe(204);
+  });
+});
+
+describe("asking for a reset (Q1 to Q7)", () => {
+  const ask = (email: unknown, options: Parameters<typeof send>[2] = {}) =>
+    send("POST", "/auth/password-reset/request", { ...options, body: { email } });
+  const resets = async () =>
+    Number(
+      (await administrator.query("SELECT count(*) AS n FROM auth_tokens WHERE kind = 'reset'"))
+        .rows[0]?.n,
+    );
+  const jobs = async () =>
+    (await administrator.query("SELECT type, tenant_id FROM jobs ORDER BY id")).rows;
+
+  test("Q1, Q2, Q3: a user with a password, an unknown address, a removed user's and one not yet accepted are answered alike; only the first is written", async () => {
+    await administrator.query(
+      "INSERT INTO users (tenant_id, email, role) VALUES ($1, 'invited@example.com', 'agent')",
+      [a.tenantId],
+    );
+    const answers: Sent[] = [];
+    for (const email of [
+      OWNER,
+      "nobody@example.com",
+      "invited@example.com",
+      "Owner-B@Example.com",
+    ]) {
+      answers.push(await ask(email));
+    }
+    for (const sent of answers) {
+      expect(sent.status).toBe(202);
+      expect(sent.body).toEqual({ status: "accepted" });
+      expect(sent.cookie).toBeUndefined();
+    }
+    await settled();
+    const queued = await jobs();
+    expect(queued.map((job) => job.type)).toEqual([RESET_EMAIL_JOB, RESET_EMAIL_JOB]);
+    expect(queued.map((job) => job.tenant_id).sort()).toEqual([a.tenantId, b.tenantId].sort());
+    expect(await actions()).toEqual(["password.reset-requested", "password.reset-requested"]);
+    // No hash is made, and no line holds an address.
+    expect(hashes).toEqual([]);
+    expect(JSON.stringify(lines)).not.toContain("example.com");
+  });
+
+  test("the answer does not wait for the lookup: nothing is written when it is sent", async () => {
+    const sent = await ask(OWNER);
+    expect(sent.status).toBe(202);
+    expect(await resets()).toBe(0);
+    await settled();
+    expect(await resets()).toBe(1);
+  });
+
+  test("the lookup begins only when the answer has left", async () => {
+    const events: string[] = [];
+    const spied = new pg.Pool({ connectionString: database.url(CROSS_ROLE), max: 2 });
+    const query = spied.query.bind(spied) as (...given: unknown[]) => unknown;
+    (spied as unknown as { query: (...given: unknown[]) => unknown }).query = (...given) => {
+      if (String(given[0]).includes("FROM users")) {
+        events.push("lookup");
+      }
+      return query(...given);
+    };
+    const built = createApiServer({ trustedProxies: false });
+    // Registered first, so it runs before the route's own hook begins the work.
+    built.addHook("onResponse", async () => {
+      events.push("answered");
+    });
+    const auth = await registerAuth(built, {
+      app,
+      authCross: adopt(CROSS_ROLE, spied),
+      origin: ORIGIN,
+      hasher,
+      gate: new HashGate(),
+    });
+    try {
+      expect((await ask(OWNER, { on: built })).status).toBe(202);
+      await auth.settled();
+      expect(events).toEqual(["answered", "lookup"]);
+      expect(await resets()).toBe(1);
+    } finally {
+      await built.close();
+      await spied.end();
+    }
+  });
+
+  test("a server that is stopping waits for the work begun after an answer, before its pools are closed", async () => {
+    const built = createApiServer({ trustedProxies: false });
+    await registerAuth(built, {
+      app,
+      authCross: cross,
+      origin: ORIGIN,
+      hasher,
+      gate: new HashGate(),
+    });
+    // The user's row is held, so the work cannot finish until it is let go.
+    const holder = await database.administrator();
+    await holder.query("BEGIN");
+    await holder.query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [owner]);
+    try {
+      expect((await ask(OWNER, { on: built })).status).toBe(202);
+      expect(await resets()).toBe(0);
+      let closed = false;
+      const closing = built.close().then(() => {
+        closed = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(closed).toBe(false);
+      await holder.query("ROLLBACK");
+      await closing;
+      expect(await resets()).toBe(1);
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      await holder.end();
+    }
+  });
+
+  test("a body of another type is refused unread, whatever its size", async () => {
+    for (const type of ["text/plain", "application/x-www-form-urlencoded"]) {
+      const sent = await server.inject({
+        method: "POST",
+        url: "/api/v1/auth/password-reset/request",
+        headers: { origin: ORIGIN, "content-type": type },
+        payload: `email=${OWNER}&pad=${"x".repeat(500_000)}`,
+      });
+      expect(sent.statusCode).toBe(400);
+      expect(JSON.parse(sent.body).code).toBe("malformed");
+    }
+    await settled();
+    expect(await resets()).toBe(0);
+  });
+
+  test("Q4, S5: the fourth request for one user within an hour writes nothing, and is answered as the others", async () => {
+    for (let n = 0; n < 4; n += 1) {
+      expect((await ask(OWNER, { ip: `192.0.2.${n + 10}` })).status).toBe(202);
+      await settled();
+    }
+    expect(await resets()).toBe(3);
+  });
+
+  test("Q5, S2: a source's sixth request in an hour is 429 with Retry-After, and writes nothing", async () => {
+    for (let n = 0; n < 5; n += 1) {
+      expect((await ask("nobody@example.com")).status).toBe(202);
+    }
+    moved = 60_000;
+    const held = await ask(OWNER);
+    expect(held.status).toBe(429);
+    expect(held.body["code"]).toBe("rate-limited");
+    expect(held.headers["retry-after"]).toBe("3540");
+    await settled();
+    expect(await resets()).toBe(0);
+    // Sign-in is counted apart.
+    expect((await signIn(OWNER, PASSWORD)).status).toBe(200);
+  });
+
+  test("Q7: a locked account can ask", async () => {
+    for (let n = 0; n < LOCKOUT.failures; n += 1) {
+      await signIn(OWNER, "a wrong password local-only");
+    }
+    expect((await ask(OWNER)).status).toBe(202);
+    await settled();
+    expect(await resets()).toBe(1);
+  });
+
+  test("a failure after the answer leaves one line with a code, and the answer was the same", async () => {
+    const failing = createApiServer({ trustedProxies: false });
+    const broken = new pg.Pool({ connectionString: database.url(APP_ROLE), max: 1 });
+    await broken.end();
+    const built = await registerAuth(failing, {
+      app: adopt(APP_ROLE, broken),
+      authCross: cross,
+      origin: ORIGIN,
+      hasher,
+      gate: new HashGate(),
+      log,
+    });
+    lines.length = 0;
+    try {
+      const sent = await ask(OWNER, { on: failing });
+      expect(sent.status).toBe(202);
+      expect(sent.body).toEqual({ status: "accepted" });
+      await built.settled();
+      expect(lines.filter((line) => line["event"] === "dashboard-unavailable")).toEqual([
+        expect.objectContaining({ level: "error", code: expect.any(String) }),
+      ]);
+      expect(JSON.stringify(lines)).not.toContain("example.com");
+    } finally {
+      await failing.close();
+    }
+  });
+
+  test.each([
+    ["no body", undefined, 400],
+    ["another field", { email: OWNER, tenant_id: "x" }, 400],
+    ["not text", { email: 7 }, 422],
+    ["not an address", { email: "owner" }, 422],
+  ])("a body that is %s is refused, uncounted", async (_name, body, status) => {
+    const sent = await send(
+      "POST",
+      "/auth/password-reset/request",
+      body === undefined ? {} : { body },
+    );
+    expect(sent.status).toBe(status);
+    expect((await administrator.query("SELECT 1 FROM source_limits")).rows).toEqual([]);
+  });
+
+  test("F1: asking is held to the dashboard's origin", async () => {
+    expect((await ask(OWNER, { origin: null })).status).toBe(403);
+    expect((await ask(OWNER, { origin: "https://evil.example" })).status).toBe(403);
+    await settled();
+    expect(await resets()).toBe(0);
+  });
+});
+
+describe("a changed password (section 8; K7)", () => {
+  const CHOSEN = "a chosen password local-only";
+  let cookie: string;
+  let csrf: string;
+  let other: Sent;
+  beforeEach(async () => {
+    other = await signIn(OWNER, PASSWORD);
+    const sent = await signIn(OWNER, PASSWORD);
+    cookie = pair(sent);
+    csrf = sent.body["csrf_token"] as string;
+    await administrator.query("DELETE FROM audit_log WHERE subject_type = 'user'");
+    hashes = [];
+  });
+  const change = (
+    current_password: unknown,
+    new_password: unknown,
+    options: Parameters<typeof send>[2] = {},
+  ) =>
+    send("POST", "/auth/password", {
+      cookie,
+      csrf,
+      ...options,
+      body: { current_password, new_password },
+    });
+  const WRONG = [
+    { field: "current_password", message: "is wrong, or there were too many attempts" },
+  ];
+
+  test("the right current password: 204; the new one signs in and the old does not; the other sessions end and this one stays; a pending reset is dead", async () => {
+    await send("POST", "/auth/password-reset/request", { body: { email: OWNER } });
+    await settled();
+    await administrator.query("DELETE FROM audit_log WHERE subject_type = 'user'");
+    const sent = await change(PASSWORD, CHOSEN);
+    expect(sent.status).toBe(204);
+    // One hash to check the current password, one to make the new.
+    expect(hashes).toEqual([`verify ${ownerHash}`, "hash"]);
+    expect(await actions()).toEqual(["password.changed"]);
+    expect((await send("GET", "/session", { cookie })).status).toBe(200);
+    expect((await send("GET", "/session", { cookie: pair(other) })).status).toBe(401);
+    expect((await administrator.query("SELECT 1 FROM auth_tokens")).rows).toEqual([]);
+    expect((await signIn(OWNER, PASSWORD, { ip: "192.0.2.9" })).status).toBe(401);
+    expect((await signIn(OWNER, CHOSEN, { ip: "192.0.2.9" })).status).toBe(200);
+  });
+
+  test("K7: a wrong current password is 422 naming the field, after one hash, and is counted; the fifth locks, and then the right one is refused the same way, against the dummy", async () => {
+    for (let n = 0; n < LOCKOUT.failures; n += 1) {
+      moved = n * 1_000;
+      const sent = await change("a wrong password local-only", CHOSEN);
+      expect(sent.status).toBe(422);
+      expect(sent.body["errors"]).toEqual(WRONG);
+    }
+    expect(hashes).toHaveLength(LOCKOUT.failures);
+    expect(await failures()).toEqual({ n: 0, locked: true });
+    hashes = [];
+    moved = 10_000;
+    const locked = await change(PASSWORD, CHOSEN);
+    expect(locked.status).toBe(422);
+    expect(locked.body["errors"]).toEqual(WRONG);
+    expect(hashes).toHaveLength(1);
+    expect(hashes[0]).not.toBe(`verify ${ownerHash}`);
+    // The session it came with is not ended, and the password is as it was.
+    expect((await send("GET", "/session", { cookie })).status).toBe(200);
+    moved = 4_000 + LOCKOUT.lockMs;
+    expect((await change(PASSWORD, CHOSEN)).status).toBe(204);
+  });
+
+  test("P1: a new password under twelve characters or over 1,024 bytes is 422 before any hash, and nothing is counted", async () => {
+    for (const next of ["eleven char", "p".repeat(1025), 7]) {
+      const sent = await change(PASSWORD, next);
+      expect(sent.status).toBe(422);
+      expect(sent.body["errors"]).toEqual([
+        {
+          field: "new_password",
+          message: "cannot be used as a password",
+          allowed: "12 characters or more, and at most 1,024 bytes",
+        },
+      ]);
+    }
+    expect((await change(7, CHOSEN)).body["errors"]).toEqual([
+      { field: "current_password", message: "is not a password" },
+    ]);
+    expect(
+      (await send("POST", "/auth/password", { cookie, csrf, body: { new_password: CHOSEN } }))
+        .status,
+    ).toBe(400);
+    expect(hashes).toEqual([]);
+    expect(await failures()).toBeUndefined();
+  });
+
+  test("F1 to F3: without the origin 403, without a session 401, without the token 403; nothing is hashed or changed", async () => {
+    expect((await change(PASSWORD, CHOSEN, { origin: null })).status).toBe(403);
+    expect(
+      (
+        await send("POST", "/auth/password", {
+          body: { current_password: PASSWORD, new_password: CHOSEN },
+        })
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await send("POST", "/auth/password", {
+          cookie,
+          body: { current_password: PASSWORD, new_password: CHOSEN },
+        })
+      ).status,
+    ).toBe(403);
+    // Another user's token with this user's cookie.
+    const stranger = await signIn("owner-b@example.com", PASSWORD);
+    hashes = [];
+    expect(
+      (await change(PASSWORD, CHOSEN, { csrf: stranger.body["csrf_token"] as string })).status,
+    ).toBe(403);
+    expect(hashes).toEqual([]);
+    expect((await signIn(OWNER, PASSWORD)).status).toBe(200);
+  });
+
+  test("P4: a changed password waits in the others' line, not the sign-ins': with that line full it is 503 busy, and nothing is counted", async () => {
+    const gate = new HashGate({ ...HASH_GATE, concurrent: 1, waiting: { "sign-in": 8, other: 0 } });
+    const busy = await serve({ gate });
+    let free: () => void = () => undefined;
+    const holding = gate.run("sign-in", () => new Promise<void>((resolve) => (free = resolve)));
+    try {
+      const sent = await change("a wrong password local-only", CHOSEN, { on: busy });
+      expect(sent.status).toBe(503);
+      expect(sent.body["code"]).toBe("busy");
+      expect(await failures()).toBeUndefined();
+    } finally {
+      free();
+      await holding;
+      await busy.close();
+    }
+  });
+
+  test("a new password that is the current one is taken like any other: the other sessions end", async () => {
+    expect((await change(PASSWORD, PASSWORD)).status).toBe(204);
+    expect((await send("GET", "/session", { cookie: pair(other) })).status).toBe(401);
+    expect((await signIn(OWNER, PASSWORD, { ip: "192.0.2.9" })).status).toBe(200);
+  });
+
+  test("the password changed is the session's user's and nobody else's", async () => {
+    expect((await change(PASSWORD, CHOSEN)).status).toBe(204);
+    expect((await signIn("owner-b@example.com", PASSWORD)).status).toBe(200);
+    expect((await signIn("owner-b@example.com", CHOSEN)).status).toBe(401);
   });
 });

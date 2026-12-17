@@ -339,9 +339,11 @@ Both take a token and a new password in the body. One path for both:
 
 1. The forgery check; the body (P2); the limit by source (S2).
 2. **The answer, 202, is sent.** Everything after it happens in the
-   same process with the request already answered. A failure there is
-   written as one log line with its code and no address, and is not
-   retried. At shutdown the process waits up to five seconds for such
+   same process with the request already answered: it is begun when
+   the answer has left. A failure there is written as one log line with
+   its code and no address, and is not retried. At most a hundred such
+   pieces of work go on at once; what a flood asks for over that is
+   dropped, with the same answer. At shutdown the process waits up to five seconds for such
    work before it closes its pools.
 3. Across tenants: the user of the address who is not removed. None,
    or one with no password (invited, not yet accepted: section 1):
@@ -378,7 +380,9 @@ user's row (P7) and having checked that the stored hash is still the
 one verified (else 422 as a wrong one, not counted), the new hash is
 stored, **the user's other sessions are
 ended and this one kept**, their unused resets are deleted, and
-`password.changed` is written.
+`password.changed` is written. A new password that is the current one
+is taken like any other. If the session ended while the password was
+being checked, nothing is changed and the answer is 401.
 
 ## 9. Forgery protection
 
