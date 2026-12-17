@@ -233,8 +233,8 @@ Decided in ADR 0008; gaps found by the threat model are in #156.
 - `changePassword`, and a completed reset, end the user's other sessions.
 
 **As built (M4 unit U4, part two;** `notes/m4-u4-signing-in.md`**):**
-`signIn`, `signOut` and `getSession` exist; the other four routes of
-this section are part three's and answer 404 until then.
+`signIn`, `signOut` and `getSession`. **Part three:** `acceptInvitation`,
+`requestPasswordReset`, `confirmPasswordReset` and `changePassword`.
 
 - The cookie is `__Host-session`, `Secure`, `HttpOnly`, `SameSite=Lax`,
   `Path=/`, `Max-Age` 12 hours, when `PSA_DASHBOARD_URL` is `https`;
@@ -252,6 +252,17 @@ this section are part three's and answer 404 until then.
   429 `rate-limited` with `Retry-After` for a source over its limit;
   503 `busy` with `Retry-After` when too many passwords are being
   checked. Signing in with a live cookie ends that cookie's session.
+- `acceptInvitation` and `confirmPasswordReset` take the token as the
+  link carries it (43 characters) and a password of 12 characters or
+  more; 410 `link-invalid` is one answer for every link that cannot be
+  used, and no password is hashed for one. Neither signs anybody in. No
+  limit by source applies to them: a token cannot be guessed, and a
+  wrong one costs a lookup and no hash.
+- `requestPasswordReset` answers 202 before anybody is looked up; what
+  follows happens in the same process, and a failure there is one log
+  line. 429 for a source's sixth request in an hour.
+- `changePassword` answers 422 naming `current_password` for a wrong
+  current password and for a locked account alike.
 - An answer under `/api/v1` carries `Cache-Control: no-store`, and the
   `Origin` check holds there for a path that matches no route too: both
   are the whole server's, so a later unit's route has them unasked.
@@ -368,7 +379,7 @@ dashboard shows "no data".
 | --- | --- | --- |
 | Failed sign-ins per account | 5 in 15 minutes, then refused for 15 minutes | NFR-S6 |
 | Sign-in requests per source | 20 in any 15 minutes, then 429 with `Retry-After`. A source is an IPv4 address, or the first 64 bits of an IPv6 one. Counted in the database, so it holds across processes | ADR 0008; decisions row 69 |
-| Reset requests per source; reset emails per address | 5 in any hour; 3 in any hour. Built in the database package; their route is M4 unit U4, part three | ADR 0008; decisions row 69 |
+| Reset requests per source; reset emails per address | 5 in any hour, then 429; 3 in any hour, then nothing is sent and the answer is the same | ADR 0008; decisions row 69 |
 | Password hashes at once, per API process | 2 running; 8 sign-ins and 4 others waiting at most 5 seconds; beyond that 503 `busy` | ADR 0008 and its amendment of 2026-12-16 |
 | Refused webhook requests, per source | 10 within any 60 seconds, then refused for 60 seconds. Counted in each API process's memory | #154; the agent's proposal |
 | Time for a request to arrive in full | 10 seconds | The agent's proposal |

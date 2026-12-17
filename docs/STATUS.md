@@ -1196,6 +1196,14 @@ M0 Inception met its exit criteria on 2026-11-16; see
   `PSA_DASHBOARD_URL` and refuses every change without it. Review:
   `reviews/2026-12-16-gate4-m4-u4-sign-in-api.md`, no High finding;
   its fixes were checked by the author only.
+  **Part three, links and passwords:** `POST
+  /api/v1/auth/invitations/accept`, `POST
+  /api/v1/auth/password-reset/request`, `POST
+  /api/v1/auth/password-reset/confirm`, `POST /api/v1/auth/password`;
+  the worker's `reset-email` job. **An invited owner can now set a
+  password and sign in, ask for a reset and change a password, all by
+  requests: the pages are U7's.** The OpenAPI file and the threat
+  model's T20 to T24 are brought into line. U4 is built in full.
 
 ## Next
 

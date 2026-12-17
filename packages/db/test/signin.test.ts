@@ -999,7 +999,7 @@ describe("a changed password (section 8; K7)", () => {
     await fail(1);
     await requestReset(app, a.tenantId, owner, at(1));
     await administrator.query("DELETE FROM audit_log WHERE subject_type = 'user'");
-    expect(await change(right(), 2)).toEqual({ kind: "changed" });
+    expect(await change(right(), 2)).toEqual({ kind: "stored" });
     expect((await readPasswordState(app, a.tenantId, owner))?.passwordHash).toBe(OTHER_HASH);
     expect(await sessions()).toEqual([sessionId]);
     expect(otherSession).not.toBe(sessionId);

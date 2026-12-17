@@ -208,6 +208,10 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Busy'
   /api/v1/auth/sign-out:
     post:
       operationId: signOut
@@ -274,6 +278,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/Invalid'
+        '503':
+          $ref: '#/components/responses/Busy'
   /api/v1/auth/password-reset/request:
     post:
       operationId: requestPasswordReset
@@ -301,6 +307,8 @@ paths:
           $ref: '#/components/responses/Invalid'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/v1/auth/password-reset/confirm:
     post:
       operationId: confirmPasswordReset
@@ -322,14 +330,16 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '422':
           $ref: '#/components/responses/Invalid'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
         '410':
           description: The link is used, expired or unknown.
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Busy'
   /api/v1/auth/invitations/accept:
     post:
       operationId: acceptInvitation
@@ -351,14 +361,16 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '422':
           $ref: '#/components/responses/Invalid'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
         '410':
           description: The link is used, expired or unknown.
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Busy'
   /api/v1/tenant:
     get:
       operationId: getTenant
@@ -2044,7 +2056,8 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     Forbidden:
-      description: The role does not allow this, or the forgery-protection token is missing or wrong.
+      description: The role does not allow this, the request's Origin is not the dashboard's, or the forgery-protection
+        token is missing or wrong.
       content:
         application/problem+json:
           schema:
@@ -2063,6 +2076,13 @@ components:
             $ref: '#/components/schemas/Problem'
     Invalid:
       description: A value is outside its allowed range. Each field is named.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Busy:
+      description: Too many passwords are being checked at once, or a row was waited for too long. Retry-After says how
+        long to wait.
       content:
         application/problem+json:
           schema:

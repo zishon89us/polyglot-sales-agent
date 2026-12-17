@@ -613,7 +613,7 @@ export function requestReset(
 
 export type PasswordChangeResult =
   /** Stored; the user's other sessions are ended and their unused resets deleted. */
-  { readonly kind: "changed" } | Exclude<Judged, { kind: "matched" }>;
+  { readonly kind: "stored" } | Exclude<Judged, { kind: "matched" }>;
 
 /**
  * The last step of `changePassword` (section 8; K7): the current
@@ -664,6 +664,6 @@ export function finishPasswordChange(
     );
     await tx.query("DELETE FROM sign_in_state WHERE user_id = $1", [userId]);
     await audit(tx, tenantId, "password.changed", userId, true);
-    return { kind: "changed" };
+    return { kind: "stored" };
   });
 }
