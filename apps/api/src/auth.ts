@@ -43,6 +43,10 @@ export const CSRF_HEADER = "x-csrf-token";
 /** A JSON body here is two short fields; a password is at most 1,024 bytes, which JSON can write as six times that. */
 const BODY_LIMIT = 16 * 1024;
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
+/** The most pieces of work begun after an answer that may be going on at once. */
+const AFTER_ANSWER_MOST = 100;
+/** Where a route leaves the work its `onResponse` is to begin. */
+const LATER = Symbol("work after the answer");
 /** 32 bytes as the 43 characters a cookie or a header carries. */
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
@@ -352,9 +356,16 @@ export async function registerAuth(
   });
 
   // Work that goes on after its request is answered (section 8, step 2).
+  // It is begun by the route's `onResponse`, when the answer has left,
+  // so that nothing of it can show in the answer or in its time.
   const pending = new Set<Promise<void>>();
   const afterAnswer = (work: () => Promise<unknown>): void => {
-    const run: Promise<void> = new Promise<void>((resolve) => setImmediate(resolve))
+    // A flood from many sources is not let hold more than this at once.
+    // What is over it is dropped; the answer was the same.
+    if (pending.size >= AFTER_ANSWER_MOST) {
+      return;
+    }
+    const run: Promise<void> = Promise.resolve()
       .then(work)
       .then(
         () => undefined,
@@ -362,6 +373,8 @@ export async function registerAuth(
         (error: unknown) =>
           options.log?.({ level: "error", event: "dashboard-unavailable", code: errorCode(error) }),
       )
+      // Whatever the line's writer does, nothing here rejects unheard.
+      .catch(() => undefined)
       .finally(() => pending.delete(run));
     pending.add(run);
   };
@@ -419,7 +432,8 @@ export async function registerAuth(
       scope.setErrorHandler(errorHandler);
       // A JSON body, or none: a page's code may name the type on a
       // request that has no body, as signing out has none.
-      scope.removeContentTypeParser("application/json");
+      // And no other kind of body: one of another type is refused unread.
+      scope.removeAllContentTypeParsers();
       scope.addContentTypeParser(
         "application/json",
         { parseAs: "string", bodyLimit: BODY_LIMIT },
@@ -598,37 +612,48 @@ export async function registerAuth(
 
       // Section 8. The answer is sent before anybody is looked up, so that
       // neither its words nor its time say whether the address is a user's.
-      scope.post("/auth/password-reset/request", async (request, reply) => {
-        const given = fields(request.body, ["email"]);
-        if (given === undefined) {
-          return send(reply, MALFORMED);
-        }
-        const email = addressOf(given["email"]);
-        if (email === undefined) {
-          return send(reply, invalid("email", "is not an email address"));
-        }
-        const counted = await countSourceAttempt(
-          authCross,
-          "reset-request",
-          sha256(sourceOf(request.ip)),
-          now(),
-        );
-        if (!counted.allowed) {
-          return send(reply, {
-            status: 429,
-            code: "rate-limited",
-            title: "Too many attempts; try again later",
-            retryAfter: counted.retryAfterSeconds,
-          });
-        }
-        afterAnswer(async () => {
-          const user = await findUserByAddress(authCross, email);
-          if (user !== undefined) {
-            await requestReset(app, user.tenantId, user.userId, now());
+      scope.post(
+        "/auth/password-reset/request",
+        {
+          onResponse: async (request) => {
+            const work = (request as { [LATER]?: () => Promise<unknown> })[LATER];
+            if (work !== undefined) {
+              afterAnswer(work);
+            }
+          },
+        },
+        async (request, reply) => {
+          const given = fields(request.body, ["email"]);
+          if (given === undefined) {
+            return send(reply, MALFORMED);
           }
-        });
-        return reply.code(202).send({ status: "accepted" });
-      });
+          const email = addressOf(given["email"]);
+          if (email === undefined) {
+            return send(reply, invalid("email", "is not an email address"));
+          }
+          const counted = await countSourceAttempt(
+            authCross,
+            "reset-request",
+            sha256(sourceOf(request.ip)),
+            now(),
+          );
+          if (!counted.allowed) {
+            return send(reply, {
+              status: 429,
+              code: "rate-limited",
+              title: "Too many attempts; try again later",
+              retryAfter: counted.retryAfterSeconds,
+            });
+          }
+          (request as { [LATER]?: () => Promise<unknown> })[LATER] = async () => {
+            const user = await findUserByAddress(authCross, email);
+            if (user !== undefined) {
+              await requestReset(app, user.tenantId, user.userId, now());
+            }
+          };
+          return reply.code(202).send({ status: "accepted" });
+        },
+      );
 
       // Section 8; K7. A wrong current password is a failure like a wrong
       // one at sign-in, and the route is refused while the account is locked.
@@ -668,6 +693,11 @@ export async function registerAuth(
           newHash,
           now(),
         );
+        if (result.kind === "no-session") {
+          // The session ended while the password was being checked.
+          reply.header("set-cookie", cookie("", 0));
+          return send(reply, UNAUTHENTICATED);
+        }
         // A hash that changed meanwhile is answered as a wrong one, and is not counted.
         return result.kind === "stored" ? reply.code(204).send() : send(reply, WRONG);
       });

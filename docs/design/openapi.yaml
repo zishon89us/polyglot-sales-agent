@@ -231,6 +231,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Busy'
   /api/v1/session:
     get:
       operationId: getSession
@@ -251,6 +253,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Busy'
   /api/v1/auth/password:
     post:
       operationId: changePassword
@@ -309,6 +313,8 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Busy'
   /api/v1/auth/password-reset/confirm:
     post:
       operationId: confirmPasswordReset
@@ -2081,14 +2087,24 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     Busy:
-      description: Too many passwords are being checked at once, or a row was waited for too long. Retry-After says how
-        long to wait.
+      description: The request could not be handled now. Code `busy` - too many passwords are being checked at once, or
+        a row was waited for too long, and Retry-After says how long to wait. Code `unavailable` - a fault; send it again.
+      headers:
+        Retry-After:
+          description: Seconds to wait. Present with the code `busy`.
+          schema:
+            type: integer
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
     TooManyRequests:
       description: Too many requests.
+      headers:
+        Retry-After:
+          description: Seconds to wait.
+          schema:
+            type: integer
       content:
         application/problem+json:
           schema:
@@ -2169,8 +2185,11 @@ components:
       properties:
         token:
           type: string
+          description: The token as the link carries it after its `#`.
+          pattern: ^[A-Za-z0-9_-]{43}$
         password:
           type: string
+          description: At least 12 characters and at most 1,024 bytes, both counted after the normal form NFC.
           minLength: 12
           maxLength: 1024
       additionalProperties: false

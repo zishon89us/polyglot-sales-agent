@@ -1204,6 +1204,8 @@ M0 Inception met its exit criteria on 2026-11-16; see
   password and sign in, ask for a reset and change a password, all by
   requests: the pages are U7's.** The OpenAPI file and the threat
   model's T20 to T24 are brought into line. U4 is built in full.
+  Review: `reviews/2026-12-17-gate4-m4-u4-links-and-passwords.md`, no
+  High and no Medium finding; its fixes were checked by the author only.
 
 ## Next
 

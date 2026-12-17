@@ -1224,6 +1224,85 @@ describe("asking for a reset (Q1 to Q7)", () => {
     expect(await resets()).toBe(1);
   });
 
+  test("the lookup begins only when the answer has left", async () => {
+    const events: string[] = [];
+    const spied = new pg.Pool({ connectionString: database.url(CROSS_ROLE), max: 2 });
+    const query = spied.query.bind(spied) as (...given: unknown[]) => unknown;
+    (spied as unknown as { query: (...given: unknown[]) => unknown }).query = (...given) => {
+      if (String(given[0]).includes("FROM users")) {
+        events.push("lookup");
+      }
+      return query(...given);
+    };
+    const built = createApiServer({ trustedProxies: false });
+    // Registered first, so it runs before the route's own hook begins the work.
+    built.addHook("onResponse", async () => {
+      events.push("answered");
+    });
+    const auth = await registerAuth(built, {
+      app,
+      authCross: adopt(CROSS_ROLE, spied),
+      origin: ORIGIN,
+      hasher,
+      gate: new HashGate(),
+    });
+    try {
+      expect((await ask(OWNER, { on: built })).status).toBe(202);
+      await auth.settled();
+      expect(events).toEqual(["answered", "lookup"]);
+      expect(await resets()).toBe(1);
+    } finally {
+      await built.close();
+      await spied.end();
+    }
+  });
+
+  test("a server that is stopping waits for the work begun after an answer, before its pools are closed", async () => {
+    const built = createApiServer({ trustedProxies: false });
+    await registerAuth(built, {
+      app,
+      authCross: cross,
+      origin: ORIGIN,
+      hasher,
+      gate: new HashGate(),
+    });
+    // The user's row is held, so the work cannot finish until it is let go.
+    const holder = await database.administrator();
+    await holder.query("BEGIN");
+    await holder.query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [owner]);
+    try {
+      expect((await ask(OWNER, { on: built })).status).toBe(202);
+      expect(await resets()).toBe(0);
+      let closed = false;
+      const closing = built.close().then(() => {
+        closed = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(closed).toBe(false);
+      await holder.query("ROLLBACK");
+      await closing;
+      expect(await resets()).toBe(1);
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      await holder.end();
+    }
+  });
+
+  test("a body of another type is refused unread, whatever its size", async () => {
+    for (const type of ["text/plain", "application/x-www-form-urlencoded"]) {
+      const sent = await server.inject({
+        method: "POST",
+        url: "/api/v1/auth/password-reset/request",
+        headers: { origin: ORIGIN, "content-type": type },
+        payload: `email=${OWNER}&pad=${"x".repeat(500_000)}`,
+      });
+      expect(sent.statusCode).toBe(400);
+      expect(JSON.parse(sent.body).code).toBe("malformed");
+    }
+    await settled();
+    expect(await resets()).toBe(0);
+  });
+
   test("Q4, S5: the fourth request for one user within an hour writes nothing, and is answered as the others", async () => {
     for (let n = 0; n < 4; n += 1) {
       expect((await ask(OWNER, { ip: `192.0.2.${n + 10}` })).status).toBe(202);
@@ -1420,6 +1499,29 @@ describe("a changed password (section 8; K7)", () => {
     ).toBe(403);
     expect(hashes).toEqual([]);
     expect((await signIn(OWNER, PASSWORD)).status).toBe(200);
+  });
+
+  test("P4: a changed password waits in the others' line, not the sign-ins': with that line full it is 503 busy, and nothing is counted", async () => {
+    const gate = new HashGate({ ...HASH_GATE, concurrent: 1, waiting: { "sign-in": 8, other: 0 } });
+    const busy = await serve({ gate });
+    let free: () => void = () => undefined;
+    const holding = gate.run("sign-in", () => new Promise<void>((resolve) => (free = resolve)));
+    try {
+      const sent = await change("a wrong password local-only", CHOSEN, { on: busy });
+      expect(sent.status).toBe(503);
+      expect(sent.body["code"]).toBe("busy");
+      expect(await failures()).toBeUndefined();
+    } finally {
+      free();
+      await holding;
+      await busy.close();
+    }
+  });
+
+  test("a new password that is the current one is taken like any other: the other sessions end", async () => {
+    expect((await change(PASSWORD, PASSWORD)).status).toBe(204);
+    expect((await send("GET", "/session", { cookie: pair(other) })).status).toBe(401);
+    expect((await signIn(OWNER, PASSWORD, { ip: "192.0.2.9" })).status).toBe(200);
   });
 
   test("the password changed is the session's user's and nobody else's", async () => {

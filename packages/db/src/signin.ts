@@ -613,7 +613,10 @@ export function requestReset(
 
 export type PasswordChangeResult =
   /** Stored; the user's other sessions are ended and their unused resets deleted. */
-  { readonly kind: "stored" } | Exclude<Judged, { kind: "matched" }>;
+  | { readonly kind: "stored" }
+  /** `sessionId` is not a session of this user (it ended a moment ago, or never was): nothing is changed. */
+  | { readonly kind: "no-session" }
+  | Exclude<Judged, { kind: "matched" }>;
 
 /**
  * The last step of `changePassword` (section 8; K7): the current
@@ -625,8 +628,8 @@ export type PasswordChangeResult =
  * `newHash` is used only on a match; a caller that found the current
  * password wrong passes `matched: false` and need not have hashed a new
  * one. `sessionId` must be a session of this user: with any other, a
- * match would end every session they have, so the call is refused and
- * nothing is changed.
+ * match would end every session they have, so the answer is
+ * `no-session` and nothing is changed.
  */
 export function finishPasswordChange(
   app: Database,
@@ -651,7 +654,8 @@ export function finishPasswordChange(
       userId,
     ]);
     if (own.rowCount !== 1) {
-      throw new Error("a password is changed from a session of the user's own");
+      // Ended a moment ago, or never the user's: nothing is changed.
+      return { kind: "no-session" };
     }
     await tx.query("UPDATE users SET password_hash = $2 WHERE id = $1", [userId, newHash]);
     await tx.query("DELETE FROM user_sessions WHERE user_id = $1 AND id <> $2", [
