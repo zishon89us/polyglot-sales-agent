@@ -87,6 +87,17 @@ describe("the limit for one session", () => {
     expect(limiter.count("b", 7).allowed).toBe(true);
   });
 
+  test("L6: a session already in a full table is counted again and nobody's count is forgotten", () => {
+    const limiter = new SessionLimiter({ limit: 1, windowMs: 60_000, sessions: 3 });
+    limiter.count("a", 0);
+    limiter.count("b", 1);
+    limiter.count("c", 2);
+    expect(limiter.count("c", 3).allowed).toBe(false);
+    expect(limiter.size).toBe(3);
+    expect(limiter.count("a", 4).allowed).toBe(false);
+    expect(limiter.count("b", 5).allowed).toBe(false);
+  });
+
   test("the table never holds more than its most, however many sessions come", () => {
     const limiter = new SessionLimiter({ limit: 300, windowMs: 60_000, sessions: 50 });
     for (let n = 0; n < 1_000; n += 1) {

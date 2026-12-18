@@ -34,6 +34,7 @@ import { sessionOf } from "./guard.ts";
 import { HASH_GATE, HashGate } from "./hash-gate.ts";
 import { type Hasher, scryptHasher } from "./password.ts";
 import { createApiServer } from "./server.ts";
+import { SessionLimiter } from "./session-limit.ts";
 
 const ORIGIN = "https://dashboard.example.com";
 const OWNER = "owner-a@example.com";
@@ -839,6 +840,42 @@ describe("the forgery check on the public routes, and the dashboard's address", 
       ).toBe(401);
     } finally {
       await plain.close();
+    }
+  });
+
+  test("L8, L9 on the routes as built: a session over its count is refused the session route and still signs out; another session is not touched", async () => {
+    const built = createApiServer({
+      trustedProxies: false,
+      sessionLimiter: new SessionLimiter({ limit: 1, windowMs: 60_000, sessions: 10 }),
+      sessionLimitNow: () => 0,
+    });
+    await registerAuth(built, {
+      app,
+      authCross: cross,
+      origin: ORIGIN,
+      hasher,
+      gate: new HashGate(),
+      now: clock,
+      random,
+    });
+    try {
+      const first = await signIn(OWNER, PASSWORD, { on: built });
+      const second = await signIn(OWNER, PASSWORD, { on: built });
+      const cookie = pair(first);
+      expect((await send("GET", "/session", { cookie, on: built })).status).toBe(200);
+      const refused = await send("GET", "/session", { cookie, on: built });
+      expect(refused.status).toBe(429);
+      expect(refused.headers["retry-after"]).toBe("60");
+      // The same user's other session has a count of its own.
+      expect((await send("GET", "/session", { cookie: pair(second), on: built })).status).toBe(200);
+      const out = await send("POST", "/auth/sign-out", {
+        cookie,
+        csrf: first.body["csrf_token"] as string,
+        on: built,
+      });
+      expect(out.status).toBe(204);
+    } finally {
+      await built.close();
     }
   });
 

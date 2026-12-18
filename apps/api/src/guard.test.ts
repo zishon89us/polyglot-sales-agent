@@ -8,12 +8,14 @@ import { logTo } from "@polyglot-sales-agent/core";
 import type { FastifyInstance } from "fastify";
 import { beforeEach, describe, expect, test } from "vitest";
 import {
+  BODY_LIMIT,
   CSRF_HEADER,
   dashboardRoutes,
   type LiveSession,
   refusal,
   type SessionSource,
   sessionOf,
+  unmatchedPath,
 } from "./guard.ts";
 import { createApiServer } from "./server.ts";
 import { SessionLimiter } from "./session-limit.ts";
@@ -83,6 +85,10 @@ async function serve(
         });
       }
     }
+    scope.get("/open/:thingId", { config: { role: "public" } }, async (_request, reply) => {
+      ran.push("GET open thing");
+      return reply.send({});
+    });
     scope.get("/things/:thingId", { config: { role: "agent" } }, async (request, reply) => {
       ran.push("GET thing");
       return reply.send({ id: (request.params as { thingId: string }).thingId });
@@ -391,7 +397,99 @@ describe("a route that may not be there (C9 to C12)", () => {
   });
 });
 
+describe("another spelling of a path", () => {
+  const inject = (server: FastifyInstance, method: string, url: string) =>
+    server.inject({ method: method as "GET", url, headers: { cookie: "agent" } });
+
+  test("a route called with an encoded letter, or in the absolute form, is held as the route it is", async () => {
+    const server = await serve();
+    for (const url of [
+      "/%61pi/v1/owner-things",
+      "/api/v1/%6Fwner-things",
+      "/api/%76%31/owner-things?x=1",
+      "http://dashboard.example.com/api/v1/owner-things",
+    ]) {
+      const sent = await inject(server, "GET", url);
+      expect(sent.statusCode, url).toBe(403);
+      expect(JSON.parse(sent.body).code, url).toBe("forbidden-role");
+      expect(sent.headers["cache-control"], url).toBe("no-store");
+    }
+    const none = await server.inject({ method: "GET", url: "/%61pi/v1/agent-things" });
+    expect(none.statusCode).toBe(401);
+    expect(none.headers["cache-control"]).toBe("no-store");
+    expect(ran).toEqual([]);
+  });
+
+  test("C12 in another spelling: a path that matches nothing is still the guard's, G1 first, and the scope's own handler does not run", async () => {
+    const server = await serve();
+    for (const url of [
+      "/%61pi/v1/nothing",
+      "/api/v1",
+      "/api/v1?x",
+      "http://dashboard.example.com/api/v1/nothing",
+      "/api/v1/agent-things/",
+    ]) {
+      const changed = await inject(server, "DELETE", url);
+      expect(changed.statusCode, url).toBe(403);
+      expect(JSON.parse(changed.body).code, url).toBe("csrf-failed");
+      const read = await inject(server, "GET", url);
+      expect(read.statusCode, url).toBe(404);
+      expect(JSON.parse(read.body).title, url).toBe("No such route");
+      expect(read.headers["cache-control"], url).toBe("no-store");
+    }
+    // Outside, nothing of the guard's: the server's own 404, with no header of the guard's.
+    const outside = await inject(server, "DELETE", "/api/v2/nothing");
+    expect(outside.statusCode).toBe(404);
+    expect(outside.headers["cache-control"]).toBeUndefined();
+    expect(ran).toEqual([]);
+    expect(lookups).toBe(0);
+  });
+
+  test("unmatchedPath: the path as the router reads it", () => {
+    expect(unmatchedPath("/api/v1/x?y=/z")).toBe("/api/v1/x");
+    expect(unmatchedPath("/%61pi/v1/x#f")).toBe("/api/v1/x");
+    expect(unmatchedPath("HTTPS://host.example:8443/api/v1/x")).toBe("/api/v1/x");
+    expect(unmatchedPath("http://host.example")).toBe("/");
+    // One that cannot be decoded is taken as it came.
+    expect(unmatchedPath("/api/v1/%zz")).toBe("/api/v1/%zz");
+  });
+});
+
+describe("what the server's own hooks still do for a request the guard refuses", () => {
+  test("its line in the log has an identifier of its own", async () => {
+    const server = await serve();
+    expect((await call(server, "GET", "/agent-things")).status).toBe(401);
+    expect((await call(server, "GET", "/owner-things", { cookie: "agent" })).status).toBe(403);
+    const requests = lines.filter((line) => line["event"] === "request");
+    expect(requests.map((line) => (line["n"] as { status: number }).status)).toEqual([401, 403]);
+    for (const line of requests) {
+      expect(line["requestId"]).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      );
+    }
+    expect(new Set(requests.map((line) => line["requestId"])).size).toBe(2);
+  });
+
+  test("a body in a scope of the dashboard's is 16 KiB at most", async () => {
+    const server = await serve();
+    const body = (bytes: number) => ({ raw: JSON.stringify({ a: "x".repeat(bytes - 8) }) });
+    expect((await call(server, "POST", "/public-things", body(BODY_LIMIT))).status).toBe(200);
+    const over = await call(server, "POST", "/public-things", body(BODY_LIMIT + 1));
+    expect(over.status).toBe(400);
+    expect(over.code).toBe("malformed");
+    expect(ran).toEqual(["POST public"]);
+  });
+});
+
 describe("an identifier in the path (G6)", () => {
+  test("a public route with an identifier is held to its form too", async () => {
+    const server = await serve();
+    expect((await call(server, "GET", `/open/${ID}`)).status).toBe(200);
+    expect((await call(server, "GET", "/open/not-one")).status).toBe(404);
+    expect(ran).toEqual(["GET open thing"]);
+    expect(lookups).toBe(0);
+  });
+
   test("one that has the form of one reaches the route; one that has not is 404 with no lookup by the route", async () => {
     const server = await serve();
     expect((await call(server, "GET", `/things/${ID}`, { cookie: "agent" })).body).toEqual({
@@ -537,6 +635,7 @@ describe("faults, and what a scope gets", () => {
       method: "POST",
       path: "/api/v1/leave",
       role: "agent",
+      neverLimited: true,
     });
     expect(server.dashboard.routes).toContainEqual({
       method: "GET",

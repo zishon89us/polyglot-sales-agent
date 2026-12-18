@@ -69,6 +69,9 @@ const CROSS_TENANT: Readonly<
   Record<string, (other: SeededTenant) => Promise<{ theirs: string; body?: unknown }>>
 > = {};
 
+/** G4: the one route the session's count never refuses. */
+const NEVER_LIMITED = "POST /api/v1/auth/sign-out";
+
 const key = (route: Pick<ServedRoute, "method" | "path">): string =>
   `${route.method} ${route.path}`;
 /** The path as the file writes it: `:name` is `{name}`. */
@@ -107,7 +110,12 @@ function inventoryProblems(
         ? underApi(route.path) && changes
           ? [403]
           : []
-        : [401, 429, 503, ...(changes || route.role === "owner" ? [403] : [])];
+        : [
+            401,
+            503,
+            ...(route.neverLimited === true ? [] : [429]),
+            ...(changes || route.role === "owner" ? [403] : []),
+          ];
     for (const status of wanted) {
       if (!has(operation, status)) {
         problems.push(`I5 ${name}: the file does not list ${status}`);
@@ -116,6 +124,14 @@ function inventoryProblems(
     if (route.path.includes(":") && underApi(route.path) && !Object.hasOwn(cases, name)) {
       problems.push(`I6 ${name}: takes an identifier and has no cross-tenant case`);
     }
+  }
+  // G4, L9: signing out is the one route the count never refuses.
+  const unlimited = routes.filter((route) => route.neverLimited === true).map(key);
+  if (
+    JSON.stringify(unlimited) !==
+    JSON.stringify(routes.some((r) => key(r) === NEVER_LIMITED) ? [NEVER_LIMITED] : [])
+  ) {
+    problems.push(`I5 the routes never refused by the count are ${unlimited.join(", ") || "none"}`);
   }
   const served = routes.filter((route) => route.role === "public").map(key);
   for (const name of served) {
@@ -158,10 +174,20 @@ function fileProblems(file: Spec): string[] {
         if (method !== "get" && security !== '[{"sessionCookie":[],"csrfToken":[]}]') {
           problems.push(`O2 ${name}: does not name the session cookie and the forgery token`);
         }
-        for (const status of [401, 403, 429, 503, ...(path.includes("{") ? [404] : [])]) {
+        const unlimited = name === asFile(NEVER_LIMITED);
+        for (const status of [
+          401,
+          403,
+          503,
+          ...(unlimited ? [] : [429]),
+          ...(path.includes("{") ? [404] : []),
+        ]) {
           if (!has(operation, status)) {
             problems.push(`O3 ${name}: does not list ${status}`);
           }
+        }
+        if (unlimited && has(operation, 429)) {
+          problems.push(`O3 ${name}: lists a 429 it is never given`);
         }
       }
       if (["/healthz", "/readyz"].includes(path) && has(operation, 429)) {
@@ -274,8 +300,13 @@ describe("the routes the API serves, and the OpenAPI file", () => {
         called += 1;
       }
       if (route.role !== "public") {
-        const sent = await api.inject({ method, url, headers: changes ? { origin: ORIGIN } : {} });
+        const headers = changes ? { origin: ORIGIN } : {};
+        const sent = await api.inject({ method, url, headers });
         expect(sent.statusCode, `${key(route)} with no cookie`).toBe(401);
+        // And in another spelling of the same path: the guard goes by the route matched.
+        const spelled = await api.inject({ method, url: url.replace("/api/", "/%61pi/"), headers });
+        expect(spelled.statusCode, `${key(route)} spelled with an encoded letter`).toBe(401);
+        expect(spelled.headers["cache-control"]).toBe("no-store");
         called += 1;
       }
       if (route.role === "owner") {
@@ -404,6 +435,7 @@ describe("the inventory fails when it should", () => {
             method: method.toUpperCase(),
             path,
             role: path.endsWith("sign-in") ? "public" : "agent",
+            ...(path.endsWith("sign-out") ? { neverLimited: true as const } : {}),
           },
         ],
         without(spec(), path, method, status),
@@ -477,6 +509,33 @@ describe("the inventory fails when it should", () => {
     expect(fileProblems(without(spec(), path, method, status))).toEqual([
       `O3 ${method.toUpperCase()} ${path}: does not list ${status}`,
     ]);
+  });
+
+  test("I5, O3: signing out is the one route never refused by the count, and the file gives it no 429", () => {
+    const out: ServedRoute = { method: "POST", path: "/api/v1/auth/sign-out", role: "agent" };
+    expect(problemsOf([out], without(spec(), "/api/v1/auth/sign-out", "post", "x"))).toEqual([
+      "I5 POST /api/v1/auth/sign-out: the file does not list 429",
+      "I5 the routes never refused by the count are none",
+    ]);
+    expect(problemsOf([{ ...out, neverLimited: true }])).toEqual([]);
+    expect(
+      problemsOf([
+        { ...out, neverLimited: true },
+        { ...SESSION, neverLimited: true },
+      ]),
+    ).toEqual([
+      "I5 the routes never refused by the count are POST /api/v1/auth/sign-out, GET /api/v1/session",
+    ]);
+    const file = spec();
+    const responses = file.paths["/api/v1/auth/sign-out"]?.["post"]?.responses as Record<
+      string,
+      unknown
+    >;
+    responses["429"] = { description: "x" };
+    expect(fileProblems(file)).toEqual([
+      "O3 POST /api/v1/auth/sign-out: lists a 429 it is never given",
+    ]);
+    expect(problemsOf([{ ...out, neverLimited: true }], file)).toEqual([]);
   });
 
   test("O4: a health route that lists 429", () => {

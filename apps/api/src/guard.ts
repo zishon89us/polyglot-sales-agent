@@ -125,6 +125,40 @@ export interface ServedRoute {
   readonly method: string;
   readonly path: string;
   readonly role: Role;
+  /** Set on a route the session's count never refuses (G4). */
+  readonly neverLimited?: true;
+}
+
+/**
+ * The path of a request that matched no route, as the router would read
+ * it: without a scheme and host, without a query, and decoded. A path
+ * that cannot be decoded is taken as it came.
+ */
+export function unmatchedPath(url: string): string {
+  const path =
+    (url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "").split(/[?#]/)[0] as string) || "/";
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
+/** Whether a request is the guard's: by the route it matched, or by its path if it matched none. */
+function guarded(request: FastifyRequest): boolean {
+  if (!request.is404) {
+    return underApi(request.routeOptions.url ?? "");
+  }
+  const path = unmatchedPath(request.url);
+  // `/api/v1` itself is no route (the registration refuses it) and is answered here too.
+  return underApi(path) || path === API_PREFIX;
+}
+
+/** G6: whether an identifier in the path has not the form of one. */
+function badIdentifier(request: FastifyRequest): boolean {
+  return Object.values((request.params ?? {}) as Record<string, unknown>).some(
+    (value) => typeof value !== "string" || !UUID.test(value),
+  );
 }
 
 export interface Dashboard {
@@ -258,14 +292,17 @@ export function installGuard(app: FastifyInstance, options: GuardOptions = {}): 
         method: method.toUpperCase(),
         path: route.url,
         role: underApi(route.url) ? (role as Role) : "public",
+        ...((route.config as { neverLimited?: unknown } | undefined)?.neverLimited === true
+          ? { neverLimited: true as const }
+          : {}),
       });
     }
   });
 
   app.addHook("onRequest", async (request, reply) => {
-    const pattern = request.is404 ? undefined : request.routeOptions.url;
-    // By the route it matched, or by its path if it matched none.
-    if (!underApi(pattern ?? (request.url.split("?")[0] as string))) {
+    // By the route the router matched, never by the request's own
+    // spelling of its path, which can be encoded or in the absolute form.
+    if (!guarded(request)) {
       return undefined;
     }
     const changes = !SAFE.has(request.method);
@@ -274,7 +311,7 @@ export function installGuard(app: FastifyInstance, options: GuardOptions = {}): 
     if (changes && (source?.origin === undefined || request.headers.origin !== source.origin)) {
       return send(reply, CSRF_FAILED);
     }
-    if (pattern === undefined) {
+    if (request.is404) {
       // A scope's own not-found handler never runs here.
       return send(reply, { ...NOT_FOUND, title: "No such route" });
     }
@@ -285,7 +322,8 @@ export function installGuard(app: FastifyInstance, options: GuardOptions = {}): 
       return send(reply, UNAVAILABLE);
     }
     if (config.role === "public") {
-      return undefined;
+      // G6 holds a public route too; none has an identifier today.
+      return badIdentifier(request) ? send(reply, NOT_FOUND) : undefined;
     }
     if (source === undefined) {
       return send(reply, UNAVAILABLE);
@@ -319,10 +357,8 @@ export function installGuard(app: FastifyInstance, options: GuardOptions = {}): 
       return send(reply, FORBIDDEN_ROLE);
     }
     // G6: an identifier that has not the form of one names nothing, and is not looked up.
-    for (const value of Object.values((request.params ?? {}) as Record<string, unknown>)) {
-      if (typeof value !== "string" || !UUID.test(value)) {
-        return send(reply, NOT_FOUND);
-      }
+    if (badIdentifier(request)) {
+      return send(reply, NOT_FOUND);
     }
     (request as { [LIVE]?: LiveSession })[LIVE] = session;
     return undefined;
@@ -330,8 +366,7 @@ export function installGuard(app: FastifyInstance, options: GuardOptions = {}): 
 
   // An answer there can hold a forgery token or say who is signed in.
   app.addHook("onSend", async (request, reply) => {
-    const pattern = request.is404 ? undefined : request.routeOptions.url;
-    if (underApi(pattern ?? (request.url.split("?")[0] as string))) {
+    if (guarded(request)) {
       reply.header("cache-control", "no-store");
     }
   });

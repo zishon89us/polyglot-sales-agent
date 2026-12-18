@@ -183,7 +183,7 @@ the retired script's rules and its check held):
 | --- | --- |
 | O1 | Every operation has `x-role`, one of the three |
 | O2 | A `public` operation has an empty `security`; an `agent` or `owner` operation that is not a GET names the session cookie and the forgery token |
-| O3 | An `agent` or `owner` operation lists 401, 403, 429 and 503; one with a parameter in its path lists 404 |
+| O3 | An `agent` or `owner` operation lists 401, 403, 429 and 503 (`signOut` lists no 429: G4 never gives it one); one with a parameter in its path lists 404 |
 | O4 | Neither health route lists 429 (S44). Each keeps its 400: the file's linter asks every operation for an answer in the 400s, and a request the server cannot read is answered 400 before any route |
 
 **"None of the eight creates an account" is true by reading** (an

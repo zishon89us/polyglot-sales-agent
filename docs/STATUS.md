@@ -1222,6 +1222,8 @@ M0 Inception met its exit criteria on 2026-11-16; see
   rules are tested on routes made for the tests, and on real ones from
   U8 on. The script that wrote the OpenAPI file is deleted; the file
   is edited by hand (decisions row 71).
+  Review: `reviews/2026-12-18-gate4-m4-u5-roles-and-routes.md`, no
+  High finding, two Medium; its fixes were checked by the author only.
 
 ## Next
 

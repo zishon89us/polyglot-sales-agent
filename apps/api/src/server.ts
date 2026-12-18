@@ -77,14 +77,6 @@ export function createApiServer(options: ServerOptions): FastifyInstance {
     },
   };
   const app = Fastify(settings);
-  // Before any route, and whether or not signing in is set up: who may
-  // call what under /api/v1 (`guard.ts`).
-  installGuard(app, {
-    ...(options.log === undefined ? {} : { log: options.log }),
-    ...(options.sessionLimiter === undefined ? {} : { limiter: options.sessionLimiter }),
-    ...(options.sessionLimitNow === undefined ? {} : { now: options.sessionLimitNow }),
-  });
-
   // The whole request, body included, must arrive within the time allowed,
   // however steadily it trickles in. The server's own timeouts are reset by
   // every byte, or checked only now and then, so this has a timer of its own.
@@ -123,6 +115,15 @@ export function createApiServer(options: ServerOptions): FastifyInstance {
     });
   }
   app.addHook("onRequestAbort", async (request) => arrived(request));
+
+  // Before any route, and whether or not signing in is set up: who may
+  // call what under /api/v1 (`guard.ts`). After the hooks above, so that a
+  // request the guard refuses has its identifier and its time in its line.
+  installGuard(app, {
+    ...(options.log === undefined ? {} : { log: options.log }),
+    ...(options.sessionLimiter === undefined ? {} : { limiter: options.sessionLimiter }),
+    ...(options.sessionLimitNow === undefined ? {} : { now: options.sessionLimitNow }),
+  });
 
   // Neither repeats anything of the request, not even its path.
   app.setNotFoundHandler((_request, reply) => problem(reply, 404, "not-found", "No such route"));

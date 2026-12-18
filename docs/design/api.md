@@ -458,7 +458,7 @@ implements US-C13 criterion 3.
   in `make check`. Of every operation in the file, built or not: it has a
   role; a public one names no security scheme, and a signed-in one that
   changes something names the session cookie and the forgery token (the
-  three public routes that change something are held by the `Origin`
+  four public routes under `/api/v1` that change something are held by the `Origin`
   alone); a signed-in one lists 401, 403, 429 and 503, and 404 if it takes
   an identifier. Of every route the API serves: it is in the file with
   the same method, path and role. The script that checked the file's
