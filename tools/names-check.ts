@@ -143,7 +143,6 @@ export function checkSharedNames(root: string): string[] {
     section(dataModel, "### `messages` — tenant-owned") ?? "",
     "| `status` |",
   );
-  const generator = read(root, "docs/design/tools/gen_openapi.py");
   const model = read(root, "docs/design/models/handover_machine.py");
   const policy = section(
     read(root, "docs/ai/guardrail-policy.md"),
@@ -189,33 +188,6 @@ export function checkSharedNames(root: string): string[] {
     ...compare("OpenAPI, Message.status", enumOf(message?.["status"]), MESSAGE_STATUSES),
     ...compare("OpenAPI, Message.class", enumOf(message?.["class"]), classNames),
     ...compare("OpenAPI, Message.direction", enumOf(message?.["direction"]), MESSAGE_DIRECTIONS),
-    // The script that produces the OpenAPI file restates the lists; without
-    // these, regenerating the file would silently bring old names back.
-    ...compare(
-      "OpenAPI generator, Handover state",
-      pythonStrings(generator, '"state": enum("waiting"'),
-      HANDOVER_STATES,
-    ),
-    ...compare(
-      "OpenAPI generator, Handover reasons",
-      pythonStrings(generator, '"reasons": arr(enum('),
-      HANDOVER_REASONS,
-    ),
-    ...compare(
-      "OpenAPI generator, Message status",
-      pythonStrings(generator, '"status": nullable(enum("pending"'),
-      MESSAGE_STATUSES,
-    ),
-    ...compare(
-      "OpenAPI generator, Message class",
-      pythonStrings(generator, '"class": nullable(enum('),
-      classNames,
-    ),
-    ...compare(
-      "OpenAPI generator, Message direction",
-      pythonStrings(generator, '"direction": enum('),
-      MESSAGE_DIRECTIONS,
-    ),
     ...compare(
       "handover model, OPEN and TERMINAL",
       modelOpen === undefined || modelTerminal === undefined

@@ -163,7 +163,7 @@ it; the ADR is the authority, and this table is a summary.
 | Concern | Choice | ADR | Notes |
 | --- | --- | --- | --- |
 | Language and runtime | TypeScript on Node.js LTS, strict mode | 0002 | One language for API, workers and dashboard |
-| API | Fastify | 0002 | Schema-validated routes, OpenAPI generated from schemas |
+| API | Fastify | 0002 | Each route checks its own body; the OpenAPI file is written beside the code and held to the routes by a test (ADR 0002's amendment of 2026-12-18) |
 | Database | PostgreSQL, one schema, row-level security per tenant | 0003 | Typed SQL query builder, plain SQL migrations |
 | Jobs and timers | A jobs table in PostgreSQL, enqueued in the same transaction as the data. No Redis in v1.0 | 0004 | Retries with backoff, dead-letter state |
 | Dashboard | Next.js, as a client of the API | 0002, 0008 | Email and password, server-side sessions |

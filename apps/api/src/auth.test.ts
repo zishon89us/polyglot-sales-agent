@@ -30,9 +30,11 @@ import type { FastifyInstance } from "fastify";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { CSRF_HEADER, registerAuth, sourceOf } from "./auth.ts";
+import { sessionOf } from "./guard.ts";
 import { HASH_GATE, HashGate } from "./hash-gate.ts";
 import { type Hasher, scryptHasher } from "./password.ts";
 import { createApiServer } from "./server.ts";
+import { SessionLimiter } from "./session-limit.ts";
 
 const ORIGIN = "https://dashboard.example.com";
 const OWNER = "owner-a@example.com";
@@ -566,7 +568,7 @@ describe("signing in (A1 to A16)", () => {
       ],
       [new Error(`could not reach ${OWNER}`), "unavailable", undefined],
     ] as const) {
-      const failing = createApiServer({ trustedProxies: false });
+      const failing = createApiServer({ trustedProxies: false, log });
       await registerAuth(failing, {
         app,
         authCross: cross,
@@ -841,9 +843,45 @@ describe("the forgery check on the public routes, and the dashboard's address", 
     }
   });
 
+  test("L8, L9 on the routes as built: a session over its count is refused the session route and still signs out; another session is not touched", async () => {
+    const built = createApiServer({
+      trustedProxies: false,
+      sessionLimiter: new SessionLimiter({ limit: 1, windowMs: 60_000, sessions: 10 }),
+      sessionLimitNow: () => 0,
+    });
+    await registerAuth(built, {
+      app,
+      authCross: cross,
+      origin: ORIGIN,
+      hasher,
+      gate: new HashGate(),
+      now: clock,
+      random,
+    });
+    try {
+      const first = await signIn(OWNER, PASSWORD, { on: built });
+      const second = await signIn(OWNER, PASSWORD, { on: built });
+      const cookie = pair(first);
+      expect((await send("GET", "/session", { cookie, on: built })).status).toBe(200);
+      const refused = await send("GET", "/session", { cookie, on: built });
+      expect(refused.status).toBe(429);
+      expect(refused.headers["retry-after"]).toBe("60");
+      // The same user's other session has a count of its own.
+      expect((await send("GET", "/session", { cookie: pair(second), on: built })).status).toBe(200);
+      const out = await send("POST", "/auth/sign-out", {
+        cookie,
+        csrf: first.body["csrf_token"] as string,
+        on: built,
+      });
+      expect(out.status).toBe(204);
+    } finally {
+      await built.close();
+    }
+  });
+
   test("F1 and no-store are the whole server's under /api/v1: a later unit's route in a scope of its own has them, and so has a path that matches nothing", async () => {
     const built = createApiServer({ trustedProxies: false });
-    const { requireSession } = await registerAuth(built, {
+    await registerAuth(built, {
       app,
       authCross: cross,
       origin: ORIGIN,
@@ -855,10 +893,9 @@ describe("the forgery check on the public routes, and the dashboard's address", 
     let reached = 0;
     await built.register(
       async (scope) => {
-        scope.post("/things", async (request, reply) => {
+        scope.post("/things", { config: { role: "agent" } }, async (request, reply) => {
           reached += 1;
-          const session = await requireSession(request, reply);
-          return session === undefined ? reply : reply.code(200).send({ ok: true });
+          return reply.code(200).send({ user: sessionOf(request).user.id });
         });
       },
       { prefix: "/api/v1" },
@@ -881,7 +918,7 @@ describe("the forgery check on the public routes, and the dashboard's address", 
       expect(reached).toBe(1);
       // A path that matches no route, by every method that changes something.
       for (const method of ["POST", "PUT", "PATCH", "DELETE"] as const) {
-        for (const url of ["/api/v1/nothing", "/api/v1", "/api/v1/auth/sign-in/more"]) {
+        for (const url of ["/api/v1/nothing", "/api/v1/", "/api/v1/auth/sign-in/more"]) {
           const sent = await built.inject({ method, url });
           expect(sent.statusCode, `${method} ${url}`).toBe(403);
           expect(sent.headers["cache-control"], `${method} ${url}`).toBe("no-store");

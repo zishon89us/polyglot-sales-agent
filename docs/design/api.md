@@ -9,8 +9,9 @@ endpoints. The machine-readable contract is
 the OpenAPI file is right about shapes and this document is right about
 behaviour, and the difference is a defect.
 
-Nothing here is built. The OpenAPI file was linted in pull request #172; see
-"How the file was checked".
+The webhook and the routes of signing in are built; the rest is the
+design. The OpenAPI file is linted in `make check`; see "How the file is
+checked".
 
 ## Method and sources
 
@@ -22,12 +23,14 @@ Nothing here is built. The OpenAPI file was linted in pull request #172; see
   specification was not read in full, and no conformance is claimed.
 - Errors use the shape of RFC 9457 ("problem details"). That document was
   not read for this work; the shape is used as commonly described.
-- From milestone M2 the OpenAPI file is generated from the route schemas
-  (ADR 0002). The file here was produced by
-  `docs/design/tools/gen_openapi.py`, a script kept only so the design-time
-  file can be regenerated; it is retired when the routes exist. The first
-  generated file is compared with this one in its pull request, and each
-  difference is either fixed or explained.
+- **The OpenAPI file is written by hand, beside the code, and is not
+  generated from the routes** (ADR 0002's amendment of 2026-12-18): the
+  routes check their own bodies and hold no schemas to generate from. The
+  script that wrote the file in the design phase was deleted in M4 unit
+  U5, after the file had been changed by hand without it. A test,
+  `apps/api/src/inventory.test.ts`, holds every route the API serves to
+  the file: method, path, role and the answers its checks can give. No
+  test holds the shape of a body to it.
 
 ## 1. Scope
 
@@ -283,6 +286,19 @@ declared role (ADR 0008).
 | Metrics | — | Read |
 | Contact data | — | Find, export, delete |
 
+**As built (M4 unit U5;** `notes/m4-u5-roles-and-routes.md`**):** each
+route under `/api/v1` declares its role where it is registered, and the
+server refuses to start with one that does not. One hook on the whole
+server holds every request there, in this order, before the route's own
+code and before its body is read: the `Origin` (403 `csrf-failed`), a
+live session (401), the forgery token (403 `csrf-failed`), the session's
+count (429), the role (403 `forbidden-role`), and that each identifier in
+the path has the form of one (404). So an agent learns nothing from an
+owner's route, not whether its body was valid nor whether a resource
+exists. A path under `/api/v1` that matches no route is 404 for anybody.
+No route for an owner alone exists yet; the table above is the design
+for the units that add them, and nothing checks it against the file.
+
 This follows US-D7 criterion 2. Two readings were needed and are listed as
 decisions: agents may **read** business data and settings, because they
 answer customers and need the prices; and metrics are owner-only, because
@@ -390,7 +406,7 @@ dashboard shows "no data".
 | Time a database transaction may sit idle | 10 seconds | The agent's proposal |
 | Webhook body size | The channel's own figure. For WhatsApp 3 MiB: Meta says a payload can be up to 3 MB (read 2026-11-18) | #154 |
 | Contact exports per tenant | Not set | #164 |
-| Any signed-in session | Not set; a general ceiling is added with the code in M4 | — |
+| Any signed-in session | 300 requests in any minute, then 429 with `Retry-After`; signing out is never refused by it. Counted in the memory of one API process, so with N processes it is N times that | ADR 0008 and its amendment of 2026-12-18; decisions row 71 |
 
 ## 8. Stories to operations
 
@@ -432,18 +448,24 @@ Every operation in the file appears in this table; a script checked it.
 Decisions 5, 6 and 7 add behaviour that no story states. Decision 10
 implements US-C13 criterion 3.
 
-## 10. How the file was checked, and what is not done
+## 10. How the file is checked, and what is not done
 
 - **Linter.** `pnpm run lint:openapi` lints the file with the recommended
   Redocly rules and one rule turned off (`no-server-example.com`, because
   the file lists only the local development server). It is part of
-  `make check` and of CI since M2 unit U2. The file as regenerated for the
-  Gate 2 fixes passes it.
-- **Structural check.** `docs/design/tools/check_openapi.py` checks that
-  every reference resolves, operation names are unique, path parameters
-  match their paths, every operation has a success response, every route
-  that changes state requires the forgery-protection token, and no schema is
-  unused. It passes on the current file.
+  `make check` and of CI since M2 unit U2.
+- **The route inventory** (`apps/api/src/inventory.test.ts`, M4 unit U5),
+  in `make check`. Of every operation in the file, built or not: it has a
+  role; a public one names no security scheme, and a signed-in one that
+  changes something names the session cookie and the forgery token (the
+  four public routes under `/api/v1` that change something are held by the `Origin`
+  alone); a signed-in one lists 401, 403, 429 and 503, and 404 if it takes
+  an identifier. Of every route the API serves: it is in the file with
+  the same method, path and role. The script that checked the file's
+  structure in the design phase went with the one that wrote it; what it
+  held beyond this (references resolve, names are unique, no schema is
+  unused) the linter holds.
+- No test holds the shape of a request's or an answer's body to the file.
 - The channel's payload is not described.
 - Rate limits are mostly unset (section 7).
 - Not independently reviewed; Gate 2 covers it.

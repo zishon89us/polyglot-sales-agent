@@ -11,7 +11,6 @@ const FILES = [
   "docs/design/data-model.md",
   "docs/design/state-machines.md",
   "docs/design/openapi.yaml",
-  "docs/design/tools/gen_openapi.py",
   "docs/design/models/handover_machine.py",
   "docs/ai/guardrail-policy.md",
 ];
@@ -139,41 +138,6 @@ describe("checkSharedNames", () => {
     expect(checkSharedNames(root)).toContain(
       'OpenAPI, Message.class: "marketing" is not in packages/core/src/names.ts',
     );
-  });
-
-  test.each([
-    ['"requested", "repeated-failure"', '"requested", "repeat"', "Handover reasons"],
-    ['"pending", "held", "discarded"', '"pending", "held", "dropped"', "Message status"],
-    ['"service-notice", "business-initiated"', '"notice", "business-initiated"', "Message class"],
-    ['enum("inbound", "outbound")', 'enum("inbound", "outgoing")', "Message direction"],
-  ])("a list changed in the generating script only: %s", (from, to, where) => {
-    change("docs/design/tools/gen_openapi.py", from, to);
-    const problems = checkSharedNames(root);
-    expect(problems).toHaveLength(2);
-    expect(problems.every((p) => p.startsWith(`OpenAPI generator, ${where}: `))).toBe(true);
-  });
-
-  test.each([
-    ['enum("inbound", "outbound")', 'enum("inbound", "outbound", \'internal\')'],
-    ['enum("inbound", "outbound")', 'enum("inbound", "outbound", *EXTRA)'],
-    ['enum("inbound", "outbound")', 'enum(*("inbound", "outbound"), "internal")'],
-  ])("a list in the generating script that is not plain strings is not passed: %s", (from, to) => {
-    change("docs/design/tools/gen_openapi.py", from, to);
-    expect(checkSharedNames(root)).toEqual([
-      "OpenAPI generator, Message direction: the list was not found where the check expects it",
-    ]);
-  });
-
-  test("a name renamed in the script that generates the OpenAPI file only", () => {
-    change(
-      "docs/design/tools/gen_openapi.py",
-      '"followed-up", "handed-back"',
-      '"chased", "handed-back"',
-    );
-    expect(checkSharedNames(root)).toEqual([
-      'OpenAPI generator, Handover state: "followed-up" is missing',
-      'OpenAPI generator, Handover state: "chased" is not in packages/core/src/names.ts',
-    ]);
   });
 
   test("a state dropped from the executable handover model only", () => {

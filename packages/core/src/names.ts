@@ -1,7 +1,7 @@
 // The single source for names that the documents, the database and the API
 // all use (M2 unit U3). `tools/names-check.ts` fails `make check` if one of
 // the places it reads disagrees with this file: the glossary, the data model,
-// the state machines, the OpenAPI file and the script that generates it, the
+// the state machines, the OpenAPI file, the
 // handover model and the guardrail policy (the handover reasons, the model's
 // flags and the core's claim kinds). To add or rename a value, change
 // it here and then in each place the check names.
