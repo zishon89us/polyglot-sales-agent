@@ -30,6 +30,7 @@ import type { FastifyInstance } from "fastify";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { CSRF_HEADER, registerAuth, sourceOf } from "./auth.ts";
+import { sessionOf } from "./guard.ts";
 import { HASH_GATE, HashGate } from "./hash-gate.ts";
 import { type Hasher, scryptHasher } from "./password.ts";
 import { createApiServer } from "./server.ts";
@@ -566,7 +567,7 @@ describe("signing in (A1 to A16)", () => {
       ],
       [new Error(`could not reach ${OWNER}`), "unavailable", undefined],
     ] as const) {
-      const failing = createApiServer({ trustedProxies: false });
+      const failing = createApiServer({ trustedProxies: false, log });
       await registerAuth(failing, {
         app,
         authCross: cross,
@@ -843,7 +844,7 @@ describe("the forgery check on the public routes, and the dashboard's address", 
 
   test("F1 and no-store are the whole server's under /api/v1: a later unit's route in a scope of its own has them, and so has a path that matches nothing", async () => {
     const built = createApiServer({ trustedProxies: false });
-    const { requireSession } = await registerAuth(built, {
+    await registerAuth(built, {
       app,
       authCross: cross,
       origin: ORIGIN,
@@ -855,10 +856,9 @@ describe("the forgery check on the public routes, and the dashboard's address", 
     let reached = 0;
     await built.register(
       async (scope) => {
-        scope.post("/things", async (request, reply) => {
+        scope.post("/things", { config: { role: "agent" } }, async (request, reply) => {
           reached += 1;
-          const session = await requireSession(request, reply);
-          return session === undefined ? reply : reply.code(200).send({ ok: true });
+          return reply.code(200).send({ user: sessionOf(request).user.id });
         });
       },
       { prefix: "/api/v1" },
@@ -881,7 +881,7 @@ describe("the forgery check on the public routes, and the dashboard's address", 
       expect(reached).toBe(1);
       // A path that matches no route, by every method that changes something.
       for (const method of ["POST", "PUT", "PATCH", "DELETE"] as const) {
-        for (const url of ["/api/v1/nothing", "/api/v1", "/api/v1/auth/sign-in/more"]) {
+        for (const url of ["/api/v1/nothing", "/api/v1/", "/api/v1/auth/sign-in/more"]) {
           const sent = await built.inject({ method, url });
           expect(sent.statusCode, `${method} ${url}`).toBe(403);
           expect(sent.headers["cache-control"], `${method} ${url}`).toBe("no-store");

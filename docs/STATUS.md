@@ -1206,6 +1206,22 @@ M0 Inception met its exit criteria on 2026-11-16; see
   model's T20 to T24 are brought into line. U4 is built in full.
   Review: `reviews/2026-12-17-gate4-m4-u4-links-and-passwords.md`, no
   High and no Medium finding; its fixes were checked by the author only.
+- **M4 unit U5, roles on every route and the route inventory** (#399;
+  US-D1, 2; US-D7, 2; NFR-S8). Started on the maintainer's word of
+  2026-12-18, which covers this unit only. The design note,
+  `design/notes/m4-u5-roles-and-routes.md`, was reviewed before the
+  code (`reviews/2026-12-18-design-m4-u5-roles-and-routes.md`).
+  `apps/api/src/guard.ts`: every route under `/api/v1` declares
+  `public`, `agent` or `owner`, the server does not start with one
+  that does not, and one hook holds every request there to the
+  `Origin`, the session, the forgery token, the session's count (300 a
+  minute, in memory), the role and the form of an identifier, in that
+  order. `apps/api/src/inventory.test.ts` holds every route served to
+  the OpenAPI file and calls each to see that it is held. **No route
+  for an owner alone, and none with an identifier, exists yet:** those
+  rules are tested on routes made for the tests, and on real ones from
+  U8 on. The script that wrote the OpenAPI file is deleted; the file
+  is edited by hand (decisions row 71).
 
 ## Next
 

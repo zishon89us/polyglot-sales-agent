@@ -11,6 +11,8 @@ import Fastify, {
   type FastifyRequest,
   type FastifyServerOptions,
 } from "fastify";
+import { installGuard } from "./guard.ts";
+import type { SessionLimiter } from "./session-limit.ts";
 import { problem } from "./webhook.ts";
 
 export interface ServerOptions {
@@ -30,6 +32,10 @@ export interface ServerOptions {
   readonly requestTimeoutMs?: number;
   /** Told once for every request that was answered (design note M3 U6, L3). */
   readonly log?: Log;
+  /** For tests: the count of a signed-in session's requests. Left out: 300 a minute. */
+  readonly sessionLimiter?: SessionLimiter;
+  /** For tests: that count's clock, in milliseconds. */
+  readonly sessionLimitNow?: () => number;
 }
 
 export const REQUEST_TIMEOUT_MS = 10_000;
@@ -71,6 +77,13 @@ export function createApiServer(options: ServerOptions): FastifyInstance {
     },
   };
   const app = Fastify(settings);
+  // Before any route, and whether or not signing in is set up: who may
+  // call what under /api/v1 (`guard.ts`).
+  installGuard(app, {
+    ...(options.log === undefined ? {} : { log: options.log }),
+    ...(options.sessionLimiter === undefined ? {} : { limiter: options.sessionLimiter }),
+    ...(options.sessionLimitNow === undefined ? {} : { now: options.sessionLimitNow }),
+  });
 
   // The whole request, body included, must arrive within the time allowed,
   // however steadily it trickles in. The server's own timeouts are reset by

@@ -354,3 +354,22 @@ are refinements of them, not new figures.
   as the worker (now in `packages/core`): the `Origin` a request must
   carry and the cookie's name come from it. Production refuses to
   start without an `https` one.
+
+## Amendment of 2026-12-18: the limit for one session, and one place for the checks
+
+Decided by the agent in M4 unit U5 (`design/notes/m4-u5-roles-and-routes.md`);
+row 71 of `decisions-needed.md` asks the maintainer about the first.
+
+- **The 300 requests a minute of one signed-in session are counted in
+  the memory of one API process,** not in the database as the limits of
+  signing in are: there it would be a write on every request. With N
+  processes a session can make N times the figure, and a restart
+  forgets the count. Signing out is counted and never refused by it.
+  The limit is for a session, not a person: nothing caps how many
+  sessions one user holds.
+- **Roles are declared on each route and enforced in one hook** on the
+  whole server, with the forgery checks and the session, in a fixed
+  order; a route under `/api/v1` with no declared role is not
+  registered. The sentence above that "a test will fail on any route
+  that has no declared role" is now also a server that does not start.
+

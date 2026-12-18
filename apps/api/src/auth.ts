@@ -1,13 +1,15 @@
-// Signing in, the session on every request, signing out, and the forgery
-// checks (M4 unit U4, part two): the design note
-// docs/design/notes/m4-u4-signing-in.md, sections 5, 6 and 9, whose case
-// numbers the comments and the tests use. The rows are the database
+// Signing in, finding a request's session, signing out, links and
+// passwords (M4 unit U4): the design note
+// docs/design/notes/m4-u4-signing-in.md, whose case numbers the comments
+// and the tests use. Who may call which route, the forgery checks and the
+// session on every request are the guard's since M4 unit U5 (`guard.ts`),
+// which this file gives the way to a session. The rows are the database
 // package's (`signin.ts` there); a password's hash is `password.ts`.
 //
 // Nothing here logs or returns a password, a session's identifier or an
 // address. A refusal says the same thing whatever its reason.
 
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import {
   errorCode,
@@ -34,21 +36,26 @@ import {
   useSession,
 } from "@polyglot-sales-agent/db";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { type HashGate, HashGateBusy } from "./hash-gate.ts";
+import {
+  dashboardRoutes,
+  type LiveSession,
+  MALFORMED,
+  type Problem,
+  rateLimited,
+  send,
+  sessionOf,
+  TOKEN,
+  UNAUTHENTICATED,
+} from "./guard.ts";
+import type { HashGate } from "./hash-gate.ts";
 import type { Hasher } from "./password.ts";
 
-export const API_PREFIX = "/api/v1";
-/** The header a signed-in page sends back with each change (ADR 0008, "Forgery protection"). */
-export const CSRF_HEADER = "x-csrf-token";
-/** A JSON body here is two short fields; a password is at most 1,024 bytes, which JSON can write as six times that. */
-const BODY_LIMIT = 16 * 1024;
-const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
+export { API_PREFIX, CSRF_HEADER } from "./guard.ts";
+
 /** The most pieces of work begun after an answer that may be going on at once. */
 const AFTER_ANSWER_MOST = 100;
 /** Where a route leaves the work its `onResponse` is to begin. */
 const LATER = Symbol("work after the answer");
-/** 32 bytes as the 43 characters a cookie or a header carries. */
-const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 export interface AuthOptions {
   /** The application role's. */
@@ -83,53 +90,11 @@ export interface AuthOptions {
   readonly random?: () => Buffer;
 }
 
-/** The request's session, for the routes of later units. */
-export type LiveSession = Extract<SessionUse, { kind: "live" }>;
-
-interface Problem {
-  readonly status: number;
-  readonly code: string;
-  readonly title: string;
-  readonly retryAfter?: number;
-  readonly errors?: readonly { field: string; message: string; allowed?: string }[];
-}
-
-function send(reply: FastifyReply, problem: Problem): FastifyReply {
-  if (problem.retryAfter !== undefined) {
-    reply.header("retry-after", String(problem.retryAfter));
-  }
-  return reply
-    .code(problem.status)
-    .type("application/problem+json")
-    .send({
-      type: "about:blank",
-      title: problem.title,
-      status: problem.status,
-      code: problem.code,
-      ...(problem.errors === undefined ? {} : { errors: problem.errors }),
-    });
-}
-
-const MALFORMED: Problem = {
-  status: 400,
-  code: "malformed",
-  title: "The request could not be read",
-};
-const UNAUTHENTICATED: Problem = {
-  status: 401,
-  code: "unauthenticated",
-  title: "Sign in to continue",
-};
 /** One answer for a wrong password, an unknown address and a locked account (the API's design, section 2). */
 const SIGN_IN_FAILED: Problem = {
   status: 401,
   code: "sign-in-failed",
   title: "The email or password is wrong, or there were too many attempts",
-};
-const CSRF_FAILED: Problem = {
-  status: 403,
-  code: "csrf-failed",
-  title: "The request did not come from the dashboard",
 };
 /** One answer for a link that is unknown, used, past its time or of the other kind (#101). */
 const LINK_INVALID: Problem = {
@@ -138,12 +103,6 @@ const LINK_INVALID: Problem = {
   title: "This link has been used, has expired or is not a link of ours",
 };
 const NEW_PASSWORD = "12 characters or more, and at most 1,024 bytes";
-const busy = (retryAfter: number): Problem => ({
-  status: 503,
-  code: "busy",
-  title: "Too much is being done at once; try again shortly",
-  retryAfter,
-});
 const invalid = (field: string, message: string, allowed?: string): Problem => ({
   status: 422,
   code: "validation-failed",
@@ -211,39 +170,16 @@ function fields(body: unknown, names: readonly string[]): Record<string, unknown
   return record;
 }
 
-/** A lock that was waited for three seconds (the API's design, section 7; P7). */
-const lockTimedOut = (error: unknown): boolean =>
-  (error as { code?: unknown } | null)?.code === "55P03";
-
-/** Whether a request is to the dashboard's API: by the route it matched, or by its path if it matched none. */
-const underApi = (request: FastifyRequest): boolean => {
-  const path = request.routeOptions.url ?? request.url;
-  return path === API_PREFIX || path.startsWith(`${API_PREFIX}/`);
-};
-
 /**
- * Registers the dashboard's routes of this unit under `/api/v1`.
- *
- * **Two things are put on the whole server, not on this unit's routes
- * alone,** so that a route a later unit registers under `/api/v1`, in
- * whatever scope, has them without asking: the forgery check F1 on every
- * request there that changes something, a path that matches no route
- * included; and `Cache-Control: no-store` on every answer there.
- *
- * Returns what later units' routes use: `requireSession` (F2 and F3),
- * and `errorHandler`, for a scope of theirs to set, which answers a full
- * hash gate and a lock waited for too long as 503 `busy`.
+ * Sets signing in up on a server: gives the guard (`guard.ts`) the way to
+ * a request's session, and registers the seven routes of this unit, each
+ * with its role. The forgery checks, the session and the roles are the
+ * guard's, for these routes as for every other under `/api/v1`.
  */
 export async function registerAuth(
   server: FastifyInstance,
   options: AuthOptions,
 ): Promise<{
-  /** The live session of a request, or `undefined` after answering 401 or 403 itself. */
-  requireSession: (
-    request: FastifyRequest,
-    reply: FastifyReply,
-  ) => Promise<LiveSession | undefined>;
-  errorHandler: (error: unknown, request: FastifyRequest, reply: FastifyReply) => FastifyReply;
   /** Resolves when the work begun after an answer (a reset asked for) is over. For tests and for stopping. */
   settled: () => Promise<void>;
 }> {
@@ -281,7 +217,7 @@ export async function registerAuth(
   }
 
   /** N1 to N6. */
-  async function sessionOf(request: FastifyRequest): Promise<LiveSession | "none" | "ended"> {
+  async function find(request: FastifyRequest): Promise<LiveSession | "none" | "ended"> {
     const idHash = presented(request);
     if (idHash === undefined) {
       return "none";
@@ -297,32 +233,7 @@ export async function registerAuth(
     return used.kind === "live" ? used : "ended";
   }
 
-  /** F2 and, for a request that changes something, F3. */
-  async function requireSession(
-    request: FastifyRequest,
-    reply: FastifyReply,
-  ): Promise<LiveSession | undefined> {
-    const session = await sessionOf(request);
-    if (session === "none" || session === "ended") {
-      if (session === "ended") {
-        reply.header("set-cookie", cookie("", 0));
-      }
-      send(reply, UNAUTHENTICATED);
-      return undefined;
-    }
-    if (!SAFE.has(request.method)) {
-      const header = request.headers[CSRF_HEADER];
-      const given =
-        typeof header === "string" && TOKEN.test(header)
-          ? Buffer.from(header, "base64url")
-          : undefined;
-      if (given === undefined || !timingSafeEqual(given, Buffer.from(session.csrfToken))) {
-        send(reply, CSRF_FAILED);
-        return undefined;
-      }
-    }
-    return session;
-  }
+  server.dashboard.attach({ origin, session: find, clearedCookie: cookie("", 0) });
 
   const body = (session: LiveSession) => ({
     user: {
@@ -334,25 +245,6 @@ export async function registerAuth(
     tenant_id: session.tenantId,
     csrf_token: Buffer.from(session.csrfToken).toString("base64url"),
     expires_at: session.expiresAt.toISOString(),
-  });
-
-  // F1: a request that changes something comes from the dashboard's own
-  // pages, or is refused before anything of it is read.
-  server.addHook("onRequest", async (request, reply) => {
-    if (
-      underApi(request) &&
-      !SAFE.has(request.method) &&
-      (origin === undefined || request.headers.origin !== origin)
-    ) {
-      return send(reply, CSRF_FAILED);
-    }
-    return undefined;
-  });
-  // An answer there can hold a forgery token or say who is signed in.
-  server.addHook("onSend", async (request, reply) => {
-    if (underApi(request)) {
-      reply.header("cache-control", "no-store");
-    }
   });
 
   // Work that goes on after its request is answered (section 8, step 2).
@@ -396,321 +288,245 @@ export async function registerAuth(
     return isStaffAddress(email) ? email : undefined;
   };
 
-  const errorHandler = (
-    error: unknown,
-    _request: FastifyRequest,
-    reply: FastifyReply,
-  ): FastifyReply => {
-    if (error instanceof HashGateBusy) {
-      return send(reply, busy(5));
-    }
-    if (lockTimedOut(error)) {
-      return send(reply, busy(1));
-    }
-    const code = (error as { code?: unknown } | null)?.code;
-    const status = (error as { statusCode?: unknown } | null)?.statusCode;
-    if (
-      typeof code === "string" &&
-      code.startsWith("FST_ERR_") &&
-      typeof status === "number" &&
-      status >= 400 &&
-      status < 500
-    ) {
-      return send(reply, MALFORMED);
-    }
-    // A code, never the error's words: they can hold what a request sent.
-    options.log?.({ level: "error", event: "dashboard-unavailable", code: errorCode(error) });
-    return send(reply, {
-      status: 503,
-      code: "unavailable",
-      title: "The request could not be handled; send it again",
-    });
-  };
-
-  await server.register(
-    async (scope) => {
-      scope.setErrorHandler(errorHandler);
-      // A JSON body, or none: a page's code may name the type on a
-      // request that has no body, as signing out has none.
-      // And no other kind of body: one of another type is refused unread.
-      scope.removeAllContentTypeParsers();
-      scope.addContentTypeParser(
-        "application/json",
-        { parseAs: "string", bodyLimit: BODY_LIMIT },
-        (_request, text, done) => {
-          if (text === "") {
-            done(null, undefined);
-            return;
+  await dashboardRoutes(server, (scope) => {
+    scope.post("/auth/sign-in", { config: { role: "public" } }, async (request, reply) => {
+      const given = fields(request.body, ["email", "password"]);
+      if (given === undefined) {
+        return send(reply, MALFORMED);
+      }
+      // P2: in lower case, then held to the rule for a user's address.
+      const email = addressOf(given["email"]);
+      if (email === undefined) {
+        return send(reply, invalid("email", "is not an email address"));
+      }
+      // P1: the same password in another normal form is the same password.
+      const typed = passwordFor(given["password"], "checking");
+      if ("problem" in typed) {
+        return send(reply, invalid("password", "is not a password", "at most 1,024 bytes"));
+      }
+      // S1: counted before any lookup or hash, a successful one too.
+      const counted = await countSourceAttempt(
+        authCross,
+        "sign-in",
+        sha256(sourceOf(request.ip)),
+        now(),
+      );
+      if (!counted.allowed) {
+        return send(reply, rateLimited(counted.retryAfterSeconds));
+      }
+      const user = await findUserByAddress(authCross, email);
+      const state =
+        user === undefined
+          ? undefined
+          : await readPasswordState(app, user.tenantId, user.userId, now());
+      // P3: exactly one hash, whoever is asked about. No transaction is open (P5).
+      let checked = state === undefined || state.locked ? null : state.passwordHash;
+      let matched = await gate.run("sign-in", () =>
+        hasher.verify(typed.password, checked ?? dummy),
+      );
+      if (user === undefined || state === undefined) {
+        // A5, A6: nobody present has the address. One line, without it.
+        options.log?.({ level: "info", event: "sign-in-refused", code: "unknown-address" });
+        return send(reply, SIGN_IN_FAILED);
+      }
+      const id = random();
+      const session = { idHash: sha256(id), csrfToken: random() };
+      // P6: only for a password that matched, and only when the stored
+      // hash is weaker. Made once, however often the judgment is asked.
+      let upgraded: string | undefined;
+      const upgrade = async (): Promise<{ upgradedHash?: string }> => {
+        if (matched && checked !== null && hasher.needsRehash(checked)) {
+          upgraded ??= await gate.run("sign-in", () => hasher.hash(typed.password));
+          return { upgradedHash: upgraded };
+        }
+        return {};
+      };
+      const finish = async () => {
+        const time = now();
+        return finishSignIn(app, user.tenantId, user.userId, { checked, matched }, session, {
+          ...(await upgrade()),
+          ...(time === undefined ? {} : { now: time }),
+        });
+      };
+      let result = await finish();
+      if (result.kind === "changed") {
+        // A11: another hash is stored now. Once more, against it.
+        checked = result.passwordHash;
+        const again = checked;
+        matched = await gate.run("sign-in", () => hasher.verify(typed.password, again));
+        result = await finish();
+      }
+      if (result.kind !== "signed-in") {
+        return send(reply, SIGN_IN_FAILED);
+      }
+      const madeId = result.sessionId;
+      let live: SessionUse;
+      try {
+        // Step 6: the session of the cookie the request came with is
+        // ended, whoever's: one browser does not keep two.
+        const old = presented(request);
+        if (old !== undefined && old !== null) {
+          const before = await findSession(sessionCross, old);
+          if (before !== undefined && before.sessionId !== madeId) {
+            await endSession(app, before.tenantId, before.sessionId, { signOut: false });
           }
-          try {
-            done(null, JSON.parse(text as string));
-          } catch {
-            done(
-              Object.assign(new Error("not JSON"), {
-                code: "FST_ERR_CTP_INVALID_JSON_BODY",
-                statusCode: 400,
-              }),
-            );
+        }
+        live = await useSession(app, user.tenantId, madeId, now());
+      } catch (error) {
+        // The session is made and its cookie will not be sent: ended
+        // again, as far as that can be done, so that none is left that
+        // nobody holds. The sign-in stays in the audit log.
+        await endSession(app, user.tenantId, madeId, { signOut: false }).catch(() => undefined);
+        throw error;
+      }
+      if (live.kind !== "live") {
+        return send(reply, SIGN_IN_FAILED);
+      }
+      reply.header("set-cookie", cookie(id.toString("base64url"), SESSION.totalMs / 1000));
+      return reply.code(200).send(body(live));
+    });
+
+    // Counted for its session and never refused by the count: a session
+    // somebody else is hammering can still be ended by its owner (L9).
+    scope.post(
+      "/auth/sign-out",
+      { config: { role: "agent", neverLimited: true } },
+      async (request, reply) => {
+        const session = sessionOf(request);
+        await endSession(app, session.tenantId, session.sessionId, { signOut: true });
+        reply.header("set-cookie", cookie("", 0));
+        return reply.code(204).send();
+      },
+    );
+
+    /**
+     * Section 7: an invitation accepted, or a reset confirmed. One path
+     * for both; one answer, 410, for every link that cannot be used.
+     */
+    const confirm = (kind: LinkKind) => async (request: FastifyRequest, reply: FastifyReply) => {
+      const given = fields(request.body, ["token", "password"]);
+      if (given === undefined) {
+        return send(reply, MALFORMED);
+      }
+      const token = given["token"];
+      if (typeof token !== "string" || !TOKEN.test(token)) {
+        return send(reply, invalid("token", "is not a link's token"));
+      }
+      const typed = passwordFor(given["password"], "setting");
+      if ("problem" in typed) {
+        // T2: the link is not used by a password that cannot be set.
+        return send(reply, invalid("password", "cannot be used as a password", NEW_PASSWORD));
+      }
+      const tokenHash = sha256(Buffer.from(token, "base64url"));
+      const link = await findLink(authCross, tokenHash);
+      // Step 3: no hash is made for a link that cannot be used, so a
+      // made-up token costs no memory.
+      if (link === undefined || !(await readLink(app, link.tenantId, link.tokenId, kind, now()))) {
+        return send(reply, LINK_INVALID);
+      }
+      const passwordHash = await gate.run("other", () => hasher.hash(typed.password));
+      const used = await useLink(
+        app,
+        link.tenantId,
+        link.tokenId,
+        kind,
+        tokenHash,
+        passwordHash,
+        now(),
+      );
+      return used ? reply.code(204).send() : send(reply, LINK_INVALID);
+    };
+    scope.post("/auth/invitations/accept", { config: { role: "public" } }, confirm("invitation"));
+    scope.post("/auth/password-reset/confirm", { config: { role: "public" } }, confirm("reset"));
+
+    // Section 8. The answer is sent before anybody is looked up, so that
+    // neither its words nor its time say whether the address is a user's.
+    scope.post(
+      "/auth/password-reset/request",
+      {
+        config: { role: "public" },
+        onResponse: async (request) => {
+          const work = (request as { [LATER]?: () => Promise<unknown> })[LATER];
+          if (work !== undefined) {
+            afterAnswer(work);
           }
         },
-      );
-
-      scope.post("/auth/sign-in", { bodyLimit: BODY_LIMIT }, async (request, reply) => {
-        const given = fields(request.body, ["email", "password"]);
+      },
+      async (request, reply) => {
+        const given = fields(request.body, ["email"]);
         if (given === undefined) {
           return send(reply, MALFORMED);
         }
-        // P2: in lower case, then held to the rule for a user's address.
         const email = addressOf(given["email"]);
         if (email === undefined) {
           return send(reply, invalid("email", "is not an email address"));
         }
-        // P1: the same password in another normal form is the same password.
-        const typed = passwordFor(given["password"], "checking");
-        if ("problem" in typed) {
-          return send(reply, invalid("password", "is not a password", "at most 1,024 bytes"));
-        }
-        // S1: counted before any lookup or hash, a successful one too.
         const counted = await countSourceAttempt(
           authCross,
-          "sign-in",
+          "reset-request",
           sha256(sourceOf(request.ip)),
           now(),
         );
         if (!counted.allowed) {
-          return send(reply, {
-            status: 429,
-            code: "rate-limited",
-            title: "Too many attempts; try again later",
-            retryAfter: counted.retryAfterSeconds,
-          });
+          return send(reply, rateLimited(counted.retryAfterSeconds));
         }
-        const user = await findUserByAddress(authCross, email);
-        const state =
-          user === undefined
-            ? undefined
-            : await readPasswordState(app, user.tenantId, user.userId, now());
-        // P3: exactly one hash, whoever is asked about. No transaction is open (P5).
-        let checked = state === undefined || state.locked ? null : state.passwordHash;
-        let matched = await gate.run("sign-in", () =>
-          hasher.verify(typed.password, checked ?? dummy),
-        );
-        if (user === undefined || state === undefined) {
-          // A5, A6: nobody present has the address. One line, without it.
-          options.log?.({ level: "info", event: "sign-in-refused", code: "unknown-address" });
-          return send(reply, SIGN_IN_FAILED);
-        }
-        const id = random();
-        const session = { idHash: sha256(id), csrfToken: random() };
-        // P6: only for a password that matched, and only when the stored
-        // hash is weaker. Made once, however often the judgment is asked.
-        let upgraded: string | undefined;
-        const upgrade = async (): Promise<{ upgradedHash?: string }> => {
-          if (matched && checked !== null && hasher.needsRehash(checked)) {
-            upgraded ??= await gate.run("sign-in", () => hasher.hash(typed.password));
-            return { upgradedHash: upgraded };
+        (request as { [LATER]?: () => Promise<unknown> })[LATER] = async () => {
+          const user = await findUserByAddress(authCross, email);
+          if (user !== undefined) {
+            await requestReset(app, user.tenantId, user.userId, now());
           }
-          return {};
         };
-        const finish = async () => {
-          const time = now();
-          return finishSignIn(app, user.tenantId, user.userId, { checked, matched }, session, {
-            ...(await upgrade()),
-            ...(time === undefined ? {} : { now: time }),
-          });
-        };
-        let result = await finish();
-        if (result.kind === "changed") {
-          // A11: another hash is stored now. Once more, against it.
-          checked = result.passwordHash;
-          const again = checked;
-          matched = await gate.run("sign-in", () => hasher.verify(typed.password, again));
-          result = await finish();
-        }
-        if (result.kind !== "signed-in") {
-          return send(reply, SIGN_IN_FAILED);
-        }
-        const madeId = result.sessionId;
-        let live: SessionUse;
-        try {
-          // Step 6: the session of the cookie the request came with is
-          // ended, whoever's: one browser does not keep two.
-          const old = presented(request);
-          if (old !== undefined && old !== null) {
-            const before = await findSession(sessionCross, old);
-            if (before !== undefined && before.sessionId !== madeId) {
-              await endSession(app, before.tenantId, before.sessionId, { signOut: false });
-            }
-          }
-          live = await useSession(app, user.tenantId, madeId, now());
-        } catch (error) {
-          // The session is made and its cookie will not be sent: ended
-          // again, as far as that can be done, so that none is left that
-          // nobody holds. The sign-in stays in the audit log.
-          await endSession(app, user.tenantId, madeId, { signOut: false }).catch(() => undefined);
-          throw error;
-        }
-        if (live.kind !== "live") {
-          return send(reply, SIGN_IN_FAILED);
-        }
-        reply.header("set-cookie", cookie(id.toString("base64url"), SESSION.totalMs / 1000));
-        return reply.code(200).send(body(live));
-      });
+        return reply.code(202).send({ status: "accepted" });
+      },
+    );
 
-      scope.post("/auth/sign-out", async (request, reply) => {
-        const session = await requireSession(request, reply);
-        if (session === undefined) {
-          return reply;
-        }
-        await endSession(app, session.tenantId, session.sessionId, { signOut: true });
-        reply.header("set-cookie", cookie("", 0));
-        return reply.code(204).send();
-      });
-
-      /**
-       * Section 7: an invitation accepted, or a reset confirmed. One path
-       * for both; one answer, 410, for every link that cannot be used.
-       */
-      const confirm = (kind: LinkKind) => async (request: FastifyRequest, reply: FastifyReply) => {
-        const given = fields(request.body, ["token", "password"]);
-        if (given === undefined) {
-          return send(reply, MALFORMED);
-        }
-        const token = given["token"];
-        if (typeof token !== "string" || !TOKEN.test(token)) {
-          return send(reply, invalid("token", "is not a link's token"));
-        }
-        const typed = passwordFor(given["password"], "setting");
-        if ("problem" in typed) {
-          // T2: the link is not used by a password that cannot be set.
-          return send(reply, invalid("password", "cannot be used as a password", NEW_PASSWORD));
-        }
-        const tokenHash = sha256(Buffer.from(token, "base64url"));
-        const link = await findLink(authCross, tokenHash);
-        // Step 3: no hash is made for a link that cannot be used, so a
-        // made-up token costs no memory.
-        if (
-          link === undefined ||
-          !(await readLink(app, link.tenantId, link.tokenId, kind, now()))
-        ) {
-          return send(reply, LINK_INVALID);
-        }
-        const passwordHash = await gate.run("other", () => hasher.hash(typed.password));
-        const used = await useLink(
-          app,
-          link.tenantId,
-          link.tokenId,
-          kind,
-          tokenHash,
-          passwordHash,
-          now(),
-        );
-        return used ? reply.code(204).send() : send(reply, LINK_INVALID);
-      };
-      scope.post("/auth/invitations/accept", confirm("invitation"));
-      scope.post("/auth/password-reset/confirm", confirm("reset"));
-
-      // Section 8. The answer is sent before anybody is looked up, so that
-      // neither its words nor its time say whether the address is a user's.
-      scope.post(
-        "/auth/password-reset/request",
-        {
-          onResponse: async (request) => {
-            const work = (request as { [LATER]?: () => Promise<unknown> })[LATER];
-            if (work !== undefined) {
-              afterAnswer(work);
-            }
-          },
-        },
-        async (request, reply) => {
-          const given = fields(request.body, ["email"]);
-          if (given === undefined) {
-            return send(reply, MALFORMED);
-          }
-          const email = addressOf(given["email"]);
-          if (email === undefined) {
-            return send(reply, invalid("email", "is not an email address"));
-          }
-          const counted = await countSourceAttempt(
-            authCross,
-            "reset-request",
-            sha256(sourceOf(request.ip)),
-            now(),
-          );
-          if (!counted.allowed) {
-            return send(reply, {
-              status: 429,
-              code: "rate-limited",
-              title: "Too many attempts; try again later",
-              retryAfter: counted.retryAfterSeconds,
-            });
-          }
-          (request as { [LATER]?: () => Promise<unknown> })[LATER] = async () => {
-            const user = await findUserByAddress(authCross, email);
-            if (user !== undefined) {
-              await requestReset(app, user.tenantId, user.userId, now());
-            }
-          };
-          return reply.code(202).send({ status: "accepted" });
-        },
+    // Section 8; K7. A wrong current password is a failure like a wrong
+    // one at sign-in, and the route is refused while the account is locked.
+    scope.post("/auth/password", { config: { role: "agent" } }, async (request, reply) => {
+      const session = sessionOf(request);
+      const given = fields(request.body, ["current_password", "new_password"]);
+      if (given === undefined) {
+        return send(reply, MALFORMED);
+      }
+      const current = passwordFor(given["current_password"], "checking");
+      if ("problem" in current) {
+        return send(reply, invalid("current_password", "is not a password"));
+      }
+      const next = passwordFor(given["new_password"], "setting");
+      if ("problem" in next) {
+        return send(reply, invalid("new_password", "cannot be used as a password", NEW_PASSWORD));
+      }
+      const WRONG = invalid("current_password", "is wrong, or there were too many attempts");
+      const state = await readPasswordState(app, session.tenantId, session.user.id, now());
+      const checked = state === undefined || state.locked ? null : state.passwordHash;
+      const matched = await gate.run("other", () =>
+        hasher.verify(current.password, checked ?? dummy),
       );
+      const newHash =
+        matched && checked !== null
+          ? await gate.run("other", () => hasher.hash(next.password))
+          : undefined;
+      const result = await finishPasswordChange(
+        app,
+        session.tenantId,
+        session.user.id,
+        session.sessionId,
+        { checked, matched },
+        newHash,
+        now(),
+      );
+      if (result.kind === "no-session") {
+        // The session ended while the password was being checked.
+        reply.header("set-cookie", cookie("", 0));
+        return send(reply, UNAUTHENTICATED);
+      }
+      // A hash that changed meanwhile is answered as a wrong one, and is not counted.
+      return result.kind === "stored" ? reply.code(204).send() : send(reply, WRONG);
+    });
 
-      // Section 8; K7. A wrong current password is a failure like a wrong
-      // one at sign-in, and the route is refused while the account is locked.
-      scope.post("/auth/password", async (request, reply) => {
-        const session = await requireSession(request, reply);
-        if (session === undefined) {
-          return reply;
-        }
-        const given = fields(request.body, ["current_password", "new_password"]);
-        if (given === undefined) {
-          return send(reply, MALFORMED);
-        }
-        const current = passwordFor(given["current_password"], "checking");
-        if ("problem" in current) {
-          return send(reply, invalid("current_password", "is not a password"));
-        }
-        const next = passwordFor(given["new_password"], "setting");
-        if ("problem" in next) {
-          return send(reply, invalid("new_password", "cannot be used as a password", NEW_PASSWORD));
-        }
-        const WRONG = invalid("current_password", "is wrong, or there were too many attempts");
-        const state = await readPasswordState(app, session.tenantId, session.user.id, now());
-        const checked = state === undefined || state.locked ? null : state.passwordHash;
-        const matched = await gate.run("other", () =>
-          hasher.verify(current.password, checked ?? dummy),
-        );
-        const newHash =
-          matched && checked !== null
-            ? await gate.run("other", () => hasher.hash(next.password))
-            : undefined;
-        const result = await finishPasswordChange(
-          app,
-          session.tenantId,
-          session.user.id,
-          session.sessionId,
-          { checked, matched },
-          newHash,
-          now(),
-        );
-        if (result.kind === "no-session") {
-          // The session ended while the password was being checked.
-          reply.header("set-cookie", cookie("", 0));
-          return send(reply, UNAUTHENTICATED);
-        }
-        // A hash that changed meanwhile is answered as a wrong one, and is not counted.
-        return result.kind === "stored" ? reply.code(204).send() : send(reply, WRONG);
-      });
-
-      scope.get("/session", async (request, reply) => {
-        const session = await requireSession(request, reply);
-        if (session === undefined) {
-          return reply;
-        }
-        return reply.code(200).send(body(session));
-      });
-    },
-    { prefix: API_PREFIX },
-  );
-  return { requireSession, errorHandler, settled };
+    scope.get("/session", { config: { role: "agent" } }, async (request, reply) =>
+      reply.code(200).send(body(sessionOf(request))),
+    );
+  });
+  return { settled };
 }

@@ -212,3 +212,29 @@ The alternative weighed in the plan of M4, pages rendered by `apps/api`
 with no second framework, was not chosen: it would have fewer
 dependencies, and would put the screens and the routes that guard them
 in one process, where a mistake in a page could reach the database.
+
+## Amendment of 2026-12-18: the OpenAPI file is not generated
+
+Decided by the agent in M4 unit U5 (`design/notes/m4-u5-roles-and-routes.md`);
+row 71 of `decisions-needed.md` asks the maintainer.
+
+This record said that routes are validated by schemas and that the
+OpenAPI file is generated from them. Neither was built. Each route
+checks its own body in code, so that it can give the exact answers the
+API's design asks for (an unknown field is 400, a value out of range is
+422 naming its field, one answer whatever the reason where a reason
+would tell an attacker something); there are no schemas to generate
+from, and adding them to every route to produce a file would be a
+second description of the same thing.
+
+- **The file is written by hand, beside the code.** The script that
+  wrote it in the design phase is deleted: in U4 the file was changed
+  without it, and two sources had drifted.
+- **A test holds the routes to the file:** every route the API serves
+  is in it with the same method, path and role, and the file lists the
+  answers the guard can give each; every operation in the file, built
+  or not, has a role, its security schemes and those answers.
+- **What is lost:** nothing holds the shape of a request's or an
+  answer's body to the file. A body's fields can be changed in code and
+  not in the file, and only a reader would notice.
+
