@@ -3,7 +3,8 @@
 Status: written by the agent on 2026-12-18, **before any code**, as the
 plan asks for a rule about who may see what. Reviewed the same day
 (`reviews/2026-12-18-design-m4-u5-roles-and-routes.md`: one High
-finding and seven Medium, all answered in this text). Issue #399. Stories: US-D1
+finding and seven Medium, all answered in this text; a narrow second
+review found the High one fixed and five new Medium, answered too). Issue #399. Stories: US-D1
 (2), US-D7 (2); NFR-S1, NFR-S8. Decisions: ADR 0008 (and its
 amendments), ADR 0002; the API's design, section 5 (#115). Findings it
 answers in part: #231 (S39, S44).
@@ -80,6 +81,18 @@ options, as the OpenAPI file's `x-role` has it:
   scope made earlier. If signing in is not set up (the API was built
   without its database for it), every `agent` and `owner` route
   answers 503: closed, not open.
+- **"Under `/api/v1`" is decided by the route's own pattern:** it is
+  `/api/v1/` and more. Three kinds of route are refused at
+  registration, so that no path under `/api/v1` is served by a pattern
+  that is not: one outside it with a `*`; one outside it whose fixed
+  part, before its first parameter, is the beginning of `/api/v1/` (as
+  `/:a/:b` and `/api/:v/x` are); and one that is `/api/v1` itself or
+  ends in a slash, which the server would also serve under a second
+  spelling that the list would not hold.
+- **A path under `/api/v1` that matches no route** is answered by the
+  same hook, 404 `not-found`, after G1 (by the request's path, since
+  there is no pattern): a scope's own not-found handler never runs
+  there.
 - A route outside `/api/v1` (the webhook, the two health routes)
   declares nothing; none of the checks applies to it, and the
   inventory counts it as `public` (I4).
@@ -105,8 +118,8 @@ is given the session.
 | G2 | A live session (F2; N1 to N6) | `agent` and `owner` routes | 401 `unauthenticated` |
 | G3 | The session's forgery token (F3) | `agent` and `owner` routes, on a request that is not a GET, HEAD or OPTIONS | 403 `csrf-failed` |
 | G4 | The session's count (section 6) | `agent` and `owner` routes, **but not `signOut`** | 429 `rate-limited`, `Retry-After` |
-| G6 | Each identifier in the path has the form of one | Every route with a parameter | 404 `not-found`, with no lookup |
 | G5 | The user is an owner | `owner` routes | 403 `forbidden-role` |
+| G6 | Each identifier in the path has the form of one | Every route with a parameter | 404 `not-found`, with no lookup |
 
 Then the route: 400 or 422 for its body, 404 for what is not in the
 tenant.
@@ -117,7 +130,7 @@ tenant.
 - **G4 before G5:** a refused request is counted like any other.
 - **`signOut` is counted and never refused by the count:** a session
   somebody else is hammering can still be ended by its owner.
-- G6 comes last, after G5. A database fault in G2 is answered by the
+- A database fault in G2 is answered by the
   scope's error handler like any other fault of the route.
 - A `public` route has G1 only, and no session is looked up for it,
   cookie or not. (Sign-in reads the cookie itself, to end the session
@@ -137,12 +150,19 @@ tenant.
 | C6 | A request that changes something, signed in, without the token, on an `owner` route as an agent | 403 `csrf-failed`: G3 comes before G5 |
 | C7 | A `public` route with a live cookie | Runs as for anybody; the session is not used and not counted |
 | C8 | A GET on an `owner` route as an agent | 403 `forbidden-role` |
+| C9 | An `agent` or `owner` route on a server built without signing in | 503 `unavailable`; a `public` route runs |
+| C10 | A request that matches a route under `/api/v1` with no role (put there past the refusal, as only a test can) | 503 `unavailable`, a log line; its code does not run |
+| C11 | A route refused at registration: no role; `/*`; `/:a/:b`; `/api/:v/x`; `/api/v1`; `/api/v1/things/` | The server does not start |
+| C12 | A path under `/api/v1` that matches nothing, in a scope with a not-found handler of its own | 404 `not-found` from the hook; without an `Origin`, on a request that changes something, 403 |
 
 ## 4. The route inventory, and the OpenAPI file
 
-The server keeps a list of every route registered on it (written by
-the same hook that refuses an undeclared one, so nothing registered
-escapes it). One test builds the API as `main.ts` builds it and reads
+The server keeps a list of every route registered on it, written by
+the hook that refuses an undeclared one. **The list and the checks
+come from hooks with the same reach,** so I8 below cannot find a route
+that both miss; what makes that set empty is where the hooks are put
+(section 2), which the narrow review checked by reading the server's
+source and no test proves. One test builds the API as `main.ts` builds it and reads
 that list. It fails when:
 
 | | Rule |
@@ -199,9 +219,11 @@ route takes a tenant from the request.
 - **A path identifier that has not the form of one (a UUID) is 404
   before anything is looked up** (G6), so that a malformed value never
   reaches the database as a fault.
-- **An identifier in a body or a query** that names nothing in the
-  tenant, another tenant's row included, is 422 naming its field, one
-  answer for both. The unit that adds the first such route tests it.
+- **An identifier in a body or a query** is not this unit's: the
+  API's design, section 2, has 404 for another tenant's resource, and
+  the unit that adds the first such route settles whether a field
+  naming nothing is that 404 or a 422 naming the field. Either way,
+  nothing and another tenant's are one answer.
 
 The inventory test holds a table: for each route with a parameter, a
 case **that the test itself runs**: called as tenant A with an

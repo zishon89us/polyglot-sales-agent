@@ -70,3 +70,56 @@ the author only.**
 | D11 | Low | Fixed: L6, L8; row 71 says N times |
 | D12 | Low | Fixed: section 8 |
 | D13 | Note | Said in sections 1 and 4 |
+
+---
+
+## The narrow second review, of D1 only
+
+By a second independent agent, on the note after the changes above;
+read only. As handed back, not edited.
+
+# Narrow review: D1
+
+**D1: fixed in the note.** I found no new High; six smaller findings below. Everything is from reading source; nothing was executed.
+
+Evidence (Fastify 5.12.8):
+- **Reach:** a child scope copies the parent's `onRoute` and `onRequest` lists when it is created (`hooks.js` `buildHooks`, `plugin-override.js`). Hooks put on the root in `createApiServer` therefore reach every later scope, at any prefix.
+- **Registration:** `get/post/all/route` and method arrays all pass through `route()`, which runs `this[kHooks].onRoute` (`route.js`). The hook gets a method array once, so it must expand it.
+- **Request time:** lifecycle hooks are bound at `preReady` from the scope's list, for routes and for the not-found context (`four-oh-four.js`).
+- **Path variants:** `server.ts` sets no `caseSensitive`, `ignoreTrailingSlash` or `rewriteUrl`. Keyed on the matched route's config, a variant either hits the same gated context or is 404. Constraint routes still fire `onRoute`.
+- **503 with signing in not set up:** sound. `main.ts` always sets it up, so only a dedicated test would exercise it (N6).
+
+| ID | Sev | Where | What | Suggested change |
+|---|---|---|---|---|
+| N1 | Medium | §2 "A route outside `/api/v1`" | A pattern outside the prefix that serves paths under it (`/*`, `/:a/:b/x`, `/api/:v/x`) is exempt from every request-time check. Only I4, a test, catches it. | Refuse at registration any route outside `/api/v1` whose static part before the first `:` or `*` is a prefix of `/api/v1/`. Define "under" as `/api/v1` or `/api/v1/…`. |
+| N2 | Medium | §1, §2 | A prefixed scope may set its own not-found handler. It fires no `onRoute`, has no role, is not in the list, and runs with G1 only. | Have the root hook answer 404 itself when `request.is404` under `/api/v1`. Say the no-role 503 skips `is404`, and that G1 on a 404 keys on the URL. |
+| N3 | Medium | I8, §4 opening | The list comes from the hook with the same reach as the gate, so I8 cannot find a route both miss. The trailing-slash twin of a `/` route in a prefixed scope skips `onRoute` (`prefixing: true`); it is gated but unlisted. | Drop "nothing registered escapes it". Cross-check the list against `printRoutes()`, or forbid `/` routes in prefixed scopes. |
+| N4 | Medium | §3 table | "In this order" with G6 above G5 contradicts "G6 comes last" and C2. | Move the G6 row below G5. |
+| N5 | Medium | §5, §8 | 422 for a body or query identifier contradicts `api.md` §2 ("another tenant: 404") and US-D1 (2). §8 does not list §2. `listSlots` (required query `service_id`) lists neither 422 nor 404. | Record it as a decision, add §2 to §8, add 422 to `listSlots`. |
+| N6 | Low | §2, §7 | The 503-when-not-set-up rule has no table row, so no test. | Add a C9 row. |
+
+Sound as written:
+- **G6 after G5:** leaks nothing; 401 and 403 come first.
+- **`signOut` exemption:** it ends the session, so the count cannot grow. O3 makes it list a 429 it never gives, which is harmless.
+- **Deleting the scripts:** feasible. `names-check.ts` already reads the five enums from the YAML (lines 187–191); lines 146 and 194–218 and their tests go. The link check skips reviews, and neither `Makefile` nor `package.json` names the scripts.
+- **O1–O4:** no unplanned violation in the 57 operations.
+
+Not checked:
+- Any behaviour by execution.
+- Every non-GET `security` block for `csrfToken`; I confirmed `signOut` only.
+- find-my-way internals.
+- The other Medium/Low answers.
+- `decisions-needed.md` row 71.
+
+### Author's response to the narrow review
+
+**Checked by the author only.**
+
+| ID | Severity | Response |
+| --- | --- | --- |
+| N1 | Medium | Fixed: section 2 defines "under `/api/v1`" and refuses three kinds of route at registration; case C11 |
+| N2 | Medium | Fixed: the hook answers a path under `/api/v1` that matches nothing itself; case C12 |
+| N3 | Medium | Fixed: the claim is dropped and its limit said (section 4); a route that is `/api/v1` itself or ends in a slash is refused at registration, so there is no second spelling |
+| N4 | Medium | Fixed: the row is moved |
+| N5 | Medium | Withdrawn: the 422 rule is taken out of this note; the API's design keeps its 404, and the unit that adds the first such route settles a field that names nothing |
+| N6 | Low | Fixed: cases C9 and C10 |
