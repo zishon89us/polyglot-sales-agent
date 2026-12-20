@@ -148,8 +148,14 @@ afterAll(async () => {
 
 describe("the dashboard in front of the API (M4 unit U6)", () => {
   test("its page is served under its policy, and the API answers through it: nobody is signed in, and a wrong sign-in from the dashboard's own origin is a wrong sign-in, not a forgery", async () => {
-    const deadline = Date.now() + 20_000;
-    while (!running["dashboard"]?.output.includes('"event":"listening"')) {
+    // Both must be up: the dashboard answers 503 for an API that is not listening yet.
+    const deadline = Date.now() + 30_000;
+    const apiReady = async (): Promise<boolean> =>
+      fetch(`http://127.0.0.1:${settings["PSA_API_PORT"]}/readyz`).then(
+        (response) => response.ok,
+        () => false,
+      );
+    while (!running["dashboard"]?.output.includes('"event":"listening"') || !(await apiReady())) {
       expect(Date.now(), running["dashboard"]?.output).toBeLessThan(deadline);
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
