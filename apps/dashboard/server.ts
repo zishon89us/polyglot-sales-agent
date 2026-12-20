@@ -4,7 +4,7 @@
 // first: `pnpm --filter @polyglot-sales-agent/dashboard run build`.
 
 import { errorCode, logTo } from "@polyglot-sales-agent/core";
-import { readConfig } from "./server/config.ts";
+import { ConfigError, readConfig } from "./server/config.ts";
 import { takeConsole } from "./server/console.ts";
 import { createDashboardServer } from "./server/serve.ts";
 
@@ -20,6 +20,13 @@ try {
   const app = next({ dev: false, dir: import.meta.dirname });
   await app.prepare();
   const server = createDashboardServer({ config, log, framework: app.getRequestHandler() });
+  // A port that is taken, or a host that is not this machine's, comes as an
+  // event and not as something thrown. Without this the framework's own
+  // listener for uncaught errors prints it and the process ends as if well.
+  server.on("error", (error) => {
+    log({ level: "error", event: "could-not-start", code: errorCode(error) });
+    process.exit(1);
+  });
   server.listen(config.port, config.host, () => {
     log({ level: "info", event: "listening", n: { port: config.port } });
   });
@@ -33,8 +40,11 @@ try {
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
 } catch (error) {
-  // A wrong setting is named by its setting, never by its value.
   log({ level: "error", event: "could-not-start", code: errorCode(error) });
-  process.stderr.write(`${error instanceof Error ? error.message : "could not start"}\n`);
+  // A wrong setting is named by its setting, never by its value. Any other
+  // error's words are the framework's, and can hold a path: the code alone.
+  if (error instanceof ConfigError) {
+    process.stderr.write(`${error.message}\n`);
+  }
   process.exit(1);
 }

@@ -20,7 +20,10 @@ function files(directory: string): string[] {
   });
 }
 const SOURCES = files(APP)
-  .filter((path) => /\.(ts|tsx|css|json)$/.test(path) && !path.endsWith("next-env.d.ts"))
+  .filter(
+    (path) =>
+      /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|css|json)$/.test(path) && !path.endsWith("next-env.d.ts"),
+  )
   .map((path) => ({
     name: relative(APP, path).split(sep).join("/"),
     text: readFileSync(path, "utf8"),
@@ -98,7 +101,7 @@ const IMPORT = /(?:from\s+|import\s*\(\s*|require\s*\(\s*|import\s+)["']([^"']+)
 function importProblems(sources: readonly { name: string; text: string }[]): string[] {
   const problems: string[] = [];
   for (const { name, text } of sources) {
-    if (isTest(name) || !/\.tsx?$/.test(name)) {
+    if (isTest(name) || !/\.[cm]?[jt]sx?$/.test(name)) {
       continue;
     }
     const server = name === "server.ts" || name.startsWith("server/");
@@ -113,6 +116,9 @@ function importProblems(sources: readonly { name: string; text: string }[]): str
         const reached = resolve(APP, name, "..", target);
         if (reached !== APP && !reached.startsWith(APP + sep)) {
           problems.push(`${name}: reaches out of the dashboard`);
+        } else if (isTest(relative(APP, reached).split(sep).join("/"))) {
+          // What the tests may do, the app may not borrow.
+          problems.push(`${name}: imports a file of the tests`);
         }
       }
     }
@@ -173,6 +179,13 @@ describe("the checks fail when they should", () => {
     ["a style prop", "<p style={{ color: value }}>x</p>"],
   ])("X2: %s", (_word, text) => {
     expect(markupProblems(one("components/a.tsx", text))).toHaveLength(1);
+  });
+
+  test("a file the type check does not read is read here all the same, and there is none today", () => {
+    expect(
+      markupProblems(one("components/a.jsx", "<p dangerouslySetInnerHTML={x} />")),
+    ).toHaveLength(1);
+    expect(SOURCES.filter((source) => /\.[cm]?jsx?$/.test(source.name))).toEqual([]);
   });
 
   test("X2: a spread into an element, and not one into a function's arguments or an object", () => {
@@ -237,6 +250,17 @@ describe("the checks fail when they should", () => {
       "app/a/page.tsx",
       'import { x } from "../../../../packages/db/src/index.ts";',
       "reaches out of the dashboard",
+    ],
+    ["app/page.tsx", 'import { raw } from "../test/harness.ts";', "imports a file of the tests"],
+    [
+      "components/a.jsx",
+      'import { x } from "../browser/pages.browser.ts";',
+      "imports a file of the tests",
+    ],
+    [
+      "components/a.mjs",
+      'import { x } from "@polyglot-sales-agent/db";',
+      "imports @polyglot-sales-agent/db",
     ],
   ])("%s: %s", (name, text, problem) => {
     expect(importProblems(one(name, text))).toEqual([`${name}: ${problem}`]);

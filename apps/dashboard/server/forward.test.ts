@@ -15,7 +15,9 @@ import {
   type StandIn,
   standIn,
 } from "../test/harness.ts";
-import { framing, outgoingHeaders } from "./forward.ts";
+import { framing, hostHeader, outgoingHeaders } from "./forward.ts";
+import { pagePolicy } from "./headers.ts";
+import { NOT_FOR_THE_FRAMEWORK } from "./serve.ts";
 
 let api: StandIn | undefined;
 let front: Dashboard | undefined;
@@ -75,6 +77,22 @@ describe("what is sent to the API (F1, F3, F4, F6, F7)", () => {
         "",
       ].join(CRLF),
     ]);
+  });
+
+  test("F1: the target goes byte for byte: nothing encoded is decoded, and no dot is resolved", async () => {
+    const { api, front } = await pair();
+    const target = "/api/v1/%41%2e%2E/%2Fx/./y/../z?q=%20%41&r=a+b";
+    await raw(front, request(`GET ${target} HTTP/1.1`));
+    expect(headOf(api.received()[0] ?? "").line).toBe(`GET ${target} HTTP/1.1`);
+  });
+
+  test("F3: the host the API is sent is its own, an IPv6 address in brackets, and no port that is the scheme's own", () => {
+    expect(hostHeader({ secure: false, hostname: "api", port: 3000 })).toBe("api:3000");
+    expect(hostHeader({ secure: false, hostname: "api", port: 80 })).toBe("api");
+    expect(hostHeader({ secure: true, hostname: "api", port: 443 })).toBe("api");
+    expect(hostHeader({ secure: true, hostname: "api", port: 80 })).toBe("api:80");
+    expect(hostHeader({ secure: false, hostname: "::1", port: 3000 })).toBe("[::1]:3000");
+    expect(hostHeader({ secure: false, hostname: "::1", port: 80 })).toBe("[::1]");
   });
 
   test("P2, P3: what came in the forwarding header stays, in order, and the socket's address is put last; an empty one counts as none", async () => {
@@ -150,6 +168,7 @@ describe("what is sent to the API (F1, F3, F4, F6, F7)", () => {
           "Trailer: x-a",
           "Keep-Alive: timeout=5",
           "Proxy-Authorization: Basic eDp5",
+          "Proxy-Authenticate: Basic",
           "Proxy-Connection: keep-alive",
           "Expect: 100-continue",
           "Host: other.example.com",
@@ -474,6 +493,40 @@ describe("what comes back (F8, F9, F11, F12, F13)", () => {
     expect(sent.ended).toBe(true);
   });
 
+  test("an answer Node will not write, a status below 100, is 503 and not a request left hanging", async () => {
+    const { front } = await pair(() => `HTTP/1.1 099 Odd${CRLF}Content-Length: 0${CRLF}${CRLF}`);
+    const began = Date.now();
+    const sent = await raw(front, request("GET /api/v1/x HTTP/1.1"));
+    expect(Date.now() - began).toBeLessThan(700);
+    expect(sent.status).toBe(503);
+    expect(JSON.parse(sent.body)).toEqual(UNAVAILABLE);
+    expect(front.lines).toEqual([
+      { level: "error", event: "api-unreachable", code: "ERR_HTTP_INVALID_STATUS_CODE" },
+    ]);
+  });
+
+  test("the headers of an answer that are one hop's are not passed back", async () => {
+    const { front } = await pair(() =>
+      [
+        "HTTP/1.1 407 Proxy Authentication Required",
+        "Proxy-Authenticate: Basic",
+        "Trailer: x-a",
+        "Upgrade: h2c",
+        "X-Kept: yes",
+        "Content-Length: 0",
+        "Connection: close",
+        "",
+        "",
+      ].join(CRLF),
+    );
+    const sent = await raw(front, request("GET /api/v1/x HTTP/1.1"));
+    expect(sent.status).toBe(407);
+    expect(sent.headers["x-kept"]).toEqual(["yes"]);
+    for (const name of ["proxy-authenticate", "trailer", "upgrade"]) {
+      expect(sent.headers[name], name).toBeUndefined();
+    }
+  });
+
   test("P13: with the API not listening, 503 in the API's own words, and one log line with a code and nothing of the request", async () => {
     const gone = await standIn();
     await gone.close();
@@ -508,7 +561,10 @@ describe("what comes back (F8, F9, F11, F12, F13)", () => {
     const { front } = await pair(
       () => `HTTP/1.1 200 OK${CRLF}Content-Length: 100${CRLF}${CRLF}half`,
     );
+    const began = Date.now();
     const short = await raw(front, request("GET /api/v1/x HTTP/1.1"));
+    // The connection is closed on the client at once: it is not left to wait for the rest.
+    expect(Date.now() - began).toBeLessThan(700);
     expect(short.status).toBe(200);
     // The length promised is the API's, and the body is short of it: the client can tell.
     expect(short.headers["content-length"]).toEqual(["100"]);
@@ -520,7 +576,9 @@ describe("what comes back (F8, F9, F11, F12, F13)", () => {
     const chunked = await pair(
       () => `HTTP/1.1 200 OK${CRLF}Transfer-Encoding: chunked${CRLF}${CRLF}4${CRLF}half${CRLF}`,
     );
+    const cutAt = Date.now();
     const cut = await raw(chunked.front, request("GET /api/v1/x HTTP/1.1"));
+    expect(Date.now() - cutAt).toBeLessThan(700);
     expect(cut.status).toBe(200);
     expect(cut.text.endsWith(`0${CRLF}${CRLF}`)).toBe(false);
     // And one that ends is ended.
@@ -639,7 +697,74 @@ describe("what comes back (F8, F9, F11, F12, F13)", () => {
   });
 });
 
+describe("what the framework is given", () => {
+  test("none of the headers a proxy would be believed for, and the answer's own policy in place of any the browser sent", async () => {
+    const { front } = await pair();
+    const sent = await raw(
+      front,
+      request("GET /some-page HTTP/1.1", [
+        "Forwarded: for=203.0.113.9",
+        "X-Forwarded-For: 203.0.113.9",
+        "X-Forwarded-Host: evil.example.com",
+        "X-Forwarded-Proto: https",
+        "X-Forwarded-Port: 1",
+        "X-Real-IP: 203.0.113.9",
+        "Content-Security-Policy-Report-Only: script-src 'nonce-Zm9yZ2Vk'",
+        "Content-Security-Policy: script-src 'nonce-Zm9yZ2Vk'",
+        "Cookie: kept=1",
+      ]),
+    );
+    expect(sent.body).toBe("framework");
+    expect(front.framework).toHaveLength(1);
+    const given = front.framework[0] ?? {};
+    expect(NOT_FOR_THE_FRAMEWORK).toHaveLength(7);
+    for (const name of NOT_FOR_THE_FRAMEWORK) {
+      expect(given[name], name).toBeUndefined();
+    }
+    expect(given["cookie"]).toBe("kept=1");
+    const nonce = /'nonce-([^']+)'/.exec(sent.headers["content-security-policy"]?.[0] ?? "")?.[1];
+    expect(nonce).toMatch(/^[A-Za-z0-9+/]{22}==$/);
+    expect(given["content-security-policy"]).toBe(pagePolicy(nonce as string));
+    expect(sent.headers["content-security-policy"]).toEqual([pagePolicy(nonce as string)]);
+  });
+
+  test("a failure of the framework is answered 503, with one log line that says nothing of it", async () => {
+    api = await standIn();
+    const { createDashboardServer } = await import("./serve.ts");
+    const lines: unknown[] = [];
+    const server = createDashboardServer({
+      config: {
+        environment: "development",
+        api: { secure: false, hostname: "127.0.0.1", port: api.port },
+        host: "127.0.0.1",
+        port: 0,
+      },
+      log: (line) => lines.push(line),
+      framework: async () => {
+        throw new Error("a path /secret and a cookie");
+      },
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const port = (server.address() as { port: number }).port;
+    const sent = await raw({ port }, request("GET /x HTTP/1.1"));
+    expect(sent.status).toBe(503);
+    expect(JSON.parse(sent.body)).toEqual(UNAVAILABLE);
+    expect(lines).toEqual([{ level: "error", event: "framework-output" }]);
+    server.closeAllConnections();
+    await new Promise((done) => server.close(done));
+  });
+});
+
 describe("the dashboard's own answers", () => {
+  test("the page the framework makes ahead of time is not served by name", async () => {
+    const { front } = await pair();
+    const sent = await raw(front, request("GET /_global-error HTTP/1.1"));
+    expect(sent.status).toBe(404);
+    expect(JSON.parse(sent.body).code).toBe("not-found");
+    expect(sent.headers["cache-control"]).toEqual(["no-store"]);
+    expect(front.framework).toEqual([]);
+  });
+
   test("GET /healthz says the process runs, calls nothing, and is not cached", async () => {
     const { api, front } = await pair();
     const sent = await raw(front, request("GET /healthz HTTP/1.1"));

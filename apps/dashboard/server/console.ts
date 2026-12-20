@@ -7,18 +7,25 @@
 import { format } from "node:util";
 import type { Environment, Log } from "@polyglot-sales-agent/core";
 
-const METHODS = ["log", "info", "debug", "warn", "error", "trace", "dir", "table"] as const;
-
 /**
  * In production what is printed is dropped, and one line is logged for it
  * with the level and nothing of the text. In development the text goes to
  * standard error as it is, for whoever is developing.
  */
 export function takeConsole(environment: Environment, log: Log): void {
-  for (const method of METHODS) {
+  const target = console as unknown as Record<string, unknown>;
+  // Every method there is, not a list of the ones the framework is known to use.
+  for (const method of Object.keys(target)) {
+    if (typeof target[method] !== "function") {
+      continue;
+    }
     const level =
-      method === "error" || method === "trace" ? "error" : method === "warn" ? "warn" : "info";
-    console[method] = (...values: unknown[]): void => {
+      method === "error" || method === "trace" || method === "assert"
+        ? "error"
+        : method === "warn"
+          ? "warn"
+          : "info";
+    target[method] = (...values: unknown[]): void => {
       if (environment === "production") {
         log({ level, event: "framework-output" });
         return;

@@ -159,6 +159,12 @@ export function answer(
   response.end(body);
 }
 
+/** F3: the `host` the API is sent: its own, with brackets round an IPv6 address and no port that is its scheme's own. */
+export function hostHeader(api: DashboardConfig["api"]): string {
+  const bare = api.hostname.includes(":") ? `[${api.hostname}]` : api.hostname;
+  return api.port === (api.secure ? 443 : 80) ? bare : `${bare}:${api.port}`;
+}
+
 export interface ForwardOptions {
   readonly config: Pick<DashboardConfig, "api" | "environment">;
   readonly log: Log;
@@ -173,9 +179,7 @@ export function createForwarder(
   const { api, environment } = options.config;
   const limits = { ...FORWARD_LIMITS, ...options.limits };
   const send = api.secure ? httpsRequest : httpRequest;
-  const standard = api.port === (api.secure ? 443 : 80);
-  const bare = api.hostname.includes(":") ? `[${api.hostname}]` : api.hostname;
-  const host = standard ? bare : `${bare}:${api.port}`;
+  const host = hostHeader(api);
   let inFlight = 0;
   const waiting: (() => void)[] = [];
   const next = (): void => {
@@ -277,7 +281,15 @@ export function createForwarder(
           request.unpipe(upstream);
           out.push("connection", "close");
         }
-        response.writeHead(answered.statusCode ?? 502, out);
+        try {
+          response.writeHead(answered.statusCode ?? 502, out);
+        } catch (error) {
+          // A status or a header Node will not write (a status below 100, say): only the API can cause it.
+          options.log({ level: "error", event: "api-unreachable", code: errorCode(error) });
+          answered.destroy();
+          answer(response, environment, "unavailable");
+          return;
+        }
         // The status goes back when it comes, not with the first of the body.
         response.flushHeaders();
         answered.pipe(response);

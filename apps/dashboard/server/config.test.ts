@@ -1,7 +1,7 @@
 // The dashboard's settings (design note m4-u6, section 6).
 
 import { describe, expect, test } from "vitest";
-import { readConfig } from "./config.ts";
+import { ConfigError, readConfig } from "./config.ts";
 
 const GOOD = {
   PSA_ENV: "development",
@@ -29,6 +29,10 @@ describe("the settings", () => {
       port: 443,
     });
     expect(api("http://[::1]:3000")).toEqual({ secure: false, hostname: "::1", port: 3000 });
+    // A port that is the scheme's own may be written.
+    expect(api("http://api:80")).toEqual({ secure: false, hostname: "api", port: 80 });
+    expect(api("https://api:443/")).toEqual({ secure: true, hostname: "api", port: 443 });
+    expect(api("https://api:80")).toEqual({ secure: true, hostname: "api", port: 80 });
   });
 
   test.each([
@@ -44,6 +48,10 @@ describe("the settings", () => {
     ["not an address", "http://"],
     ["spaces around it", " http://api:3000 "],
     ["upper case, which is not the origin as written", "HTTP://API:3000"],
+    ["port 0", "http://api:0"],
+    ["a port too large", "http://api:65536"],
+    ["a host that ends in a dot or a dash", "http://api-:3000"],
+    ["an underscore in the host", "http://my_api:3000"],
   ])("the API's address, %s, is refused, and the message does not repeat it", (_name, value) => {
     const env = { ...GOOD, PSA_API_URL: value };
     expect(() => readConfig(env)).toThrow(
@@ -69,7 +77,11 @@ describe("the settings", () => {
   test("where to listen: a host set to nothing is refused, 0.0.0.0 is taken as said", () => {
     expect(readConfig({ ...GOOD, PSA_DASHBOARD_HOST: "0.0.0.0" }).host).toBe("0.0.0.0");
     expect(readConfig({ ...GOOD, PSA_DASHBOARD_PORT: "8080" }).port).toBe(8080);
-    for (const host of ["", " ", " 127.0.0.1"]) {
+    expect(readConfig({ ...GOOD, PSA_DASHBOARD_HOST: "::1" }).host).toBe("::1");
+    expect(readConfig({ ...GOOD, PSA_DASHBOARD_HOST: "dashboard.internal" }).host).toBe(
+      "dashboard.internal",
+    );
+    for (const host of ["", " ", " 127.0.0.1", "not a host", "*", "127.0.0.1:80", "a/b"]) {
       expect(() => readConfig({ ...GOOD, PSA_DASHBOARD_HOST: host })).toThrow(
         "PSA_DASHBOARD_HOST must be an address to listen on, or not set",
       );
@@ -79,6 +91,10 @@ describe("the settings", () => {
         "PSA_DASHBOARD_PORT must be a port number, or not set",
       );
     }
+  });
+
+  test("a wrong setting is an error of its own kind, so that only its words are ever printed", () => {
+    expect(() => readConfig({})).toThrow(ConfigError);
   });
 
   test("every wrong setting is named at once", () => {

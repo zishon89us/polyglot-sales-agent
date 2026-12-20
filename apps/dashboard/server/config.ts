@@ -1,7 +1,16 @@
 // The dashboard's settings, read once at the start (design note m4-u6,
 // section 6). A wrong one is named by its setting, never by its value.
 
+import { isIP } from "node:net";
 import { type Environment, readEnvironment } from "@polyglot-sales-agent/core";
+
+/** A wrong setting. Its words name settings and never a value, so they may be printed. */
+export class ConfigError extends Error {}
+
+/** An origin as it must be written: lower case, a name or an address, perhaps a port, perhaps one slash. */
+const ORIGIN = /^https?:\/\/(\[[0-9a-f:.]+\]|[a-z0-9]([a-z0-9.-]*[a-z0-9])?)(:[0-9]{1,5})?\/?$/;
+/** A name or an address to listen on. */
+const HOSTNAME = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i;
 
 export interface DashboardConfig {
   readonly environment: Environment;
@@ -37,13 +46,15 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): D
   const text = env["PSA_API_URL"];
   let url: URL | undefined;
   try {
-    url = text === undefined ? undefined : new URL(text);
+    // An origin: nothing after the host and port but one slash.
+    url = text !== undefined && ORIGIN.test(text) ? new URL(text) : undefined;
   } catch {
     url = undefined;
   }
-  // An origin: nothing after the host and port but one slash.
-  const origin = url !== undefined && (text === url.origin || text === `${url.origin}/`);
-  if (url === undefined || !origin || (url.protocol !== "http:" && url.protocol !== "https:")) {
+  // The port as written: a URL drops the one that is its scheme's own.
+  const written = /:([0-9]{1,5})\/?$/.exec(text ?? "")?.[1];
+  const apiPort = written === undefined ? undefined : port(written);
+  if (url === undefined || (written !== undefined && apiPort === undefined)) {
     problems.push("PSA_API_URL must be the API's origin: http or https, a host, perhaps a port");
   } else {
     const secure = url.protocol === "https:";
@@ -51,13 +62,13 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): D
       secure,
       // An IPv6 address comes in brackets, which a connection does not take.
       hostname: url.hostname.replace(/^\[(.*)\]$/, "$1"),
-      port: url.port === "" ? (secure ? 443 : 80) : Number(url.port),
+      port: apiPort ?? (secure ? 443 : 80),
     };
   }
 
   // Set to nothing, Node would listen on every interface.
   const host = env["PSA_DASHBOARD_HOST"] ?? DEFAULT_HOST;
-  if (host.trim() === "" || host !== host.trim()) {
+  if (isIP(host) === 0 && !HOSTNAME.test(host)) {
     problems.push("PSA_DASHBOARD_HOST must be an address to listen on, or not set");
   }
   const listen = port(env["PSA_DASHBOARD_PORT"] ?? String(DEFAULT_PORT));
@@ -65,7 +76,7 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): D
     problems.push("PSA_DASHBOARD_PORT must be a port number, or not set");
   }
   if (problems.length > 0) {
-    throw new Error(problems.join("; "));
+    throw new ConfigError(problems.join("; "));
   }
   return { environment, api, host, port: listen ?? DEFAULT_PORT };
 }

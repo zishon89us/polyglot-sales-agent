@@ -85,6 +85,8 @@ export interface Dashboard {
   readonly host: string;
   readonly port: number;
   readonly lines: Parameters<Log>[0][];
+  /** The headers of each request the stand-in for the framework was given. */
+  readonly framework: Record<string, string | string[] | undefined>[];
   readonly close: () => Promise<void>;
 }
 
@@ -99,6 +101,7 @@ export async function dashboard(
 ): Promise<Dashboard> {
   const lines: Parameters<Log>[0][] = [];
   const host = options.host ?? "127.0.0.1";
+  const framework: Dashboard["framework"] = [];
   const server = createDashboardServer({
     config: {
       environment: options.environment ?? "development",
@@ -107,7 +110,8 @@ export async function dashboard(
       port: 0,
     },
     log: (line) => lines.push(line),
-    framework: async (_request, response) => {
+    framework: async (request, response) => {
+      framework.push({ ...request.headers });
       response.statusCode = 404;
       response.end("framework");
     },
@@ -119,6 +123,7 @@ export async function dashboard(
     host,
     port: (server.address() as AddressInfo).port,
     lines,
+    framework,
     close: async () => {
       server.closeAllConnections();
       await new Promise((done) => server.close(done));

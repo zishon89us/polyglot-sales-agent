@@ -134,7 +134,7 @@ describe("the policy, as a browser applies it", () => {
     await close();
   });
 
-  test("the page may not be put in a frame, and may call no other origin", async () => {
+  test("the page may call no other origin", async () => {
     const { page, refused, close } = await open("/");
     const failed = await page.evaluate(async () => {
       try {

@@ -54,7 +54,7 @@ not normalised), the first that fits:
 | --- | --- |
 | Is `/healthz`, and the method is GET | Answered here: 200, `{"status":"ok"}`. Nothing is called. It says the process runs, not that the API can be reached; there is no readiness route |
 | Starts with `/api/` | Forwarded to `apps/api` (section 3). The framework is not called |
-| Starts with `/_next/image` | 404 here. The app uses no image service |
+| Starts with `/_next/image` or `/_global-error` | 404 here. The app uses no image service; and the page the framework makes at build time for a failed root layout would otherwise be served by name, cacheable, with the framework's own headers (Gate 4, G6) |
 | Anything else | Given to Next.js (section 4) |
 
 A target in another spelling (`/%61pi/v1/x`, `//api/v1/x`,
@@ -129,7 +129,7 @@ every byte it was sent:
 | P16 | **Raw.** The stand-in answers 413 as soon as the head arrives and closes; the client is still sending a 1 MiB body | The client gets the 413 whole, with `connection: close` |
 | P17 | The client closes before the stand-in answers | The stand-in's connection is closed |
 | P18 | `/webhooks/whatsapp`, `/healthz`, `/%61pi/v1/session`, `//api/v1/session`, `/api`, `http://host/api/v1/x` in the absolute form | The stand-in sees nothing |
-| P19 | `/api/../webhooks/whatsapp`, `/api/%2e%2e/healthz`, `/api//v1/x`, sent to the real `createApiServer` behind the dashboard | 404 from the API each |
+| P19 | `/api/../webhooks/whatsapp`, `/api/%2e%2e/webhooks/whatsapp`, `/api//v1/x`, `/api/v1/../v1/x`, each a POST to the real `createApiServer` behind the dashboard | 404 from the API each, but the last: under `/api/v1` the API's guard refuses a change from another origin first, 403. None reaches a route |
 | P20 | `connection: Upgrade` with `upgrade: websocket` to `/api/v1/x`, and a `CONNECT` | The socket is closed; the stand-in sees nothing |
 | P20a | `upgrade: websocket` with no `connection` naming it | 400 `malformed`; the stand-in sees nothing |
 | P21 | A body of 1 MiB to a stand-in that reads it | It arrives whole |
@@ -199,8 +199,8 @@ deleted: `forwarded`, `x-forwarded-for`, `x-forwarded-host`,
 is overwritten with the answer's policy, which is how Next.js learns
 the nonce (its documentation, "Content Security Policy"; the reviewer
 read the code that takes it). So the framework decides nothing by a
-header a browser chose (its check of a server action's origin reads
-`x-forwarded-host` first).
+forwarding header a browser chose (its check of a server action's
+origin reads `x-forwarded-host` first). `host` is still the browser's.
 
 On an answer made by Next.js, by a forward, by `/healthz`, or by the
 dashboard's own 400, 404 and 503. **Not on an answer Node writes
@@ -219,7 +219,7 @@ ours):
 | H7 | `permissions-policy` | `camera=(), microphone=(), geolocation=(), payment=()` |
 | H8 | `strict-transport-security` | `max-age=31536000`, only when `PSA_ENV` is `production` |
 | H9 | `x-powered-by`, `server` | Never sent: the framework is told not to (`poweredByHeader: false`), and F9 removes the API's |
-| H10 | `cache-control` | `no-store` on `/healthz` and on the dashboard's own 400, 404 and 503. A page is `no-store` because it is rendered for its request (the framework sets it; a test reads it). Files under `/_next/static/` are cached for good: they hold the app's code and nothing of a person. A forwarded answer keeps the API's |
+| H10 | `cache-control` | `no-store` on `/healthz` and on the dashboard's own 400, 404 and 503. A page is `no-store` because it is rendered for its request (the framework sets it; a test reads it). Files under `/_next/static/` are cached for good: they hold the app's code and nothing of a person. A forwarded answer keeps the API's. **A redirect the framework makes** (a path with a slash at its end, say) **carries none:** it holds a path and nothing else |
 
 - **The policy allows no inline script and no other origin** (#155).
   `'self'` beside `'strict-dynamic'` is for browsers that do not know
@@ -260,7 +260,8 @@ its answer's nonce; no `<style>` element and no `style=` in either
 page; H2 to H10 on a forwarded answer, on `/healthz`, on the 400 of F2
 and on the 503; H8 present with `PSA_ENV=production` and absent in
 development; `/_next/image?url=%2Fx&w=64&q=75` is 404; `GET /healthz?x`
-and `POST /healthz` are the framework's 404; a request with a forged
+and `POST /healthz` are the framework's 404; `/_global-error` is 404
+from the dashboard; a request with a forged
 `content-security-policy-report-only` naming a nonce gets scripts with
 the answer's nonce only.
 
@@ -290,8 +291,9 @@ served.
 Next.js writes to the console in its own words, some of them the
 request's (the reviewer saw a header's value and a path printed). The
 project's log is one JSON line with no text of a request
-(`AGENTS.md`, section 7). So the process replaces the console's
-methods before the framework is loaded:
+(`AGENTS.md`, section 7). So the process replaces every
+method the console has, not a list of them, before the framework is
+loaded:
 
 - With `PSA_ENV=production`, what the framework prints is dropped and
   one line is logged for it, `framework-output`, with the level and
@@ -299,9 +301,17 @@ methods before the framework is loaded:
 - With `PSA_ENV=development`, the text is written to standard error as
   it is, for whoever is developing.
 - Cases, on the process's captured output in production mode: a POST
-  with `next-action: marker-abc` and a request for a missing image
-  produce no output that holds `marker-abc` or the path, and every
-  line of output parses as a log line.
+  with `next-action: marker-abc`, a request for a missing page and one
+  for a missing file, and `OPTIONS *` (which the framework answers 500
+  and prints as an error) produce no output that holds a marker, and
+  every line of output parses as a log line.
+- **Not covered by this rule:** what Node itself or a package writes
+  straight to the process's output without the console. None was seen.
+- **The framework installs its own listeners for uncaught errors,**
+  which only print. So an error nothing catches does not end the
+  process; it is one `framework-output` line with no text. Failing to
+  listen is caught by the dashboard itself and ends the process with a
+  failure.
 
 ## 5. Text that somebody else wrote
 
@@ -341,8 +351,8 @@ shown, marked or removed is U11's decision, recorded there.
 | --- | --- |
 | `PSA_ENV` | `development` or `production`, no default, as elsewhere |
 | `NODE_ENV` | Must be `production` (section 2) |
-| `PSA_API_URL` | Where `apps/api` is: `http` or `https`, a host, perhaps a port; nothing after it but one `/`; no query, user or password. Required. With `https` the certificate is checked as Node checks it, and no setting turns that off |
-| `PSA_DASHBOARD_HOST`, `PSA_DASHBOARD_PORT` | Where to listen; `127.0.0.1` and `3001` if not set. A host set to nothing is refused (Node would listen everywhere). `0.0.0.0` is taken as said: a container needs it |
+| `PSA_API_URL` | Where `apps/api` is: `http` or `https`, a host in lower case, perhaps a port from 1 to 65535; nothing after it but one `/`; no query, user or password. Required. With `https` the certificate is checked as Node checks it, and no setting of the dashboard's turns that off (Node's own `NODE_TLS_REJECT_UNAUTHORIZED` does, as for any Node process) |
+| `PSA_DASHBOARD_HOST`, `PSA_DASHBOARD_PORT` | Where to listen; `127.0.0.1` and `3001` if not set. The host is an address or a name; anything else, nothing included, is refused (set to nothing, Node would listen everywhere). `0.0.0.0` is taken as said: a container needs it. A port that is taken, or a host that is not this machine's, ends the process with a failure and a `could-not-start` line |
 
 - **`http` to the API is accepted in production** (review, D12). Every
   password and session cookie then crosses that network in clear. In
@@ -369,7 +379,16 @@ shown, marked or removed is U11's decision, recorded there.
   Chromium. Not in `make check`: a machine without a browser must
   still be able to run the one local check.
 - Not tested: a browser other than Chromium; a proxy in front of the
-  dashboard; the dashboard under load; F5.
+  dashboard; the dashboard under load, or its queue at its real
+  figures; F5; `https` to the API (the Gate 4 reviewer tried a
+  self-signed stand-in by hand and got a 503); IPv6.
+- **Limits that are Node's defaults or are not there** (Gate 4, G13):
+  a request's headers must arrive within 60 seconds and the whole of
+  it within 300; there is no cap on connections to the dashboard; F11's
+  wait ends at the API's status, so an API that sends a status and
+  stalls holds one of F10's 64 until the browser leaves; requests that
+  declare a body and send none can hold all of F10's places for up to
+  30 seconds. On `SIGTERM` requests in flight are cut.
 
 ### What the build touches
 
@@ -377,8 +396,11 @@ shown, marked or removed is U11's decision, recorded there.
   from the root type check) and `apps/dashboard/next-env.d.ts`
   (ignored too). **It must leave every tracked file as it was:** the
   dashboard has its own committed `tsconfig.json`, as strict as the
-  base, with what the framework asks for already in it, and a test
-  fails if `git status` shows a change after a build.
+  base, with what the framework asks for already in it. A test holds
+  that file's settings to a fixed list after a build and asks git
+  whether what the build writes is ignored. It does not run
+  `git status`: a test cannot tell the build's change from the
+  author's.
 - The dashboard is type-checked as a project of its own (JSX and the
   browser's types), by the same `typecheck` step; the root project
   leaves `apps/dashboard` out. The self-test that plants a wrong

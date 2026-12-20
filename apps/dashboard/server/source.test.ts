@@ -90,7 +90,8 @@ describe("a target under /api/ that points elsewhere (P19)", () => {
         front,
         request(`POST ${target} HTTP/1.1`, ["Origin: https://x.example.com", "Content-Length: 0"]),
       );
-      expect([403, 404], target).toContain(sent.status);
+      // Under /api/v1 the API's guard refuses a change from another origin before it says there is no route.
+      expect(sent.status, target).toBe(target.startsWith("/api/v1/") ? 403 : 404);
       expect(sent.body, target).not.toContain("the webhook");
       expect(sent.body, target).not.toContain("counted");
     }

@@ -55,8 +55,10 @@ export function createDashboardServer(options: ServeOptions): Server {
       forward(request, response);
       return;
     }
-    if (target.startsWith("/_next/image")) {
-      // The app uses no image service.
+    // The app uses no image service. The page the framework makes at build
+    // time for a failed root layout is served by it, cacheable and with
+    // scripts that carry no nonce, to whoever asks for it by name.
+    if (target.startsWith("/_next/image") || target.startsWith("/_global-error")) {
       answer(response, environment, "not-found");
       return;
     }

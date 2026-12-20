@@ -1237,6 +1237,10 @@ M0 Inception met its exit criteria on 2026-11-16; see
   review). The content security policy, the accessibility rules and a
   360-pixel screen are tested in a real browser, by `make browser` and
   a new CI job; `make check` now builds the dashboard first.
+  Gate 4: `reviews/2026-12-20-gate4-m4-u6-dashboard-skeleton.md`, no
+  High finding, two Medium (a failure to listen ended the process as
+  if well; a rule with no test that could fail); its fixes were checked
+  by the author only.
   **Not done, part two:** the dashboard's image and its scan,
   `docker compose`, the five commands, the architecture's diagrams.
   Until then the dashboard is not in the stack that `docker compose up`

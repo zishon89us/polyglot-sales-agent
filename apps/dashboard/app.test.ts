@@ -117,7 +117,7 @@ describe("what a browser is told on a page (H1, H3 to H10)", () => {
     expect((await get("/_next/image?url=%2Ffavicon.ico&w=64&q=75")).status).toBe(404);
     expect((await get("/healthz?x")).status).toBe(404);
     const posted = await raw(development, request("POST /healthz HTTP/1.1", ["Content-Length: 0"]));
-    expect([404, 405]).toContain(posted.status);
+    expect(posted.status).toBe(404);
     expect((await get("/healthz")).status).toBe(200);
   });
 
@@ -144,6 +144,13 @@ describe("what the process prints", () => {
     );
     await get("/marker-path-def", [], production);
     await get("/_next/static/marker-file-ghi.js", [], production);
+    // This one the framework answers 500 and prints at the level of an error.
+    const starred = await raw(
+      production,
+      `OPTIONS * HTTP/1.1${CRLF}host: marker-mno.example.com${CRLF}connection: close${CRLF}${CRLF}`,
+    );
+    expect(starred.status).toBe(500);
+    expect(starred.text).not.toContain("marker");
     await raw(production, request("GET /api/v1/marker-jkl HTTP/1.1"));
     const lines = production.output().trim().split("\n");
     expect(lines.length).toBeGreaterThan(0);
@@ -154,6 +161,9 @@ describe("what the process prints", () => {
     }
     expect(production.output()).not.toContain("marker");
     expect(production.output()).toContain('"event":"framework-output"');
+    expect(production.output()).toMatch(
+      /"level":"error","service":"dashboard","event":"framework-output"/,
+    );
   });
 
   test("a wrong setting stops the process, named by its setting and not by its value", async () => {
@@ -174,6 +184,22 @@ describe("what the process prints", () => {
     expect(mode.code).toBe(1);
     expect(mode.output).toContain("NODE_ENV must be production");
   });
+
+  test("a port that is taken stops the process with a failure and a line that says so, and prints no words of the error", async () => {
+    const stopped = await refusedStart({
+      NODE_ENV: "production",
+      PSA_ENV: "production",
+      PSA_API_URL: "http://127.0.0.1:3000",
+      PSA_DASHBOARD_PORT: String(api.port),
+    });
+    expect(stopped.code).toBe(1);
+    const lines = stopped.output.trim().split("\n");
+    for (const line of lines) {
+      expect(JSON.parse(line)["service"]).toBe("dashboard");
+    }
+    expect(stopped.output).toMatch(/"event":"could-not-start","code":"EADDRINUSE"/);
+    expect(stopped.output).not.toContain('"event":"listening"');
+  });
 });
 
 describe("what the build made, and what it left alone", () => {
@@ -186,7 +212,7 @@ describe("what the build made, and what it left alone", () => {
     expect(Object.keys(manifest.dynamicRoutes)).toEqual([]);
   });
 
-  test("the build leaves the dashboard's own type settings as they were committed, and what it writes is ignored by git", () => {
+  test("the build left the dashboard's own type settings as they were committed, and what it writes is ignored by git", () => {
     const settings = JSON.parse(readFileSync(join(APP, "tsconfig.json"), "utf8")) as {
       extends: string;
       compilerOptions: Record<string, unknown>;
