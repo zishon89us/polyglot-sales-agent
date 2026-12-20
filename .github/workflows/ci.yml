@@ -105,6 +105,33 @@ jobs:
         if: always()
         run: docker compose down --volumes
 
+  browser:
+    # M4 unit U6: the dashboard's built app in a real browser. The content
+    # security policy as a browser applies it, the accessibility rules of
+    # axe-core, and a screen 360 pixels wide. Not part of `make check`,
+    # which must run where there is no browser.
+    name: The dashboard in a browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: pnpm
+      - name: Install from the lockfile
+        run: make setup
+      - name: Install the browser the driver was made for
+        run: pnpm --filter @polyglot-sales-agent/dashboard exec playwright-core install --with-deps chromium
+      - name: make browser
+        run: make browser
+
   security:
     name: Dependency audit and secret scan
     runs-on: ubuntu-latest

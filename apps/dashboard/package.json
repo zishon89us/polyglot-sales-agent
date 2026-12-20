@@ -1,0 +1,24 @@
+{
+  "name": "@polyglot-sales-agent/dashboard",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The dashboard: pages for staff, and the one way a browser reaches the API. It holds no business rule and opens no database.",
+  "type": "module",
+  "scripts": {
+    "build": "NEXT_TELEMETRY_DISABLED=1 NODE_ENV=production next build",
+    "start": "NODE_ENV=production node server.ts"
+  },
+  "dependencies": {
+    "@polyglot-sales-agent/core": "workspace:*",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@polyglot-sales-agent/api": "workspace:*",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "playwright-core": "1.66.1"
+  }
+}

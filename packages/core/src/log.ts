@@ -9,7 +9,7 @@
 export const LOG_LEVELS = ["info", "warn", "error"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
-export const LOG_SERVICES = ["api", "worker"] as const;
+export const LOG_SERVICES = ["api", "worker", "dashboard"] as const;
 export type LogService = (typeof LOG_SERVICES)[number];
 
 /** Everything a line can say happened. */
@@ -35,6 +35,8 @@ export const LOG_EVENTS = [
   "degraded-ended",
   "sign-in-refused",
   "dashboard-unavailable",
+  "api-unreachable",
+  "framework-output",
 ] as const;
 export type LogEvent = (typeof LOG_EVENTS)[number];
 

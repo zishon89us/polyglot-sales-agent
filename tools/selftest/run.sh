@@ -13,14 +13,16 @@ here="$(cd "$(dirname "$0")" && pwd)" || exit 1
 root="$(cd "$here/../.." && pwd)" || exit 1
 cd "$root" || exit 1
 scratch="$root/packages/__selftest__"
+# The dashboard is a type-check project of its own (JSX, the browser's types).
+dashboard="$root/apps/dashboard/__selftest__"
 failed=0
 
-cleanup() { rm -rf "$scratch"; }
+cleanup() { rm -rf "$scratch" "$dashboard"; }
 trap cleanup EXIT
 trap 'cleanup; exit 130' INT TERM
 
-if [ -e "$scratch" ]; then
-  echo "selftest: $scratch already exists; remove it and run again"
+if [ -e "$scratch" ] || [ -e "$dashboard" ]; then
+  echo "selftest: $scratch or $dashboard already exists; remove it and run again"
   trap - EXIT
   exit 1
 fi
@@ -64,6 +66,11 @@ expect_rejection "type check" "TS2322" "__selftest__/src/bad.ts" pnpm run typech
 
 plant type-error.ts bad.tsx
 expect_rejection "type check of a .tsx file" "TS2322" "__selftest__/src/bad.tsx" pnpm run typecheck
+
+cleanup
+mkdir -p "$dashboard" || exit 1
+cp "$here/fixtures/type-error.ts" "$dashboard/bad.tsx" || exit 1
+expect_rejection "type check of a .tsx file of the dashboard" "TS2322" "apps/dashboard/__selftest__/bad.tsx" pnpm run typecheck
 
 plant lint-error.ts bad.ts
 expect_rejection "lint" "noDebugger" "__selftest__/src/bad.ts" pnpm run lint

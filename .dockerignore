@@ -10,3 +10,4 @@ docs
 **/*.test.ts
 **/fixtures
 coverage
+**/.next

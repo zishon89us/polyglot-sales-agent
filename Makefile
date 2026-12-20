@@ -3,12 +3,12 @@
 # network or GitHub: the dependency audit (`make audit`), the secret scan and a
 # lint of the pull-request title.
 #
-# Not here yet: `build`, which AGENTS.md section 4 lists. There is nothing to
-# build (Node runs the sources, ADR 0002).
+# `build` makes the one thing that is built, the dashboard's app; Node runs
+# every other source as it is (ADR 0002).
 # The self-test plants wrong files in the workspace while it runs, so targets
 # must not run in parallel with it.
 .NOTPARALLEL:
-.PHONY: setup identity check format lint typecheck test selftest commitlint docs audit \
+.PHONY: setup identity check build browser format lint typecheck test selftest commitlint docs audit \
 	db-up db-setup db-down dev dev-down e2e eval eval-fast
 
 setup:
@@ -64,8 +64,23 @@ e2e:
 	node tools/e2e.ts
 
 # lint covers formatting, lint rules (warnings fail) and import order.
-# test needs the database server (see db-up).
-check: lint typecheck test docs selftest commitlint
+# build makes the dashboard's app: its type check reads what the build
+# writes, and its tests serve the built app. test needs the database
+# server (see db-up).
+check: lint build typecheck test docs selftest commitlint
+
+# The dashboard is the one thing that is built (Next.js). The framework's
+# usage report is turned off, so that the local check calls nothing.
+build:
+	NEXT_TELEMETRY_DISABLED=1 pnpm run build
+
+# The dashboard in a real browser: the content security policy as a
+# browser applies it, the accessibility rules, a narrow screen. Not in
+# `check`, which must run on a machine with no browser. PSA_BROWSER names
+# a Chromium or Chrome to use; without it, the one Playwright installed
+# (`pnpm --filter @polyglot-sales-agent/dashboard exec playwright-core install chromium`).
+browser: build
+	pnpm run browser
 
 format:
 	pnpm run format

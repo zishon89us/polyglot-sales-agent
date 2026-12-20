@@ -804,6 +804,8 @@ describe("only packages/db can reach the database (ADR 0003, amendment of 2026-1
           /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(name) &&
           !/\.test\.[a-z]+$/.test(name) &&
           !/(^|\/)node_modules\//.test(path) &&
+          // What the dashboard's build writes is not this repository's source.
+          !/(^|\/)\.next\//.test(path) &&
           !path.startsWith("packages/db/")
         ) {
           found.push(path);

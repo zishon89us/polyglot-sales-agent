@@ -37,7 +37,7 @@ function files(): { path: string; lines: string[] }[] {
       if (
         /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|sql)$/i.test(name) &&
         !/\.test\.[a-z]+$/i.test(name) &&
-        !/(^|\/)(node_modules|fixtures)\//.test(path)
+        !/(^|\/)(node_modules|fixtures|\.next)\//.test(path)
       ) {
         found.push({ path, lines: readFileSync(`${root}${path}`, "utf8").split("\n") });
       }
@@ -86,6 +86,7 @@ describe("the core names nothing of the booking pack (ADR 0012)", () => {
     ]);
     expect(CORE).toEqual([
       "apps/api",
+      "apps/dashboard",
       "apps/worker",
       "packages/ai",
       "packages/channel",
@@ -219,7 +220,10 @@ function sources(): { path: string; text: string }[] {
   for (const directory of CORE) {
     for (const name of readdirSync(`${root}${directory}`, { recursive: true, encoding: "utf8" })) {
       const path = `${directory}/${name}`;
-      if (/\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(name) && !/(^|\/)node_modules\//.test(path)) {
+      if (
+        /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(name) &&
+        !/(^|\/)(node_modules|\.next)\//.test(path)
+      ) {
         found.push({ path, text: readFileSync(`${root}${path}`, "utf8") });
       }
     }

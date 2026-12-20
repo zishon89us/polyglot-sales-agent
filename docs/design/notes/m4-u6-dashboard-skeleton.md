@@ -85,8 +85,8 @@ policy and one mode to test.
 | F5 | A request on a socket with no address (it closed) is not forwarded; the socket is destroyed |
 | F6 | **Framing is the dashboard's, never the client library's default.** The outgoing request has a body exactly when the incoming one has a `content-length` above zero, whatever the method; then the dashboard writes one `content-length`, the digits of the one that came, and exactly the bytes that arrive are passed on, not held and not read (Node's parser ends the incoming body at the declared length). Otherwise no byte of a body is written, and every method but GET, HEAD, DELETE, OPTIONS and TRACE is sent `content-length: 0`, so that the client library never chooses a framing of its own |
 | F7 | The dashboard adds no credential, no cookie and no header but F4's and what the request needs (`host`, `connection: close`, `content-length`). It is configured with no secret |
-| F8 | The dashboard sets no limit of its own on a body: the API's apply. **If the API answers before the body is all sent,** the answer goes back whole, no more of the body is read, and the browser's connection is closed after it (`connection: close`) |
-| F9 | The answer's status, headers and body go back as they came, but for `connection`, `keep-alive`, `proxy-authenticate`, `transfer-encoding`, `trailer`, `upgrade`, `server` and `x-powered-by`. `set-cookie` goes back as it came, every one. The headers of section 4 for a forwarded answer are set on it, over any of the same name |
+| F8 | The dashboard sets no limit of its own on a body: the API's apply. **If the API answers before the body is all sent,** the answer goes back whole, no more of the body is read, and the browser's connection is closed after it (`connection: close`). If the API has closed its connection before the dashboard read the answer from it, which the operating system does not promise against, the answer is F11's 503 |
+| F9 | The answer's status goes back when it comes, not held for the body. The answer's status, headers and body go back as they came, but for `connection`, `keep-alive`, `proxy-authenticate`, `transfer-encoding`, `trailer`, `upgrade`, `server` and `x-powered-by`. `set-cookie` goes back as it came, every one. The headers of section 4 for a forwarded answer are set on it, over any of the same name |
 | F10 | **A new connection to the API for each request,** never a reused one: at most 64 at once, and at most 256 requests waiting for one. A request beyond that is answered 503 at once (F11's body), with `retry-after: 1` |
 | F11 | If the API cannot be reached, or 30 seconds pass from the moment the request was taken (the wait of F10 included) with no status from it, the request to the API is aborted and the answer is 503, `application/problem+json`, `cache-control: no-store`, `{"type":"about:blank","title":"The request could not be handled; send it again","status":503,"code":"unavailable"}`: the API's own words for the same thing. One log line, with the error's code and never its text or the target. **The browser cannot know whether the API acted:** a sign-in can have succeeded |
 | F12 | If the API's answer breaks off (the connection errors or closes before the answer's end, as the HTTP client reports it) after its status was sent, the browser's connection is destroyed: a short body is never passed as a whole one |
@@ -266,14 +266,24 @@ the answer's nonce only.
 
 Cases in a browser (Chromium; part one, in CI and wherever a browser
 is at hand): the placeholder page and the not-found page each load
-with no violation reported and the app's script has run (a marker the
-script sets); a script element a test inserts is refused and reported;
-an element given a `style` attribute by a test is reported; a `fetch`
-POST from the page to `/api/v1/x` reaches a stand-in with `Origin`
-equal to the page's origin; axe-core finds nothing on both pages; at
-360 pixels wide neither scrolls sideways, the placeholder holding a
-2,000-character unbroken word in the component of section 5 for that
-test.
+with no violation reported, and on the first the app's script has run
+(a marker the script sets); **markup added to the page as it is
+served** (an inline script, a handler in an attribute, a script from
+another origin: what a fault that let a customer's text through as
+markup would serve) runs nothing and is reported, while the app's own
+script still runs; an inline style and a `<style>` element put in by a
+test are not applied and are reported; a call to another origin is
+refused; a `fetch` POST from the page to `/api/v1/auth/sign-in`
+reaches a stand-in with `Origin` equal to the page's origin; axe-core
+finds nothing on both pages; at 360 pixels wide neither scrolls
+sideways, and a 2,000-character unbroken word wraps when it has the
+class of section 5's component and breaks the page when it has not.
+
+One thing the browser cases showed and the note had wrong: a script
+element that a test's own code made and added through the browser's
+tooling **ran**. That is the tooling's privilege, not a hole in the
+policy, and it is why the case adds its markup to the answer as
+served.
 
 ### What the framework prints
 
@@ -298,7 +308,7 @@ methods before the framework is loaded:
 | # | Rule |
 | --- | --- |
 | X1 | One component, `UntrustedText`, shows a customer's text, a profile name, a model's reply and an owner's business data. It gives React the string as a text child, in an element with `dir="auto"`, and keeps line breaks and wraps a long word by a class in the app's stylesheet, never by markup or a `style` attribute |
-| X2 | **A net for accidents, not the control.** No file of `apps/dashboard` but the test that holds this list contains `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `createContextualFragment`, `DOMParser`, `document.write`, `setAttribute(`, `srcDoc`, `eval(`, `new Function`, `style=` or a spread into an element (`{...` inside a tag). It reads the app's own files, not what a package does, and a determined author gets round it |
+| X2 | **A net for accidents, not the control.** No file of `apps/dashboard`, but the test that holds this list and the browser cases (which put such things into a page to see them refused), contains `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `createContextualFragment`, `DOMParser`, `document.write`, `setAttribute(`, `srcDoc`, `eval(`, `new Function`, `style=` or a spread into an element (`{...` inside a tag). It reads the app's own files, not what a package does, and a determined author gets round it |
 | X3 | No `href` and no `src` takes a value that came from the API in this unit, and nothing in a text is made a link. Whether links in a message are ever clickable is #155's fourth point and is decided with the conversation screen (U11) |
 
 The controls are React's escaping of a text child, tested below, and
@@ -394,6 +404,7 @@ which is what "a component test" means in this unit.
 
 Part one: ADR 0002 (the test's result and the custom server); the
 threat model (the hop through the dashboard, new entries; T40);
-`.env.example`; `docs/STATUS.md`; the traceability table; decisions
-row 72. Part two: the architecture's diagrams (#231, S43);
+`.env.example`; `docs/STATUS.md`; decisions row 72. The traceability
+table has no row for #155 or for the NFRs this unit touches, and gains
+none here. Part two: the architecture's diagrams (#231, S43);
 `README.md` and the five commands.
