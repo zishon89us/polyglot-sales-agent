@@ -80,6 +80,8 @@ jobs:
   compose:
     # The M2 exit criterion: `docker compose up` gives a working stack, and a
     # message sent through the stand-in for WhatsApp comes back as an echo.
+    # Since M4 unit U6 the stack has the dashboard, built into an image of
+    # its own, and the API is asked two things through it.
     name: docker compose up, end to end
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -93,9 +95,21 @@ jobs:
           node-version: "22"
       - name: Build the image and start the stack
         run: docker compose up --build --detach
-      - name: Send a message and wait for its echo
+      - name: Send a message and wait for its echo; ask the dashboard for its page
         # The script has no dependency: nothing is installed on the runner.
         run: node tools/e2e.ts
+      - name: Scan the dashboard's image for known vulnerabilities
+        # M4 unit U6. Grype, through Anchore's action. The job fails on a
+        # vulnerability rated high or critical for which a fix exists, in
+        # the base image or in a package. It looks for vulnerabilities
+        # only: not for secrets, and not at the other image (#279).
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: polyglot-sales-agent-dashboard:dev
+          fail-build: true
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table
       - name: Show what the stack printed
         if: failure()
         run: |

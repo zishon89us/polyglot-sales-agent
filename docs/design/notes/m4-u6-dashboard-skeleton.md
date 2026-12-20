@@ -410,8 +410,32 @@ shown, marked or removed is U11's decision, recorded there.
   image, so that the local check makes no network call.
 - The build writes keys the framework generates for a feature the app
   does not use (`.next/prerender-manifest.json`). They are not in git.
-  They will be in the image; part two says what the image scan makes
-  of them.
+  They are in the image. **The image scan of part two looks for known
+  vulnerabilities only, not for secrets,** so it says nothing of them.
+
+### Part two, as built
+
+- `apps/dashboard/Dockerfile`, built from the root of the repository
+  in two stages: the first installs everything and builds the app;
+  the second holds the dashboard, `packages/core` and their
+  dependencies from the lockfile, with the built app copied in. It
+  runs as `node`, and nothing under `/app` is that user's to change.
+  **Not built by the agent, which has no Docker:** the second stage was
+  tried without Docker (an install from the lockfile of those folders
+  alone, the built app copied in, run read-only as another user), and
+  CI builds the real one.
+- `docker compose`: the dashboard at `172.30.213.10` in a network with
+  a fixed range, the API trusting that one address, as section 3 asks.
+  The health check is `/healthz`, which says the process runs.
+- CI's stack job asks the dashboard for its page, and asks the API two
+  things through it (`tools/e2e.ts`): who is signed in (401 from the
+  API's guard) and a sign-in nobody has, sent with the dashboard's
+  origin (the API's 401 for a wrong sign-in, where a wrong
+  `PSA_DASHBOARD_URL` would give 403). **What the API counts as the
+  source of a browser on the host is not tested in the stack.**
+- The scan: Grype through Anchore's action, pinned by commit; the job
+  fails on a vulnerability rated high or critical that has a fix. The
+  existing image is still not scanned (#279).
 
 ## 8. Dependencies
 

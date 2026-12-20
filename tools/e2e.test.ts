@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { APP_ROLE, CROSS_ROLE } from "../packages/db/src/index.ts";
 import { createTestDatabase, type TestDatabase } from "../packages/db/test/harness.ts";
-import { echoRoundTrip } from "./e2e.ts";
+import { dashboardCheck, echoRoundTrip } from "./e2e.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const NUMBER = "100000000000002";
@@ -34,6 +34,7 @@ interface Running {
 let database: TestDatabase;
 let settings: Record<string, string>;
 let mockUrl: string;
+let dashboardUrl: string;
 const running: Record<string, Running> = {};
 
 function start(name: string, file: string, extra: Record<string, string> = {}): Running {
@@ -70,13 +71,17 @@ function ops(...argv: string[]): Promise<string> {
 
 beforeAll(async () => {
   database = await createTestDatabase({ migrate: true });
-  const [apiPort, mockPort] = [await freePort(), await freePort()];
+  const [apiPort, mockPort, dashboardPort] = [await freePort(), await freePort(), await freePort()];
   mockUrl = `http://127.0.0.1:${mockPort}`;
+  dashboardUrl = `http://127.0.0.1:${dashboardPort}`;
   settings = {
     PSA_ENV: "development",
     PSA_DB_APP_URL: database.url(APP_ROLE),
     PSA_DB_CROSS_URL: database.url(CROSS_ROLE),
     PSA_API_PORT: String(apiPort),
+    // The dashboard in front of the API, both on this machine.
+    PSA_DASHBOARD_URL: dashboardUrl,
+    PSA_TRUSTED_PROXIES: "127.0.0.1",
     PSA_WHATSAPP_APP_SECRET: "local-only-app-signing-value",
     PSA_WHATSAPP_VERIFY_TOKEN: "local-only-verify-value",
     PSA_WHATSAPP_BASE_URL: mockUrl,
@@ -126,6 +131,12 @@ beforeAll(async () => {
   start("mock", "apps/mock-whatsapp/src/main.ts");
   start("api", "apps/api/src/main.ts");
   start("worker", "apps/worker/src/main.ts");
+  // The built app (`make check` builds it first), with its own settings and no other.
+  start("dashboard", "apps/dashboard/server.ts", {
+    NODE_ENV: "production",
+    PSA_API_URL: `http://127.0.0.1:${apiPort}`,
+    PSA_DASHBOARD_PORT: String(dashboardPort),
+  });
 }, 60_000);
 
 afterAll(async () => {
@@ -133,6 +144,25 @@ afterAll(async () => {
     state.child.kill("SIGKILL");
   }
   await database.drop();
+});
+
+describe("the dashboard in front of the API (M4 unit U6)", () => {
+  test("its page is served under its policy, and the API answers through it: nobody is signed in, and a wrong sign-in from the dashboard's own origin is a wrong sign-in, not a forgery", async () => {
+    const deadline = Date.now() + 20_000;
+    while (!running["dashboard"]?.output.includes('"event":"listening"')) {
+      expect(Date.now(), running["dashboard"]?.output).toBeLessThan(deadline);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    expect(await dashboardCheck(dashboardUrl)).toEqual({ page: 200, session: 401, signIn: 401 });
+  });
+
+  test("the check fails when the API was told another origin for the dashboard, and when there is no dashboard", async () => {
+    // The same dashboard, reached by a name the API was not told: the API refuses the sign-in as a forgery.
+    await expect(dashboardCheck(dashboardUrl.replace("127.0.0.1", "localhost"))).rejects.toThrow(
+      "e2e: the dashboard: a sign-in nobody has was answered 403 csrf-failed",
+    );
+    await expect(dashboardCheck(mockUrl)).rejects.toThrow("e2e: the dashboard:");
+  });
 });
 
 describe("the walking skeleton, end to end (M2 exit criterion)", () => {

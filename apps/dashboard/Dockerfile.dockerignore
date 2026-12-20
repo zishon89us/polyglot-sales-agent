@@ -1,0 +1,20 @@
+# What is kept out of the build of the dashboard's image. BuildKit reads
+# this file, beside the Dockerfile it is named after, in place of the
+# root's `.dockerignore`.
+.git
+.github
+node_modules
+**/node_modules
+.env
+.env.*
+!.env.example
+docs
+evals
+coverage
+**/.next
+**/fixtures
+**/*.test.ts
+**/*.test.tsx
+# The dashboard's tests and what they stand on.
+apps/dashboard/browser
+apps/dashboard/test

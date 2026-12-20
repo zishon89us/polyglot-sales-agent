@@ -1241,10 +1241,20 @@ M0 Inception met its exit criteria on 2026-11-16; see
   High finding, two Medium (a failure to listen ended the process as
   if well; a rule with no test that could fail); its fixes were checked
   by the author only.
-  **Not done, part two:** the dashboard's image and its scan,
-  `docker compose`, the five commands, the architecture's diagrams.
-  Until then the dashboard is not in the stack that `docker compose up`
-  starts. **#155 is not met:** no screen shows a customer's text yet.
+  **#155 is not met:** no screen shows a customer's text yet.
+- **M4 unit U6, part two: the dashboard in the stack** (#401). An
+  image of its own (`apps/dashboard/Dockerfile`), a `dashboard` service
+  in `docker compose` at a fixed address that the API trusts as its one
+  proxy, and CI's stack job now asks the dashboard for its page, asks
+  the API two things through it, and scans the dashboard's image for
+  known vulnerabilities (high or critical with a fix fails the job).
+  The architecture's diagrams show the dashboard as built, and the
+  arrow for alerts points the right way (#231, S43 in part: how many
+  review findings have been checked since is still not counted).
+  **The agent has no Docker:** the image was first built by CI. Not
+  scanned: the other image (#279); secrets in either. Signing in still
+  has no page (U7), and a session cookie marked `Secure` over plain
+  `http://127.0.0.1` is U7's to try in a browser.
 
 ## Next
 
