@@ -1,0 +1,28 @@
+:root {
+  color-scheme: light;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+  color: #1a1a1a;
+  background: #ffffff;
+}
+
+main {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem;
+}
+
+h1 {
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+
+/* Text somebody else wrote: its line breaks kept, a long word wrapped. */
+.untrusted-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

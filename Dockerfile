@@ -12,7 +12,10 @@ WORKDIR /app
 RUN corepack enable
 COPY . .
 # From the lockfile, and only what runs: no test or lint tooling.
-RUN pnpm install --frozen-lockfile --prod
+# The dashboard is not in this image (`.dockerignore` leaves its files out,
+# and this leaves its dependencies out): it has an image of its own, and
+# its framework is of no use to the API or the worker.
+RUN pnpm install --frozen-lockfile --prod --filter '!@polyglot-sales-agent/dashboard'
 # Not root.
 USER node
 CMD ["node", "apps/api/src/main.ts"]

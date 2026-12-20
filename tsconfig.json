@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.base.json",
   "include": ["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"],
-  "exclude": ["**/node_modules", "**/dist", "docs", "tools/selftest/fixtures"]
+  "exclude": ["**/node_modules", "**/dist", "docs", "tools/selftest/fixtures", "apps/dashboard"]
 }

@@ -25,3 +25,6 @@ coverage/
 # Python caches (design models)
 __pycache__/
 *.pyc
+
+# The dashboard: written by its build
+apps/dashboard/next-env.d.ts

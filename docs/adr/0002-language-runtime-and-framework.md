@@ -238,3 +238,59 @@ second description of the same thing.
   answer's body to the file. A body's fields can be changed in code and
   not in the file, and only a reader would notice.
 
+## Amendment of 2026-12-20: how the dashboard forwards, and what it brings (M4 unit U6)
+
+Decided by the agent in M4 unit U6 (`design/notes/m4-u6-dashboard-skeleton.md`);
+row 72 of `decisions-needed.md` asks the maintainer.
+
+The amendment of 2026-12-08 left one thing to a test: whether the
+framework can be made to append the address of whatever connected to
+it to the forwarding header. **It cannot.** Run on 2026-12-20 against
+Next.js 16.5.3 (`next start`): with no `X-Forwarded-For` the app saw
+`127.0.0.1`; with one sent by the client it saw the client's value
+alone. A browser could have named any source.
+
+- **The dashboard's process is a Node.js HTTP server of the project's
+  own** (`apps/dashboard/server.ts`), in front of Next.js through its
+  documented custom server. A request whose target starts with `/api/`
+  is forwarded by that server and never reaches the framework. The
+  other choice the amendment named, a proxy in front that routes
+  `/api` itself, would have put the rule in a component this project
+  does not ship.
+- **It serves a built app only.** `make check` gains a `build` step,
+  the first thing in this repository that is built.
+- **What it costs:** about 330 lines (`server/forward.ts`) that every password passes
+  through, which must be right about HTTP framing. The design review
+  found that the first design let a request's body reach the API as a
+  second request; the rule that came of it (one request in is at most
+  one request out) is tested against a bare TCP server that keeps
+  every byte.
+- **Next.js is used for pages and nothing else in this unit:** no
+  route handler, no server action, no proxy file, no image service. A
+  test reads the app's files for each.
+
+**Dependencies added,** each read from the npm registry on 2026-12-20,
+versions pinned exactly. `pnpm audit` reported no known vulnerability
+on that date.
+
+| Package | Version | Licence | Published | Why | Considered instead |
+| --- | --- | --- | --- | --- | --- |
+| next | 16.5.3 | MIT | 2026-12-17 | The framework this record chose | Pages rendered by `apps/api` (weighed in the plan of M4) |
+| react, react-dom | 19.3.1 | MIT | 2026-10-14 | Next.js needs them | — |
+| @types/react, @types/react-dom | 19.3.4, 19.3.0 | MIT | 2026-12-14, 2026-09-09 | Types; development only | — |
+| playwright-core | 1.66.1 | Apache-2.0 | 2026-12-17 | Drives a browser for the browser cases; development only. The library without its own test runner, since Vitest runs the cases | `@playwright/test`: a second test runner |
+| @axe-core/playwright (with axe-core) | 4.14.1 | **MPL-2.0** | 2026-11-24 | The accessibility rules NFR-U2 names; development only, not shipped | — |
+
+- With Next.js come 16 more packages in what is shipped: MIT, ISC,
+  Apache-2.0, BSD-3-Clause, and one of data under CC-BY-4.0
+  (`caniuse-lite`). Their upkeep was not looked at one by one.
+- **`sharp` is left out** (`ignoredOptionalDependencies`): Next.js
+  lists it as optional, for an image service the dashboard does not
+  use, and its native library is LGPL-3.0-or-later.
+- **MPL-2.0 is a licence this project had not used.** It asks that
+  changes to the MPL-covered files themselves be published; the
+  project changes none and ships none of them. Named here for the
+  maintainer.
+- Not verified: the frameworks' own security advisories beyond what
+  `pnpm audit` knows; the browser the driver downloads in CI.
+

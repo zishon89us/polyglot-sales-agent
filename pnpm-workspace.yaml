@@ -3,3 +3,9 @@ packages:
   - "packages/*"
   - "packages/packs/*"
   - "evals"
+
+# Next.js lists `sharp` as an optional dependency, for an image service the
+# dashboard does not use and answers 404 (M4 unit U6). Leaving it out keeps
+# its native library, which is LGPL, out of the dashboard's image.
+ignoredOptionalDependencies:
+  - sharp

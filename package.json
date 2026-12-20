@@ -11,7 +11,9 @@
   "scripts": {
     "format": "biome check --write .",
     "lint": "biome ci --error-on-warnings .",
-    "typecheck": "tsc --project tsconfig.json",
+    "build": "pnpm --filter @polyglot-sales-agent/dashboard run build",
+    "browser": "vitest run --config apps/dashboard/browser/vitest.config.ts",
+    "typecheck": "tsc --project tsconfig.json && tsc --project apps/dashboard/tsconfig.json",
     "test": "vitest run",
     "db": "node --env-file-if-exists=.env packages/db/src/cli.ts",
     "selftest": "sh tools/selftest/run.sh",

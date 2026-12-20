@@ -1224,6 +1224,27 @@ M0 Inception met its exit criteria on 2026-11-16; see
   is edited by hand (decisions row 71).
   Review: `reviews/2026-12-18-gate4-m4-u5-roles-and-routes.md`, no
   High finding, two Medium; its fixes were checked by the author only.
+- **M4 unit U6, the dashboard app's skeleton, part one** (#401; #155 in
+  part; NFR-U2, U3). Started on the maintainer's word of 2026-12-20,
+  which covers this unit only. `apps/dashboard`: a Next.js app with one
+  placeholder page, behind a server of the project's own that forwards
+  every request under `/api/` to the API and sets the security headers.
+  **No page of the product is built.** The design note
+  (`design/notes/m4-u6-dashboard-skeleton.md`) was reviewed before the
+  code (`reviews/2026-12-20-design-m4-u6-dashboard-skeleton.md`: two
+  High findings, a request that could be made to mean two and a source
+  a browser could name; both fixed, and checked by a narrow second
+  review). The content security policy, the accessibility rules and a
+  360-pixel screen are tested in a real browser, by `make browser` and
+  a new CI job; `make check` now builds the dashboard first.
+  Gate 4: `reviews/2026-12-20-gate4-m4-u6-dashboard-skeleton.md`, no
+  High finding, two Medium (a failure to listen ended the process as
+  if well; a rule with no test that could fail); its fixes were checked
+  by the author only.
+  **Not done, part two:** the dashboard's image and its scan,
+  `docker compose`, the five commands, the architecture's diagrams.
+  Until then the dashboard is not in the stack that `docker compose up`
+  starts. **#155 is not met:** no screen shows a customer's text yet.
 
 ## Next
 

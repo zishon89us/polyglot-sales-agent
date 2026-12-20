@@ -10,3 +10,6 @@ docs
 **/*.test.ts
 **/fixtures
 coverage
+**/.next
+# The dashboard has an image of its own (M4 unit U6); nothing of it is in this one.
+apps/dashboard

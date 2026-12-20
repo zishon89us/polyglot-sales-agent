@@ -194,7 +194,7 @@ same keys, always present, null where there is none:
 | --- | --- |
 | `time` | When, in UTC, to the millisecond |
 | `level` | `info`, `warn` or `error` |
-| `service` | `api` or `worker` |
+| `service` | `api`, `worker` or `dashboard` (the last since M4 unit U6) |
 | `event` | What happened: one of a closed list: the five below, and the three M2 already reported (`webhook-unavailable`, `turn-skipped`, `send-failed`) |
 | `code` | What `errorCode` gives for a failure (letters, `_` and `-`, or the five characters of a database's error class), a job's outcome, or the channel's own number for a refused send as the WhatsApp channel writes it (`meta-` and six digits at most); or null |
 | `requestId` | A UUID the api makes for the request being served; never read from a header. Null elsewhere |
