@@ -126,7 +126,7 @@ flowchart TB
     subgraph system ["Polyglot Sales Agent"]
         api["api<br/>Fastify: webhooks, dashboard API,<br/>authentication"]
         worker["worker<br/>runs jobs: conversations,<br/>sends, timers, maintenance"]
-        dash["dashboard<br/>Next.js, a client of api"]
+        dash["dashboard<br/>Next.js pages, and the forwarder<br/>of every call to api"]
         db[("PostgreSQL<br/>data, jobs, sessions")]
     end
 

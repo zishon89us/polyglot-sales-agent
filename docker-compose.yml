@@ -1,6 +1,8 @@
 # Local development only: `docker compose up --build`, then open
 # http://127.0.0.1:4010 and send a message as a customer. The dashboard is
-# at http://127.0.0.1:3001; it has one placeholder page so far. Every secret
+# at http://127.0.0.1:3001; it has one placeholder page so far. Use that
+# address and not `localhost`: the API is told one origin for the dashboard
+# and refuses a change that comes from any other name for it. Every secret
 # below is a placeholder for a stack whose ports are published to this
 # machine alone. Those marked `local-only` are refused by the product when
 # PSA_ENV is production; the database administrator's is not marked, and
@@ -149,13 +151,17 @@ services:
       - "127.0.0.1:4010:4010"
 
 # A fixed range, so that the dashboard can have a fixed address for the
-# API to trust. If it is taken on your machine, change it here and in the
-# two places above that name an address in it.
+# API to trust. Addresses given out automatically come from the upper half
+# only, so no other container can be given the dashboard's. If the range is
+# taken on your machine, change it here and in the two places above that
+# name an address in it. A network made by an earlier version of this file
+# has another range: `docker compose down` removes it.
 networks:
   default:
     ipam:
       config:
         - subnet: 172.30.213.0/24
+          ip_range: 172.30.213.128/25
 
 volumes:
   db-data:

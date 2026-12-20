@@ -32,10 +32,12 @@ RUN pnpm install --frozen-lockfile --prod --filter '@polyglot-sales-agent/dashbo
 COPY --from=build /app/apps/dashboard/.next apps/dashboard/.next
 RUN rm -rf apps/dashboard/.next/cache
 
-# Third stage: the image. Node and the files above, and no package manager:
-# npm, corepack and the pnpm it fetched are of no use to a running
-# dashboard, and the image scan found known vulnerabilities, rated high and
-# critical, in what they bundle (2026-12-21).
+# Third stage: the image. Node and the files above, and no package manager
+# in the file system a container sees: npm, corepack and the pnpm it
+# fetched are of no use to a running dashboard, and the image scan found
+# known vulnerabilities, rated high and critical, in what they bundle
+# (2026-12-21). The base image's own layers still hold them; nothing in a
+# container can run them.
 FROM node:22-slim
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1

@@ -6,6 +6,7 @@
 // settings; CI runs this round trip against that too.
 
 import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { createServer as createHttpServer, type Server } from "node:http";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -167,7 +168,51 @@ describe("the dashboard in front of the API (M4 unit U6)", () => {
     await expect(dashboardCheck(dashboardUrl.replace("127.0.0.1", "localhost"))).rejects.toThrow(
       "e2e: the dashboard: a sign-in nobody has was answered 403 csrf-failed",
     );
-    await expect(dashboardCheck(mockUrl)).rejects.toThrow("e2e: the dashboard:");
+    // Something else at that address, and nothing at all.
+    await expect(dashboardCheck(mockUrl, 500)).rejects.toThrow("e2e: the dashboard:");
+    await expect(dashboardCheck(`http://127.0.0.1:${await freePort()}`, 500)).rejects.toThrow(
+      "e2e: the dashboard: nothing answered its health route",
+    );
+  });
+
+  test("the check fails on a page with no policy, and on an API that lets anybody be signed in", async () => {
+    // A stand-in that is healthy and serves the heading, with each fault in turn.
+    const stubs: Server[] = [];
+    const standIn = async (policy: boolean, session: number): Promise<string> => {
+      const server = createHttpServer((request, response) => {
+        if (request.url === "/healthz") {
+          response.end("{}");
+        } else if (request.url === "/") {
+          if (policy) {
+            response.setHeader(
+              "content-security-policy",
+              "script-src 'self' 'nonce-abc=' 'strict-dynamic'",
+            );
+          }
+          response.end("<h1>Polyglot Sales Agent</h1>");
+        } else {
+          response.statusCode = session;
+          response.setHeader("content-type", "application/json");
+          response.end(JSON.stringify({ code: session === 401 ? "unauthenticated" : "ok" }));
+        }
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      stubs.push(server);
+      return `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    };
+    await expect(dashboardCheck(await standIn(false, 401))).rejects.toThrow(
+      "e2e: the dashboard: its page carries no content security policy with a nonce",
+    );
+    await expect(dashboardCheck(await standIn(true, 200))).rejects.toThrow(
+      "e2e: the dashboard: asked who is signed in, the API answered 200 ok",
+    );
+    // With neither fault the stand-in gets as far as the sign-in, which it answers like the session.
+    await expect(dashboardCheck(await standIn(true, 401))).rejects.toThrow(
+      "e2e: the dashboard: a sign-in nobody has was answered 401 unauthenticated",
+    );
+    for (const server of stubs) {
+      server.close();
+    }
   });
 });
 

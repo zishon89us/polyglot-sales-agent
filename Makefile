@@ -51,9 +51,10 @@ db-down:
 	docker compose down
 
 # The whole product on this machine, in Docker: the database, a demo tenant,
-# the API, the worker, and the stand-in for WhatsApp with its page at
-# http://127.0.0.1:4010. `e2e` sends a message through it and waits for the
-# echo. Development only: see `docker-compose.yml`.
+# the API, the worker, the dashboard at http://127.0.0.1:3001, and the
+# stand-in for WhatsApp with its page at http://127.0.0.1:4010. `e2e` sends
+# a message through it and waits for the echo, then asks the dashboard for
+# its page. Development only: see `docker-compose.yml`.
 dev:
 	docker compose up --build
 

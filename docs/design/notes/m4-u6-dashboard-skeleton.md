@@ -408,10 +408,18 @@ shown, marked or removed is U11's decision, recorded there.
 - The build sends the framework's usage report unless told not to:
   `NEXT_TELEMETRY_DISABLED=1` is set in the Makefile, in CI and in the
   image, so that the local check makes no network call.
-- The build writes keys the framework generates for a feature the app
-  does not use (`.next/prerender-manifest.json`). They are not in git.
-  They are in the image. **The image scan of part two looks for known
-  vulnerabilities only, not for secrets,** so it says nothing of them.
+- The build writes keys the framework generates for two features the
+  app does not use: draft mode (an id, a signing key and an encryption
+  key, in `.next/prerender-manifest.json`,
+  `.next/server/preview-props.json` and a compiled file) and server
+  actions (an encryption key, in
+  `.next/server/server-reference-manifest.json` and `.js`). Each build
+  makes new ones. They are not in git. They are in the image, so
+  **whoever holds an image holds that build's keys.** Nothing here
+  publishes an image; before one is published, or a page uses either
+  feature, this must be looked at again (#406). **The image scan of
+  part two looks for known vulnerabilities only, not for secrets,** so
+  it says nothing of them.
 
 ### Part two, as built
 
@@ -420,7 +428,9 @@ shown, marked or removed is U11's decision, recorded there.
   the second puts together the dashboard, `packages/core` and their
   dependencies from the lockfile, with the built app copied in; the
   third is the image, which is Node and those files and **no package
-  manager**. It runs as `node`, and nothing under `/app` is that
+  manager in the file system a container sees** (the base image's own
+  layers still hold npm; a scanner told to read every layer would
+  report it). It runs as `node`, and nothing under `/app` is that
   user's to change.
   **Not built by the agent, which has no Docker:** the second stage was
   tried without Docker (an install from the lockfile of those folders
@@ -437,17 +447,20 @@ shown, marked or removed is U11's decision, recorded there.
   source of a browser on the host is not tested in the stack.**
 - The scan: Grype through Anchore's action, pinned by commit; the job
   fails on a vulnerability rated high or critical that has a fix. The
-  existing image is still not scanned (#279).
+  existing image is still not scanned (#279). **The step can fail on a
+  pull request that changed nothing related:** the base image's tag
+  moves, and the database of vulnerabilities is fetched on each run.
+  The finding is then real, and is its own piece of work.
 - **What the scan found, on 2026-12-21.** Its first run failed: known
   vulnerabilities rated high and critical, each with a fix, in eleven
-  packages, all of them bundled by npm (which the base image brings)
+  versions of nine packages, all of them bundled by npm (which the base image brings)
   or by pnpm 10.28.0 (which corepack fetched): `tar`, `cross-spawn`,
   `pacote`, `sigstore`, `minimatch`, `brace-expansion`, `ip-address`,
   `picomatch`, and pnpm itself. None is the dashboard's or the
   framework's. The image now holds no package manager, and the second
   run found nothing with a fix among 120 packages. **It set aside 197
-  matches that have no fix,** in the base image's system packages;
-  nobody has read them. **The other image still holds npm and pnpm,**
+  matches that have no fix to take** (none published, or none
+  planned); nobody has read them, and where they sit is not known. **The other image still holds npm and pnpm,**
   and pnpm 10.28.0 is what this repository installs with (#405).
 
 ## 8. Dependencies

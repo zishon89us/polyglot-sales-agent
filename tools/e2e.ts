@@ -139,10 +139,33 @@ export interface DashboardCheck {
  * not as a forgery. The second shows that the API was told the origin the
  * browser uses.
  */
-export async function dashboardCheck(dashboardUrl: string): Promise<DashboardCheck> {
+export async function dashboardCheck(
+  dashboardUrl: string,
+  timeoutMs = 30_000,
+): Promise<DashboardCheck> {
   const fail = (what: string): never => {
     throw new Error(`e2e: the dashboard: ${what}`);
   };
+  // A container that has started may not listen yet.
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const up = await fetch(`${dashboardUrl}/healthz`).then(
+      (response) => response.ok,
+      () => false,
+    );
+    if (up) {
+      break;
+    }
+    if (Date.now() > deadline) {
+      fail("nothing answered its health route");
+    }
+    await sleep(200);
+  }
+  const json = async (response: Response): Promise<{ code?: string }> =>
+    response.json().then(
+      (body) => body as { code?: string },
+      () => ({}),
+    );
   const page = await fetch(`${dashboardUrl}/`);
   const policy = page.headers.get("content-security-policy") ?? "";
   if (page.status !== 200 || !(await page.text()).includes("Polyglot Sales Agent")) {
@@ -152,7 +175,7 @@ export async function dashboardCheck(dashboardUrl: string): Promise<DashboardChe
     fail("its page carries no content security policy with a nonce");
   }
   const session = await fetch(`${dashboardUrl}/api/v1/session`);
-  const sessionBody = (await session.json()) as { code?: string };
+  const sessionBody = await json(session);
   if (session.status !== 401 || sessionBody.code !== "unauthenticated") {
     fail(`asked who is signed in, the API answered ${session.status} ${sessionBody.code}`);
   }
@@ -161,7 +184,7 @@ export async function dashboardCheck(dashboardUrl: string): Promise<DashboardChe
     headers: { "content-type": "application/json", origin: dashboardUrl },
     body: JSON.stringify({ email: "nobody@example.com", password: "local-only wrong words" }),
   });
-  const signInBody = (await signIn.json()) as { code?: string };
+  const signInBody = await json(signIn);
   if (signIn.status !== 401 || signInBody.code !== "sign-in-failed") {
     fail(`a sign-in nobody has was answered ${signIn.status} ${signInBody.code}`);
   }

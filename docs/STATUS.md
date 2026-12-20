@@ -1254,7 +1254,7 @@ M0 Inception met its exit criteria on 2026-11-16; see
   **The agent has no Docker:** the image was first built by CI. The
   scan's first run failed, on known vulnerabilities in what npm and
   pnpm 10.28.0 bundle; the dashboard's image now holds no package
-  manager and its scan passes, and the rest is #405. Not scanned: the
+  manager that a container can see or run, and its scan passes, and the rest is #405. Not scanned: the
   other image (#279); secrets in either; 197 matches with no fix were
   set aside unread. Signing in still
   has no page (U7), and a session cookie marked `Secure` over plain

@@ -103,6 +103,10 @@ jobs:
         # vulnerability rated high or critical for which a fix exists, in
         # the base image or in a package. It looks for vulnerabilities
         # only: not for secrets, and not at the other image (#279).
+        # It needs the network (Grype and its database are fetched), and
+        # the base image's tag moves: this step can fail on a pull request
+        # that changed nothing related. Then the finding is real and is
+        # its own piece of work, not that pull request's.
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: polyglot-sales-agent-dashboard:dev
