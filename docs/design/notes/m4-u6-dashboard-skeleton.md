@@ -416,10 +416,12 @@ shown, marked or removed is U11's decision, recorded there.
 ### Part two, as built
 
 - `apps/dashboard/Dockerfile`, built from the root of the repository
-  in two stages: the first installs everything and builds the app;
-  the second holds the dashboard, `packages/core` and their
-  dependencies from the lockfile, with the built app copied in. It
-  runs as `node`, and nothing under `/app` is that user's to change.
+  in three stages: the first installs everything and builds the app;
+  the second puts together the dashboard, `packages/core` and their
+  dependencies from the lockfile, with the built app copied in; the
+  third is the image, which is Node and those files and **no package
+  manager**. It runs as `node`, and nothing under `/app` is that
+  user's to change.
   **Not built by the agent, which has no Docker:** the second stage was
   tried without Docker (an install from the lockfile of those folders
   alone, the built app copied in, run read-only as another user), and
@@ -436,6 +438,17 @@ shown, marked or removed is U11's decision, recorded there.
 - The scan: Grype through Anchore's action, pinned by commit; the job
   fails on a vulnerability rated high or critical that has a fix. The
   existing image is still not scanned (#279).
+- **What the scan found, on 2026-12-21.** Its first run failed: known
+  vulnerabilities rated high and critical, each with a fix, in eleven
+  packages, all of them bundled by npm (which the base image brings)
+  or by pnpm 10.28.0 (which corepack fetched): `tar`, `cross-spawn`,
+  `pacote`, `sigstore`, `minimatch`, `brace-expansion`, `ip-address`,
+  `picomatch`, and pnpm itself. None is the dashboard's or the
+  framework's. The image now holds no package manager, and the second
+  run found nothing with a fix among 120 packages. **It set aside 197
+  matches that have no fix,** in the base image's system packages;
+  nobody has read them. **The other image still holds npm and pnpm,**
+  and pnpm 10.28.0 is what this repository installs with (#405).
 
 ## 8. Dependencies
 

@@ -1251,8 +1251,12 @@ M0 Inception met its exit criteria on 2026-11-16; see
   The architecture's diagrams show the dashboard as built, and the
   arrow for alerts points the right way (#231, S43 in part: how many
   review findings have been checked since is still not counted).
-  **The agent has no Docker:** the image was first built by CI. Not
-  scanned: the other image (#279); secrets in either. Signing in still
+  **The agent has no Docker:** the image was first built by CI. The
+  scan's first run failed, on known vulnerabilities in what npm and
+  pnpm 10.28.0 bundle; the dashboard's image now holds no package
+  manager and its scan passes, and the rest is #405. Not scanned: the
+  other image (#279); secrets in either; 197 matches with no fix were
+  set aside unread. Signing in still
   has no page (U7), and a session cookie marked `Secure` over plain
   `http://127.0.0.1` is U7's to try in a browser.
 
