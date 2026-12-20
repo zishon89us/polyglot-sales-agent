@@ -5,7 +5,9 @@ product**, because the unit decides how a password travels and what a
 browser is told to trust. Reviewed the same day
 (`reviews/2026-12-20-design-m4-u6-dashboard-skeleton.md`: two High
 findings and nine Medium, all answered in this text; the two High
-fixes were then checked by a narrow second review). Issue #401. Requirements: #155 (but for
+fixes were then checked by a narrow second review, which found both
+fixed and one Medium fault in the cases for the second, answered here
+too). Issue #401. Requirements: #155 (but for
 links and the export), NFR-M4, NFR-O1, NFR-U2. Decisions: ADR 0002 and
 its amendment of 2026-12-08, ADR 0008. Findings: #231 (S43).
 
@@ -60,8 +62,8 @@ A target in another spelling (`/%61pi/v1/x`, `//api/v1/x`,
 Next.js, which has no such page, and is 404. A target that starts with
 `/api/` and holds dot segments or doubled slashes is forwarded as it
 is; the API's router resolves none of them and answers 404 (checked by
-the reviewer against Fastify 5.12.8, and a case below). **With the
-framing rule F6, one request in is at most one request out,** which is
+the reviewer against Fastify 5.12.8, and a case below). **With F2, F6 and
+F10 together, one request in is at most one request out,** which is
 what keeps the API's other routes (`/webhooks/whatsapp`, its health
 routes) out of a browser's reach.
 
@@ -77,12 +79,12 @@ policy and one mode to test.
 | # | Rule |
 | --- | --- |
 | F1 | The request goes to the origin in `PSA_API_URL` with the same method and the same target, byte for byte |
-| F2 | **Refused here, 400 `malformed`, and nothing sent:** a request with a `transfer-encoding` header; one whose `content-length` is not a plain decimal number or comes more than once; one whose `connection` header names anything but `keep-alive` or `close`; one with an `upgrade` header |
-| F3 | Its headers go as they came, name by name and repeated ones repeated (from the raw header list), **except** these, which are not sent: `connection`, `keep-alive`, `proxy-authenticate`, `proxy-authorization`, `proxy-connection`, `te`, `trailer`, `expect`, `host` (the API's is sent), `forwarded`, `x-forwarded-for` (F4 writes it), `x-forwarded-host`, `x-forwarded-proto`, `x-forwarded-port` and `x-real-ip`. Trailers are not passed |
+| F2 | **Refused here, 400 `malformed`, and nothing sent:** a request with a `transfer-encoding` header; one whose `content-length` is not decimal digits only or comes more than once; one whose `connection` header names anything but `keep-alive` or `close` (in any case); one with an `upgrade` header. Each is tested on the lower-cased names of the raw header list, every occurrence. **Node's own parser refuses a malformed or repeated `content-length`, and one sent with `transfer-encoding`, before this code runs,** with a bare 400 of its own; those clauses are a second net and what a client sees for them is Node's answer. The server is never started with Node's lenient parser |
+| F3 | Its headers go as they came, name by name and repeated ones repeated (from the raw header list), **except** these, which are not sent: `connection`, `keep-alive`, `proxy-authenticate`, `proxy-authorization`, `proxy-connection`, `te`, `trailer`, `expect`, `content-length` (F6 writes it), `host` (the API's is written by the dashboard: with a raw header list the client adds none), `forwarded`, `x-forwarded-for` (F4 writes it), `x-forwarded-host`, `x-forwarded-proto`, `x-forwarded-port` and `x-real-ip`. Trailers are not passed |
 | F4 | **After F3,** one `x-forwarded-for` is set: what came (Node joins several with a comma and a space, in order), then a comma and a space, then the address of the socket the request came on. If none came, or it was empty, that address alone. **No entry of it is read, and none is removed.** Nothing a request holds can stop it being set (F2 refuses the `connection` trick) |
 | F5 | A request on a socket with no address (it closed) is not forwarded; the socket is destroyed |
-| F6 | **Framing is the dashboard's, never the client library's default.** The outgoing request has a body exactly when the incoming one has a `content-length` above zero, whatever the method; then the same `content-length` is sent and exactly the bytes that arrive are passed on, not held and not read. Otherwise no byte of a body is written, and a method that usually has one is sent `content-length: 0` |
-| F7 | The dashboard adds no credential, no cookie and no header but F4's and what the HTTP client needs (`host`, `connection`). It is configured with no secret |
+| F6 | **Framing is the dashboard's, never the client library's default.** The outgoing request has a body exactly when the incoming one has a `content-length` above zero, whatever the method; then the dashboard writes one `content-length`, the digits of the one that came, and exactly the bytes that arrive are passed on, not held and not read (Node's parser ends the incoming body at the declared length). Otherwise no byte of a body is written, and every method but GET, HEAD, DELETE, OPTIONS and TRACE is sent `content-length: 0`, so that the client library never chooses a framing of its own |
+| F7 | The dashboard adds no credential, no cookie and no header but F4's and what the request needs (`host`, `connection: close`, `content-length`). It is configured with no secret |
 | F8 | The dashboard sets no limit of its own on a body: the API's apply. **If the API answers before the body is all sent,** the answer goes back whole, no more of the body is read, and the browser's connection is closed after it (`connection: close`) |
 | F9 | The answer's status, headers and body go back as they came, but for `connection`, `keep-alive`, `proxy-authenticate`, `transfer-encoding`, `trailer`, `upgrade`, `server` and `x-powered-by`. `set-cookie` goes back as it came, every one. The headers of section 4 for a forwarded answer are set on it, over any of the same name |
 | F10 | **A new connection to the API for each request,** never a reused one: at most 64 at once, and at most 256 requests waiting for one. A request beyond that is answered 503 at once (F11's body), with `retry-after: 1` |
@@ -113,7 +115,10 @@ every byte it was sent:
 | P5 | With `x-forwarded-host`, `x-forwarded-proto`, `x-forwarded-port`, `forwarded`, `x-real-ip`, `te`, `trailer`, `keep-alive`, `proxy-authorization`, `proxy-connection`, `expect: 100-continue` (with a body) | None of them; the body arrives |
 | P6 | **Raw.** For each of GET, HEAD, DELETE, OPTIONS, POST: `transfer-encoding: chunked` with a chunk that is itself a request for `/webhooks/whatsapp` | 400 `malformed`; the stand-in receives no byte |
 | P7 | **Raw.** GET, DELETE and OPTIONS with `content-length: 5` and `hello` | One request head with `content-length: 5`, then `hello`, and nothing else |
-| P8 | **Raw.** POST with no `content-length`; POST with `content-length: 0` | One head with `content-length: 0`, no body |
+| P8 | **Raw.** POST and PROPFIND with no `content-length`; POST with `content-length: 0` | One head with `content-length: 0`, no `transfer-encoding`, no body |
+| P8a | **Raw.** `content-length` as `+5`, as `5, 5`, twice, and beside `transfer-encoding` | A 400 each (Node's own); the stand-in receives no byte |
+| P8b | **Raw.** `content-length: 200`, then 97 bytes that are themselves a request, then the client closes | The stand-in sees one head, at most those bytes as its body, and its connection closed; a next request arrives on a new connection |
+| P8c | **Raw.** `content-length: 5`, `hello`, then a second request for `/api/v1/y` in the same write | Two connections at the stand-in, one head each, each with `connection: close` |
 | P9 | `connection: x-forwarded-for`; `connection: content-length`; `connection: cookie`; `connection: keep-alive, x-a` | 400 each; the stand-in sees nothing |
 | P10 | `connection: keep-alive`; `connection: close` | Forwarded |
 | P11 | The stand-in answers 401 with two `set-cookie` headers, `server`, `x-powered-by`, `x-frame-options: ALLOWALL`, `cache-control: no-store` and a body | 401, both cookies, the body, `cache-control` as sent; no `server`, no `x-powered-by`; the section 4 headers, `x-frame-options: DENY` among them |
@@ -125,7 +130,8 @@ every byte it was sent:
 | P17 | The client closes before the stand-in answers | The stand-in's connection is closed |
 | P18 | `/webhooks/whatsapp`, `/healthz`, `/%61pi/v1/session`, `//api/v1/session`, `/api`, `http://host/api/v1/x` in the absolute form | The stand-in sees nothing |
 | P19 | `/api/../webhooks/whatsapp`, `/api/%2e%2e/healthz`, `/api//v1/x`, sent to the real `createApiServer` behind the dashboard | 404 from the API each |
-| P20 | An `Upgrade: websocket` request to `/api/v1/x`, and a `CONNECT` | The socket is closed; the stand-in sees nothing |
+| P20 | `connection: Upgrade` with `upgrade: websocket` to `/api/v1/x`, and a `CONNECT` | The socket is closed; the stand-in sees nothing |
+| P20a | `upgrade: websocket` with no `connection` naming it | 400 `malformed`; the stand-in sees nothing |
 | P21 | A body of 1 MiB to a stand-in that reads it | It arrives whole |
 | P22 | With the limits of F10 made 1 and 1 for the test: three requests at once to a stand-in that holds its answers | One is in flight, one waits and is then served, the third is 503 with `retry-after` |
 | P23 | A socket with no address | Not tested: no way was found to make one on purpose. F5 is held by reading |
@@ -135,9 +141,13 @@ every byte it was sent:
 The API takes a request's source from the header by Fastify's rule
 (read by the reviewer in `@fastify/proxy-addr`): **starting from the
 socket and going left through the header, the first address that is
-not in `PSA_TRUSTED_PROXIES`.** So:
+not in `PSA_TRUSTED_PROXIES`.** If every address is trusted, the
+left-most entry is counted; an entry that is not an address is counted
+as it stands. So:
 
-- `PSA_TRUSTED_PROXIES` must hold the dashboard's address, and **must
+- `PSA_TRUSTED_PROXIES` must hold **the address the dashboard's
+  connections to the API come from, which is not always the one it
+  listens on,** and **must
   not hold any address a browser can connect to the dashboard from.**
   If it does, the entry the dashboard wrote is skipped as a proxy's and
   the entry before it, which the browser wrote, is counted: the source
@@ -155,16 +165,26 @@ not in `PSA_TRUSTED_PROXIES`.** So:
 - Nothing checks any of this at the start: the dashboard cannot see
   the API's settings. `.env.example` and the compose file say it.
 
-Cases, with the real `createApiServer` (trusting `127.0.0.2` alone)
-behind a dashboard listening on `127.0.0.2`, called from `127.0.0.1`,
-on a route made for the test that answers `request.ip`:
+Cases, with the real `createApiServer` on `127.0.0.1`, trusting
+`127.0.0.1` alone, which is the address the dashboard's connection to
+it comes from (the test asserts that, from the socket as the API sees
+it); behind a dashboard listening on `127.0.0.2`; called by a client
+that binds `127.0.0.3`; on a route made for the test that answers
+`request.ip`. The narrow review showed that the setup first written
+here could not fail: with a client on the trusted address's own
+neighbour and the API's peer untrusted, the header was never read.
 
 | # | The client sends | The API counts |
 | --- | --- | --- |
-| S1 | No forwarding header | `127.0.0.1` |
-| S2 | `x-forwarded-for: 203.0.113.9` | `127.0.0.1` |
-| S3 | `x-forwarded-for: 203.0.113.9, 127.0.0.2` (naming the trusted address itself) | `127.0.0.1` |
-| S4 | The same as S2, with the API trusting `127.0.0.0/8`: **the wrong setting, shown to be wrong** | `203.0.113.9` |
+| S1 | No forwarding header | `127.0.0.3` |
+| S2 | `x-forwarded-for: 203.0.113.9` | `127.0.0.3` |
+| S3 | `x-forwarded-for: 203.0.113.9, 127.0.0.1` (naming the trusted address itself) | `127.0.0.3` |
+| S4 | S2's header, with the API trusting `127.0.0.0/8`: **the wrong setting, shown to be wrong** | `203.0.113.9` |
+| S5 | S2's header, sent straight to the API from `127.0.0.3`, not through the dashboard | `127.0.0.3` |
+
+The cases need `127.0.0.2` and `127.0.0.3` to be usable, which Linux
+gives without set-up. Where they are not, the test fails and says so;
+it is not skipped.
 
 A sign-in through a page, counted against the browser's address, is
 still U7's test; S1 to S4 are what "the dashboard is a trusted proxy,
@@ -184,8 +204,9 @@ header a browser chose (its check of a server action's origin reads
 
 On an answer made by Next.js, by a forward, by `/healthz`, or by the
 dashboard's own 400, 404 and 503. **Not on an answer Node writes
-itself to a request it could not parse** (a 400 or 431 with no
-headers):
+itself to a request it could not parse or would not take** (a 400, a
+431, or a 417 to an `expect` it does not know, each with no headers of
+ours):
 
 | # | Header | Value |
 | --- | --- | --- |

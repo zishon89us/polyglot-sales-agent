@@ -284,3 +284,201 @@ renumbered (F1 to F14, cases P1 to P23, and S1 to S4 for the source).
 | D15 Low | Accepted: F9 removes `server` and `x-powered-by`; the sentence is narrowed to answers the process makes itself; H10 for `cache-control`; no reporting, recorded (row 72); a sentence each on `'self'` and on compression |
 | D16 Low | Accepted: `/healthz` is GET only and says it is liveness only. What compose's health check uses is part two's |
 | D17 Note | Accepted: an empty header counts as none (F4, P3); headers from the raw list (F3, P4); the boundary test's reach (section 6); the reading of "a component test" (section 8) |
+
+---
+
+## The narrow second review: "Narrow review: the two High findings of the design review of M4 unit U6"
+
+Asked for because a gate is not passed while a High finding is open.
+A different independent agent, shown the revised note, checked only
+the fixes for D1 and D2. Its report, as handed back and not edited:
+
+- **Date:** 2026-12-20. Reviewer: an independent agent that did not write the note or the first review.
+- **Verdict:** D1 is fixed. D2 is fixed in the rule's text, with a new problem: cases S1 to S3 as the note sets them up pass whether or not the dashboard appends anything and whether or not it is trusted (N1).
+
+## What was read, run and not checked
+
+**Read**
+- `/tmp/review-u6n/docs/design/notes/m4-u6-dashboard-skeleton.md`, sections 2 to 4 (F1–F14, P1–P23, "What the API counts…", S1–S4), plus the settings table of section 6 where it bears on S1–S4.
+- `/tmp/review-u6n/docs/reviews/2026-12-20-design-m4-u6-dashboard-skeleton.md` (D1, D2, D3 and the author's response).
+- `@fastify/proxy-addr` 5.1.3 `index.js` and `@fastify/forwarded` 3.1.2 `index.js`, in full.
+- `apps/api/src/server.ts` (the `trustProxy` setting), `config.ts` (`PSA_TRUSTED_PROXIES`), `auth.ts` (`sourceOf`).
+
+**Run** (Node 22.23.5, Linux 6.18, Fastify 5.12.8 from the repo copy, loopback ports 4570–4573; everything stopped, no listener left; nothing changed in `/tmp/review-u6n`)
+- `/tmp/narrow-u6/fwd.mjs`: a forwarder written from the text of F1–F6, F10 and F14 only, with `http.request`, headers passed as a flat raw array, `agent: false` and `connection: close`.
+- `raw.mjs`: about 75 hand-written requests over a raw socket, against a bare TCP stand-in that keeps every byte.
+- `d2.mjs smuggle`: the same attacks against real Fastify with a `/webhooks/whatsapp` route that records a hit.
+- `client.mjs`: what Node's `http` client writes for each method and header form.
+- `bytes.mjs`: every byte 0x00–0xff placed in a header value, a header name and the target.
+- `d2.mjs d2`, `d2b.mjs`, `d2c.mjs`: S1–S4 against Fastify under several address setups, each also with a forwarder that appends nothing (a control).
+
+**Not checked**
+- No dashboard code exists; all results are for my literal reading of the rules.
+- HTTP/2, TLS, load, the F10 queue, F8, F11, F12 and the answer side (F9).
+- Docker networking.
+- macOS: the remark in N1 about `127.0.0.2` there is from memory, unverified.
+- A dashboard server started with `insecureHTTPParser` or `--insecure-http-parser`.
+- An API that is not Node. Both ends used the same parser here.
+
+Where the text was silent, the forwarder made these choices. Each is a place the note should speak (N2–N4):
+- F2's tests run on lower-cased names from the raw list.
+- "A plain decimal number" is `/^[0-9]+$/`.
+- "A method that usually has a body" is POST, PUT and PATCH.
+- `content-length` goes out once, from the raw list.
+- `host` is written explicitly.
+
+## D1: fixed
+
+No request I could build made a second request head, or any byte outside the declared body, reach the upstream.
+
+**Sent and received, byte for byte** (`SM` is `POST /webhooks/whatsapp HTTP/1.1\r\nHost: api\r\nX-Forwarded-For: 198.51.100.7\r\nContent-Length: 0\r\n\r\n`, 97 bytes)
+
+| Sent to the forwarder | Upstream received |
+| --- | --- |
+| GET, HEAD, DELETE, OPTIONS, POST with `Transfer-Encoding: chunked` and `SM` as the chunk (P6) | Nothing: no connection opened. Client got 400 `malformed`. Against Fastify the webhook route was never hit |
+| `tRANSFER-eNCODING: chunked`; `Transfer-Encoding: identity` | Nothing; the forwarder's 400 |
+| `Transfer-Encoding : chunked`; a folded line ` Transfer-Encoding:`; an empty value; a `\x0b` before `chunked`; `X-A: a\nTransfer-Encoding: chunked` | Nothing; Node's own bare 400 before the handler |
+| `Transfer_Encoding: chunked` | One head, the header passed as an ordinary one, no body. Node does not read it as framing |
+| GET, HEAD, DELETE, OPTIONS, POST, PUT, TRACE, PROPFIND with `Content-Length: 5` and `hello` (P7) | `<METHOD> /api/v1/x HTTP/1.1\r\nContent-Length: 5\r\nx-forwarded-for: 127.0.0.1\r\nhost: 127.0.0.1:4571\r\nconnection: close\r\n\r\nhello` and nothing else |
+| POST with no `content-length`; POST with `Content-Length: 0` (P8) | One head with `content-length: 0`, no body |
+| `GET … Content-Length: 5\r\n\r\nhello` then `SM` (length smaller than bytes sent) | One head and `hello`. The dashboard's own server parsed `SM` as a second request to itself and answered 404, since its target does not start with `/api/` |
+| `GET` with no length, then `SM`; the same with `Expect: 100-continue` | One head, no body; `SM` answered 404 by the dashboard |
+| Two valid requests in one write (POST with body, then GET) | Two upstream connections, one request each |
+| `GET … Content-Length: 200` then only `SM`, client closes (length larger than bytes sent) | Head, then the 97 bytes as body, then the connection destroyed. Fastify saw one request (GET, HEAD) or none (DELETE, OPTIONS, POST); the webhook was never hit |
+| The same, client stalls instead | The same bytes on one connection, which is never reused |
+| `Content-Length: 9007199254740993` (above 2^53) | Forwarded as sent; the bytes after the head are the declared body |
+| `Content-Length:` `+5`, `-5`, `5,5`, `5, 5`, `0x5`, `5e0`, empty, 23 digits, `18446744073709551616`, a control byte | Nothing; Node's bare 400 |
+| `Content-Length: 05` | Forwarded as `05`; both ends read 5 |
+| `Content-Length:` with spaces or a tab around `5` | Forwarded as `5`; the parser strips the whitespace before `rawHeaders` |
+| `Content-Length` twice (same value; different case and value); `Content-Length` with `Transfer-Encoding` | Nothing; Node's bare 400 |
+| `Expect: 100-continue` with a body | Node answers `100 Continue` itself; upstream gets one head without `expect`, then `hello` |
+| `Expect: banana` | Nothing; Node answers 417 itself |
+| `Connection: Upgrade` with `Upgrade: websocket` and `SM`; `CONNECT` and `SM` | Nothing; socket destroyed |
+| `Upgrade: websocket` alone; `Upgrade: h2c` with `Connection: close` | Nothing; 400 `malformed` |
+| `Connection: content-length`; two `Connection` headers, the second `x-forwarded-for` | Nothing; 400 |
+| `Connection: Keep-Alive, CLOSE` | Forwarded, without the header |
+| HTTP/1.0 POST with no length, then `SM` | A connection opened and no byte written; Node's 400 for data after a closing message |
+
+**Why it holds**
+- Node's client, given an explicit `content-length`, wrote the head and then exactly the body for GET, HEAD, DELETE, OPTIONS and POST, and added no `transfer-encoding`. This held with array headers and with object headers plus `flushHeaders`. HEAD showed nothing odd; Fastify answered it and the answer came back with no body.
+- The first review's fault still reproduces without that header: object headers, no `content-length`, body written, gives `GET /p HTTP/1.1\r\nHost: …\r\nConnection: close\r\n\r\nhello`. F6 is what removes it.
+- The dashboard's parser bounds the body at the declared length, so "exactly the bytes that arrive" cannot exceed it.
+- A short body cannot be completed by a later request, because F10 forbids reuse and F13 aborts.
+
+**Header names and values (question 2)**
+- **Values:** the parser refuses 0x00–0x08, 0x0a–0x1f and 0x7f. The 224 it accepts (tab, 0x20–0x7e, 0x80–0xff) arrived upstream byte-exact.
+- **Names:** only token characters pass; they arrived exact, case kept.
+- **Target:** only 0x21–0x7e pass, exact, `#` included.
+- No byte the server parser accepts made Node's client throw, so there is no crash path there.
+- The client itself refuses CR, LF, NUL and characters above 0xff in a value (`ERR_INVALID_CHAR`) and a bad name (`ERR_INVALID_HTTP_TOKEN`), so nothing can be injected through the raw list.
+- A duplicate `content-length` in any case mix never reaches the handler.
+- Two `Host` headers are both dropped and one is written.
+
+## D2: fixed in the rule, with a new problem in the cases
+
+**The rule is correct.** `alladdrs` builds `[socket, header entries right to left]`, cuts the list at the first address the trust function refuses, and `proxyaddr` returns the last element. That is the note's sentence. Two tails are unstated (N5).
+
+**The expected values are right, S3 included, but only in a setup the note does not describe.** Measured: a forwarder listening on `127.0.0.2` connects to an API on `127.0.0.1` from `127.0.0.1`. It did so even when the API listened on `127.0.0.2`. The address a process listens on is not the address it connects from.
+
+| Setup | S1 / S2 / S3 | The same with a forwarder that appends nothing |
+| --- | --- | --- |
+| The note's: API trusts `127.0.0.2`, dashboard listens on `127.0.0.2`, client from `127.0.0.1` | `127.0.0.1` ×3 (API's peer is `127.0.0.1`, untrusted; header never read) | `127.0.0.1` ×3: identical |
+| The note's, S4 (`127.0.0.0/8`), S2's header | `203.0.113.9` | `203.0.113.9`: identical |
+| The note's, client from `127.0.0.3` | `127.0.0.1` ×3: the API counts the dashboard, not the client | the same |
+| Outgoing socket pinned (`localAddress: 127.0.0.2`), client from `127.0.0.1` | `127.0.0.1` ×3, read from the header | `127.0.0.2` / `203.0.113.9` / `203.0.113.9` |
+| API on `127.0.0.1` trusting `127.0.0.1`, dashboard listens on `127.0.0.2`, client from `127.0.0.3` | `127.0.0.3` ×3 (S3 sending `203.0.113.9, 127.0.0.1`) | `127.0.0.1` / `203.0.113.9` / `203.0.113.9` |
+| That last setup, trusting `127.0.0.0/8` | `127.0.0.3` / `203.0.113.9` / `203.0.113.9` | — |
+
+So in the note's setup all four cases pass with F4 removed, and pass while the dashboard is not trusted at all. They do not show what the note says they show.
+
+## New findings
+
+### N1 — Medium — S1 to S4 as set up cannot fail, and the note names the wrong address
+
+- **Evidence:** the tables above (verified).
+- **Why not High:** the rule and the product behaviour are right; the fault is in the evidence.
+- **Why not Low:** this is the unit's only test of "the dashboard is a trusted proxy". The same confusion in a real deployment (trusting the address the dashboard listens on) leaves every browser counted as the dashboard: one shared sign-in limit for everybody.
+- **Second fault:** section 6 has no setting for the dashboard's outgoing address, and section 7 starts the dashboard as its own process. "The API trusting `127.0.0.2`" cannot be made true on loopback without a new setting.
+- **Suggested text for the cases:** "with the real `createApiServer` on `127.0.0.1`, trusting `127.0.0.1` alone, which is the address the dashboard's connection to it comes from (the test asserts this from the socket's address as the API sees it); behind a dashboard listening on `127.0.0.2`; called by a client that binds `127.0.0.3`."
+
+| # | The client sends | The API counts |
+| --- | --- | --- |
+| S1 | No forwarding header | `127.0.0.3` |
+| S2 | `x-forwarded-for: 203.0.113.9` | `127.0.0.3` |
+| S3 | `x-forwarded-for: 203.0.113.9, 127.0.0.1` | `127.0.0.3` |
+| S4 | S2's header, API trusting `127.0.0.0/8` | `203.0.113.9` |
+| S5 | S2's header, sent straight to the API from `127.0.0.3` | `127.0.0.3` |
+
+- **Suggested text for the first bullet:** "`PSA_TRUSTED_PROXIES` must hold the address the dashboard's connections to the API come from, which is not always the one it listens on."
+- **Also say:** the cases need `127.0.0.2` and `127.0.0.3` to be usable, which Linux gives; whether a Mac does is unverified. Say what the test does when they are not.
+
+### N2 — Low — F6's "a method that usually has one" leaves the client's default in place for other methods
+
+- **Evidence (verified):** with no `content-length` and no body, the forwarder wrote `Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n` for PROPFIND, LOCK and QUERY. Node does this for every method but GET, HEAD, DELETE, OPTIONS, TRACE and CONNECT, POST included when the header is not set.
+- **Effect:** valid framing and one request, so not smuggling. It contradicts F6's first sentence, and P8 tests POST only.
+- **Suggested text:** "…and every method but GET, HEAD, DELETE, OPTIONS and TRACE is sent `content-length: 0`."
+
+### N3 — Low — F3 and F6 both send `content-length`, and F2 does not say what it is tested on
+
+- **Evidence (verified):** given the header twice in an array, Node's client writes it twice; a Node API then refuses the request. Given a length smaller than the bytes written, the client writes all the bytes. Only the dashboard's parser prevents that.
+- **Suggested text:**
+  - Add `content-length` to F3's list of headers not passed.
+  - F6: "the dashboard writes one `content-length`, the decimal digits of the one that came."
+  - F2: "tested on the lower-cased names of the raw list, every occurrence."
+  - F7: add `content-length` to what the dashboard may add.
+  - A sentence that the dashboard's server is never started with the lenient parser.
+  - A sentence that with raw headers the client adds no `host`. Verified: the head went out with none.
+
+### N4 — Low — F2's `content-length` clauses are never answered by the dashboard
+
+- **Evidence (verified):** a malformed or repeated `content-length`, and one sent with `transfer-encoding`, are refused by Node before the handler: a bare `400`, `Connection: close`, no body, none of section 4's headers. `Expect: banana` gets Node's own 417 the same way.
+- **Effect:** the checks are sound defence in depth but unreachable in Node 22, and F2's "400 `malformed`" is not what a client sees. Section 4's list of Node's own answers ("a 400 or 431") omits the 417. No case covers a bad `content-length`.
+- **Suggested change:**
+  - Say that Node answers these.
+  - Add a raw case: `+5`, `5, 5`, the header twice, and the header with `transfer-encoding`; each gets a 400 and the stand-in receives no byte.
+  - Name 417 in section 4, or strip `expect` behind a `checkExpectation` listener.
+
+### N5 — Low — Two cases are missing for what F10 and F13 carry, and P20 is ambiguous
+
+- **Evidence:** F10 now holds up the short-body case, but no case shows two requests on two upstream connections, nor a request cut short. P22 tests only the limits.
+- **Suggested raw cases:**
+  - `content-length: 200`, 97 bytes that are themselves a request, then the client closes: the stand-in sees one head, at most those bytes, and its connection closed.
+  - A next request arrives on a new connection, and each head carries `connection: close`.
+  - `content-length: 5`, `hello`, then a second request in the same write: two connections, one head each.
+- **P20:** should say `Connection: Upgrade` with `Upgrade: websocket` (socket closed) and add `Upgrade: websocket` alone (400). Both verified.
+
+### N6 — Note — Two tails of the rule in "What the API counts"
+
+- **Evidence (verified with `127.0.0.0/8`):** if every address is trusted, the left-most entry of the header is counted (`127.0.0.9` was). An entry that is not an address counts as untrusted and is returned as it is (`not-an-ip` was); `sourceOf` then gives `unknown`, one bucket for all such senders.
+- **Effect:** both arise only under the wrong setting.
+- **Suggested text:** one sentence after the rule: "If every address is trusted, the left-most entry is counted; an entry that is not an address is counted as it stands."
+
+## Contradictions with other rules of sections 2 to 4 (question 4)
+
+None that changes behaviour. The ones found are in the findings above:
+- F6 against its own first sentence (N2).
+- F3 against F6, and F7's list against F6 (N3).
+- F2's "400 `malformed`" against section 4's sentence on Node's own answers (N4).
+- The S setup against section 6's settings and section 7's own-process rule (N1).
+
+Section 2's "with the framing rule F6, one request in is at most one request out" holds by F2, F6 and F10 together, and should name all three.
+
+Scripts and raw output are in `/tmp/narrow-u6` (`fwd.mjs`, `raw.mjs`, `raw.out`, `client.mjs`, `bytes.mjs`, `d2.mjs`, `d2b.mjs`, `d2c.mjs`).
+
+---
+
+## Author's response to the narrow review
+
+Both High findings are fixed by its verdict. Its new findings are
+answered in the note; **these last changes were checked by the author
+only.** The reviewer's scripts were in a scratch directory and are not
+kept; the cases of the note are what holds the behaviour from here.
+
+| Finding | Response |
+| --- | --- |
+| N1 Medium | Accepted as suggested: the setup and the expected values are the reviewer's (API on `127.0.0.1` trusting it, dashboard listening on `127.0.0.2`, client binding `127.0.0.3`), with S5 added and the test asserting the address the API sees the dashboard from. The first bullet names the address connections come from. Where the addresses cannot be used the test fails; it is not skipped |
+| N2 Low | Accepted: F6 names the five methods sent no length; P8 adds PROPFIND and looks for no `transfer-encoding` |
+| N3 Low | Accepted: `content-length` is in F3's list and written once by F6; F2 says what it is tested on; F7's list; the lenient parser; `host` written by the dashboard |
+| N4 Low | Accepted: F2 says Node answers those itself; case P8a; section 4 names the 417 |
+| N5 Low | Accepted: cases P8b, P8c, and P20 split into P20 and P20a |
+| N6 Note | Accepted: the sentence is added after the rule |
