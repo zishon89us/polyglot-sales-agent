@@ -17,12 +17,11 @@ COPY . .
 RUN pnpm install --frozen-lockfile
 RUN pnpm --filter @polyglot-sales-agent/dashboard run build
 
-# Second stage: what runs. The dashboard, the one workspace package it
-# imports, and their dependencies from the lockfile; no test, no type
-# tooling, no other app.
-FROM node:22-slim
+# Second stage: what runs, put together. The dashboard, the one workspace
+# package it imports, and their dependencies from the lockfile; no test, no
+# type tooling, no other app.
+FROM node:22-slim AS install
 ENV NODE_ENV=production
-ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -32,6 +31,18 @@ RUN pnpm install --frozen-lockfile --prod --filter '@polyglot-sales-agent/dashbo
 # The built app, without the build's own cache.
 COPY --from=build /app/apps/dashboard/.next apps/dashboard/.next
 RUN rm -rf apps/dashboard/.next/cache
+
+# Third stage: the image. Node and the files above, and no package manager:
+# npm, corepack and the pnpm it fetched are of no use to a running
+# dashboard, and the image scan found known vulnerabilities, rated high and
+# critical, in what they bundle (2026-12-21).
+FROM node:22-slim
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
+    /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-*
+WORKDIR /app
+COPY --from=install /app /app
 # Not root, and nothing under /app is this user's to change.
 USER node
 CMD ["node", "apps/dashboard/server.ts"]
