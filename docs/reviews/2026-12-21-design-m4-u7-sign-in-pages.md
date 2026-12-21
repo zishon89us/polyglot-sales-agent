@@ -299,3 +299,209 @@ K5, J1 to J20).
 | D15 Low | Accepted: R9's read-only field and its limit on the link pages; R13 widens U6's checks |
 | D16 Low | Accepted: K4's wording and its known cost; R5 for the link pages; the answer to U6's open question in section 2; section 8 |
 | N1 to N6 | Nothing to change |
+
+---
+
+## The narrow second review: "Narrow review: the High findings of the design review of M4 unit U7"
+
+Asked for because a gate is not passed while a High finding is open.
+A different independent agent, shown the revised note, checked only
+the fixes for D1 and D2, and D3's setup for the tests. Its report, as
+handed back and not edited:
+
+- **Date:** 2026-12-21
+- **Verdict:** D1 fixed. D2 fixed, with two new problems (N1, N2: R10 is true only under conditions it does not state). D3 fixed, with Low loose ends (N4 to N6).
+
+**Read**
+
+- The revised note `docs/design/notes/m4-u7-sign-in-pages.md`, whole.
+- The first review and the author's response: D1, D2, D3.
+- `apps/api/src/auth.ts` 100-215 and 286-318; `apps/api/src/guard.ts` 300-360; `apps/api/src/config.ts`; `apps/api/src/server.ts` 57-64.
+- `packages/core/src/access.ts`.
+- `apps/dashboard/server/`: `config.ts`, `serve.ts`, `console.ts`, `forward.ts`, `headers.ts`; `config.test.ts` 77-88.
+- U6 note, section 3, "What the API counts".
+- Next.js 16.5.3 in `node_modules`: `action-handler.js` 425-465 and `server-action-request-meta.js` 37-40.
+
+**Ran** (throwaway files in `/tmp/narrow-u7`, loopback ports 4600 to 4603, all stopped)
+
+- Node 22.23.5 server on `0.0.0.0`, called by Node `fetch` and by headless Chrome 158.0.8127.107 through `playwright-core`.
+- The repo's Fastify 5.12.8 with `trustProxy: ["127.0.0.1"]` and `false`.
+- `dashboardOrigin` from the repo's source.
+- Ten small forms in Chrome, scripts on and off.
+
+**Not checked**
+
+- The repo's app, API, worker and tests: none was run. Everything about React hydration and about what Next.js does with a POST is from reading and reasoning.
+- Firefox and Safari form behaviour.
+- macOS: source addresses, the firewall prompt.
+- GitHub-hosted runners: from knowledge only.
+- `ADR 0008` and the U4 note.
+
+---
+
+## D1 (the cookie): fixed
+
+- **The code** (`auth.ts:190-195`, `385`): for an `http` origin, `session=<id>; Path=/; HttpOnly; SameSite=Lax; Max-Age=43200`. No `Domain`, no `Secure`, no `Expires`.
+- **Lifetime:** `Max-Age` is `SESSION.totalMs / 1000` = 43,200 s. A browser turns that into an end 12 hours after it received the cookie, so J4's "ending about 12 hours ahead" is right. The test should measure from the sign-in's answer, with a tolerance, since J4 runs after J3.
+- **Section 1 and J4** match the code on every attribute.
+- **No sentence left that assumes `Secure`.** The Chromium and Safari sentences are gone; "Not tested" names the production cookie; section 8 has no Safari note.
+- One Low point on how J4 can see "no domain": N6.
+
+## D2 (a password in the address): fixed, with new problems N1 and N2
+
+**What Chrome did** (same results with scripts on and off):
+
+| Form | Action | Result |
+| --- | --- | --- |
+| `method="post"`, no `action`, enabled submit | Enter | `POST` to the page's own address, fields in the body, address unchanged |
+| No `method`, enabled submit (the old design) | Enter | `GET ?email=…&password=…`: D2 as first reported, confirmed |
+| One field, submit `disabled` | Enter | No request |
+| Two fields, submit `disabled` | Enter in either | No request |
+| Two fields, a checkbox, submit `disabled` | Enter in fields; Enter and Space on the checkbox | No request |
+| Read-only username, two password fields, submit `disabled` (`/password`) | Enter | No request |
+| As above plus `<button type="button">` | Enter; click it | No request |
+| As above plus a `<button>` with **no `type`**, before the disabled one | Enter in a field | **`POST` with the password** |
+| The same, after the disabled one | Enter in a field: no request. Click or Enter on it | **`POST` with the password** |
+| One password field, **no submit button at all** | Enter | **`POST` with the password** |
+| Any, submit `disabled` | Forced click on the disabled button | No request |
+
+- **(a) holds.** `method="post"` with no `action` writes no field into the address.
+- **(b) holds** for one field, two fields, and with a checkbox.
+- **(c)** A `type="button"` button is harmless. A button with no `type` is a submit button and defeats the rule: N1.
+- **(d)** With scripts off I found nothing else that submits, given exactly one submit button and that one disabled.
+- **Scripts on:** a script that calls `form.submit()` (some password managers' auto-submit; from knowledge, not tried) skips both the disabled button and `onSubmit`. `method="post"` is what keeps the password out of the address then.
+
+**The window in hydration** (reasoning, not run)
+
+- React listens at the root from the moment `hydrateRoot` is called, and an effect of a component runs after that component's hydration is committed, when its `onSubmit` is known to React.
+- So a button enabled by state set in an effect of the form's own component is never enabled before its `onSubmit` works.
+- The note's wording, "enabled by the script once it runs", does not bind the code to that. Ways to get it wrong:
+  - an inline or separate script that removes `disabled` from the DOM;
+  - a flag computed while rendering (`typeof window`), which mismatches in hydration and may leave the button disabled for good;
+  - a handler put on the button's click and not on the form.
+- A second gap: R4 uses `aria-disabled`, so the button stays a working default button while a request is on its way. Enter then fires `submit` again. If the handler returns early for "already sending" before it calls `preventDefault()`, the browser posts the form itself. The same if the handler throws first. See N2.
+
+**If a native POST happens anyway** (by reading)
+
+- `serve.ts:57-80` gives it to Next.js; nothing of the dashboard reads or logs a body.
+- Next.js 16.5.3 treats a urlencoded `POST` without an action header as "an MPA action" and returns `null` before reading the body (`action-handler.js:454-463`), then renders the page as for a GET.
+- The pages hold no text from a request, so nothing is reflected. `console.ts` prints the framework's text in development only; I found no line there that would print a body.
+- What remains: the password crosses the wire once more, in a body, on the same connection it would use for the API; and Chrome keeps the form data with the history entry for a reload ("resubmit the form?").
+- **Not run against the real app.**
+
+**Can J13 fail?**
+
+- Yes, by its second clause only. "Leaves the address as it was" cannot fail: a native `POST` goes to the same address (row 1 above). "Sends no request" fails if the button is enabled, provided the recorder counts navigation requests.
+- J13 cannot fail for a missing `method="post"`; the markup test in `make check` holds that.
+- J13 covers `/sign-in` with scripts off. It does not cover the five other forms, a second button, or R4's second submit: N3.
+
+## D3 (J8's addresses): fixed, with Low loose ends
+
+**Measured on this machine** (Linux; `lo` 127.0.0.1, `eth0` 192.0.2.2 from `os.networkInterfaces()`):
+
+| Server on `0.0.0.0`, client connects to | Server's `socket.remoteAddress` |
+| --- | --- |
+| `192.0.2.2` (Node `fetch`) | `192.0.2.2` |
+| `192.0.2.2` (headless Chrome) | `192.0.2.2` |
+| `127.0.0.1` (both) | `127.0.0.1` |
+
+So the note's claim holds: the browser arrives from the non-loopback address.
+
+**What Fastify counts** (real Fastify, request from 127.0.0.1):
+
+| API trusts | `X-Forwarded-For` as the API gets it | `request.ip` | J8 |
+| --- | --- | --- | --- |
+| `127.0.0.1` | `203.0.113.9, 192.0.2.2` (dashboard appended) | `192.0.2.2` | passes |
+| `127.0.0.1` | `203.0.113.9` (dashboard stopped appending) | `203.0.113.9` | **fails**, as it should |
+| nothing | either | `127.0.0.1` | **fails**: the row is not the hash of the browser's address |
+| `127.0.0.1` | `203.0.113.9, 127.0.0.1` (browser at `127.0.0.1`, J11) | `203.0.113.9` | see N4 |
+
+- J8 can now fail for both faults the first review named. The hash is `sha256("4:192.0.2.2")` (`auth.ts:119-122`, `311-316`).
+- **`dashboardOrigin("http://192.0.2.2:3001")`** returns that origin (run). The API's `readConfig` accepts it in development by reading: the only other use is `noDashboardAddress`, a production check.
+- **J11:** at `http://127.0.0.1:<port>` the browser's `Origin` differs from `source.origin`, so `guard.ts:310-313` answers 403 `csrf-failed` before anything is read or counted. As the note says. By reading.
+- **The dashboard's config** takes `PSA_DASHBOARD_HOST=0.0.0.0` (`config.ts:71-74`; held by `config.test.ts:78`).
+- **No non-loopback address:** the note says the test fails and says so. Acceptable for CI: GitHub-hosted runners have one (from knowledge, not checked). A laptop with no network cannot run `make browser`; the README should say so.
+
+## Contradictions with the note's other rules
+
+- **R4 against R10:** two mechanisms on one button (`aria-disabled` while sending, `disabled` before the script). Not a contradiction, but R10's "no form can be submitted by the browser itself" is false during R4's state unless N2 is written in.
+- **R9 against R10:** none. One submit button satisfies both, if N1 is written in.
+- **U6, section 3, against section 7's setup:** U6 says the trusted list "must not hold any address a browser can connect to the dashboard from". Here the dashboard listens on every address, `127.0.0.1` among them, which is trusted. That is what J11 uses. Known and needed, but unsaid: N4.
+- **Section 4's 403 row** ("what `localhost` in place of `127.0.0.1` gives") is true of the local stack, and of the test only in J11's form. No change needed.
+- **Section 6**, "the script has enabled its button", agrees with R10.
+
+---
+
+## New findings
+
+### N1 — Medium — R10 holds only if the form has exactly one submit button and no button without a `type`
+
+- **Evidence:** the table under D2. An untyped `<button>` in the form posts the password on Enter or on a click, scripts on or off, with the real submit button disabled. A one-field form with no submit button posts on Enter.
+- **Where it bites:** a "Show password" control built as a button (D7's own alternative), a "Try again" button (R7), "Sign out" inside a form.
+- **Suggested text, added to R10:** "A form has exactly one submit button, and it is the disabled one. Every other `<button>` in a form is written `type="button"`; no form has an `<input>` of type `submit` or `image`."
+- **Suggested markup test:** in every form, each `<button>` has an explicit `type`; exactly one is `submit`, and it is `disabled`.
+
+### N2 — Medium — R10 does not say how the button is enabled, nor that the handler always stops the browser's own submit
+
+- **Evidence:** the hydration reasoning under D2; R4's `aria-disabled`.
+- **Suggested text, added to R10:** "The button is enabled by state that an effect of the form's own component sets, the component that carries `onSubmit` on the `<form>`; never by a script outside React and never by a value computed while rendering. `onSubmit` calls `preventDefault()` as its first statement, on every path, a second submit while a request is on its way included."
+- **Unverified:** not run against React 19 or Next.js 16.5.3.
+
+### N3 — Low — J13's first clause cannot fail, and nothing watches for a native POST in the rest of the run
+
+- **Suggested J13:** "…pressing Enter in each field sends no request of any kind, a navigation included."
+- **Suggested addition to J20:** "no request to an address outside `/api/` had a method other than `GET`." That one line would fail for N1, N2 and R4's second submit on any page the run visits.
+- **Suggested addition to J15:** the second submit is by Enter, not by a click.
+
+### N4 — Low — J11 sends the forged header from the trusted address, and the setup breaks U6's rule without saying so
+
+- **Evidence:** the fourth row of the Fastify table. From `127.0.0.1` the API would count `203.0.113.9`. Today the guard refuses J11's sign-in before the count, so J8's "no row for `203.0.113.9`" holds by that alone.
+- **Suggested text, section 7:** "J11 is the one case that reaches the dashboard from the address the API trusts; there the source is whatever the browser says, which is U6's same-host case. J8's two assertions on the table are made before J11 and again at the end of the run."
+- **Also say:** while `make browser` runs, the dashboard, with a real API and an owner's account in a throwaway database behind it, can be reached from the machine's network.
+
+### N5 — Low — "Every address" and "the machine's own address" should say IPv4
+
+- **Evidence:** listening on `::` failed here (`EAFNOSUPPORT`). Where it works the peer is written `::ffff:a.b.c.d`. Fastify returned that form as `request.ip` (run); `sourceOf` maps it to `4:a.b.c.d` (by reading). An IPv6 link-local address carries a zone that `dashboardOrigin` does not take.
+- **Suggested text:** "The dashboard listens on `0.0.0.0`. The browser opens it at the machine's first IPv4 address that is not internal, as `os.networkInterfaces()` gives it."
+- **Unverified:** a machine with several such addresses; macOS.
+
+### N6 — Low — J4's "no domain" may not be visible in the browser's cookie store, and the run is not in a secure context
+
+- **"No domain":** the driver's cookie list gives a `domain` for every cookie, the host itself for a host-only one. For an IP address that is the same value a `Domain` attribute would give (from knowledge; not tried). Suggested J4: "…no `Domain` attribute, read from the `Set-Cookie` of the sign-in's answer."
+- **Secure context (measured):** `isSecureContext` is `false` at `http://192.0.2.2` and `true` at `http://127.0.0.1`. Every case but J11 now runs where `crypto.subtle`, `crypto.randomUUID` and the clipboard do not exist, unlike production and unlike the local stack. A grep of Next.js's `dist/client` found no use of them. Suggested sentence for section 1: "The browser test's origin is not a secure context; the pages use nothing that needs one."
+
+### N7 — Low — R10 makes "typed before the script ran" an ordinary state, and R5 keeps a password in state only
+
+- **Reasoning, not run:** the fields can be used while the button is disabled. A password manager, or a person on section 6's slow network, fills them before hydration. Controlled fields whose state starts empty then hold text React does not know, and the first submit sends empty values: the 422 sentence, for a form that looks filled.
+- **Suggested text, R5 or R10:** "At submit the values are read from the form's fields, not from state kept per keystroke; or the effect that enables the button first copies what the fields already hold."
+- **Suggested case:** fill both fields with the scripts held back, release them, submit: signed in.
+
+## Findings by severity
+
+| # | Severity | One line |
+| --- | --- | --- |
+| N1 | Medium | An untyped second button, or no submit button, lets the browser post the password |
+| N2 | Medium | How the button is enabled, and `preventDefault()` on every path, are not in the rule |
+| N3 | Low | J13's address clause cannot fail; no run-wide watch for a native POST |
+| N4 | Low | J11 forges the source from the trusted address; the setup's exposure is unsaid |
+| N5 | Low | Say IPv4 and `0.0.0.0` |
+| N6 | Low | "No domain" in J4; the test origin is not a secure context |
+| N7 | Low | Fields filled before hydration |
+
+---
+
+## Author's response to the narrow review
+
+Both High findings are fixed by its verdict. Its new findings are
+answered in the note; **these last changes were checked by the author
+only.**
+
+| Finding | Response |
+| --- | --- |
+| N1 Medium | Accepted as suggested: R10 (b), and the markup test of section 7 holds it for every form |
+| N2 Medium | Accepted as suggested: R10 (c) and (d) |
+| N3 Low | Accepted: J13 looks for any request, on two forms; J15's second submit is by Enter; J20 fails on any request outside `/api/` that is not a GET |
+| N4 Low | Accepted: section 7 says J11 is the one case from the trusted address, that J8 reads the table before it and at the end, and that the stack under test can be reached from the machine's network while it runs |
+| N5 Low | Accepted: `0.0.0.0`, and the machine's first IPv4 address that is not internal |
+| N6 Low | Accepted: J4 reads `Set-Cookie` as well; section 1 says the test's origin is not a secure context |
+| N7 Low | Accepted: R10 (e), and case J13a |

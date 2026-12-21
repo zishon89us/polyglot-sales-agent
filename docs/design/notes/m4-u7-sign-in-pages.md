@@ -5,7 +5,9 @@ because these pages handle passwords, the tokens of links, and the
 session. Reviewed the same day
 (`reviews/2026-12-21-design-m4-u7-sign-in-pages.md`: two High findings
 and five Medium, all answered in this text; the two High fixes were
-then checked by a narrow second review). Issue #407. Requirements:
+then checked by a narrow second review, which found both fixed and
+two Medium gaps in the second fix's wording, answered here too). Issue
+#407. Requirements:
 US-D1; US-D10; NFR-U2, U3, P4. Built on: the routes of U4
 (`notes/m4-u4-signing-in.md`), the guard of U5, the dashboard of U6
 (`notes/m4-u6-dashboard-skeleton.md`). Decisions: ADR 0002, ADR 0008.
@@ -43,6 +45,9 @@ US-D1; US-D10; NFR-U2, U3, P4. Built on: the routes of U4
 - **A session that ends is noticed only at the next call.** `/` goes
   on showing who was signed in until something is clicked. Not built:
   a warning before the end, though the answer says when it is.
+- **The browser test's origin is not a secure context** (it is plain
+  `http` at an address that is not a loopback one). The pages use
+  nothing that needs one.
 - **NFR-P4 names an emulated mid-tier phone on "Fast 3G".** What this
   unit measures is in Chromium on the test machine, with the network
   and the processor slowed through the browser's own tooling. It is
@@ -81,7 +86,7 @@ The placeholder page of U6 becomes `/`.
 | R7 | Any answer 401 to a call that needs a session empties what R6 holds and sends the person to `/sign-in`, which then says "You were signed out. Sign in again." (from a value in memory, never from the address). **Any other answer to `GET /session` but 200** (429, 503, none) shows the generic sentence and a button to try again: nothing of a person is shown and nobody is sent away |
 | R8 | A 403 `csrf-failed` on signing out or on a change of password means the session is no longer the one this page knew (somebody signed in again in another tab). The page asks `GET /session` once, shows who is signed in now, and says "This page was out of date. Try again." It does not repeat the call itself. A sign-out that fails says the person is still signed in |
 | R9 | Fields carry what a password manager needs: `autocomplete` of `username`, `current-password` or `new-password`, a `name`, a real `<form>` and a submit button. `/password` also has a read-only field with the session's address, as `username`. `/reset` and `/invitation` cannot have one: the page does not know whose link it is, and a password manager may save the new password without a name |
-| R10 | **No form can be submitted by the browser itself.** Every form has `method="post"`, so that a native submit could never write a field into an address. Its submit button is `disabled` in the markup the server sends and is enabled by the script once it runs; a form whose default button is disabled is not submitted by Enter. The sentence for no JavaScript is in `<noscript>` |
+| R10 | **No form can be submitted by the browser itself.** (a) Every form has `method="post"`, so that a native submit, or a script of somebody else's that calls the form's own `submit`, could never write a field into an address. (b) **A form has exactly one submit button.** Every other `<button>` in a form is written `type="button"`, and no form has an `<input>` of type `submit` or `image`: a button with no `type` is a submit button, and a form with no submit button at all is submitted by Enter. (c) That one button is `disabled` in the markup the server sends, and **is enabled by state that an effect of the form's own component sets, the component that carries `onSubmit` on the `<form>`;** never by a script outside React and never by a value computed while rendering. So it is never enabled before its handler works. (d) `onSubmit` calls `preventDefault()` as its first statement, on every path, a second submit while a request is on its way included (R4 leaves the button a working one). (e) At a submit the values are read from the form's fields, not only from what was typed since the script ran: a password manager, or a person on a slow line, may have filled them before. The sentence for no JavaScript is in `<noscript>` |
 | R11 | Forms are `noValidate` and set no `required`, `minlength` or `type="email"` check of the browser's: the page sends what was typed and shows the API's answer, in its own sentence, where a screen reader finds it. The one check a page makes is K2's |
 | R12 | Every password field has `spellCheck={false}`, `autoCapitalize="none"` and `autoCorrect="off"`, shown or not. "Show password" is a checkbox with a label; a shown field goes back to hidden before the request is sent |
 | R13 | The dashboard's own checks of U6 hold for these files, and are widened for them: no address in a page from a value, which now also means `router.push(` and `router.replace(` take a quoted string only and `fetch(` is in `lib/api.ts` only; no `process.env` under `lib/` either; no inline style; no markup from a string; no server action; no workspace import |
@@ -199,7 +204,9 @@ framework's prefetch of a link sends none.
   need it and on no other; an answer that is not JSON; a failed
   request.
 - Each form rendered to markup, as the server sends it: `method="post"`,
-  `noValidate`, a `disabled` submit button, its labels, `autocomplete`,
+  `noValidate`, every `<button>` with a `type` written out, exactly
+  one of them `submit` and that one `disabled`, no `<input>` of type
+  `submit` or `image`, its labels, `autocomplete`,
   `name`, the attributes of R12, the `<noscript>` sentence, and no
   value in any field.
 - U6's file-reading checks, widened by R13, with a failing example
@@ -215,10 +222,20 @@ and fails saying so if it cannot:
 
 - The API listens on `127.0.0.1` and trusts `127.0.0.1` alone, which
   is where the dashboard's connections to it come from.
-- The dashboard listens on every address. The browser opens it at the
-  machine's own address that is not a loopback one, and so arrives
-  from that address, which the API does not trust. That origin is
-  `PSA_DASHBOARD_URL` for the API and the worker.
+- The dashboard listens on `0.0.0.0`. The browser opens it at the
+  machine's first IPv4 address that is not internal, as the operating
+  system lists it, and so arrives from that address, which the API
+  does not trust. That origin is `PSA_DASHBOARD_URL` for the API and
+  the worker. A machine with no such address (a laptop with no
+  network) cannot run these cases.
+- **J11 is the one case that reaches the dashboard from the address
+  the API trusts** (`127.0.0.1`); there the source is whatever the
+  browser says, which is U6's same-host case. The guard refuses J11's
+  sign-in before anything is counted. J8's two readings of the table
+  are made before J11 and again at the end of the run.
+- While `make browser` runs, the dashboard, with a real API and an
+  owner's account in a database made for the run behind it, can be
+  reached from the machine's network.
 - The worker runs with `PSA_ENV=development` and no email settings, so
   it writes each email, link and all, as a line of its output, which
   is where the test reads a link from.
@@ -230,7 +247,7 @@ Every request the browser makes is recorded for the whole run.
 | J1 | An owner is invited (the operator's function). The test waits for the worker's line and opens the link. The fragment is gone from the address bar once the script has run, and is still gone after each step below and after Back. A password of 11 characters: the rule's sentence, the field keeps what was typed, and the link still works. A good one: "Your password is set" |
 | J2 | The same link opened again and a password sent: "can no longer be used", with the link to `/sign-in` |
 | J3 | **By the keyboard alone.** Signing in with a wrong password: the sentence of 401, focus on it, the password field empty and the address kept. With the right one: `/` says the address and the role |
-| J4 | The cookie as the browser holds it: named `session`, `HttpOnly`, `SameSite=Lax`, path `/`, no domain, not `Secure`, ending about 12 hours ahead. Loading `/` again keeps the person signed in, and signing out then works (the token came from `GET /session`) |
+| J4 | The cookie, from the `Set-Cookie` of the sign-in's answer and as the browser holds it: named `session`, `HttpOnly`, `SameSite=Lax`, path `/`, no `Domain`, not `Secure`, ending about 12 hours after that answer. Loading `/` again keeps the person signed in, and signing out then works (the token came from `GET /session`) |
 | J5 | Changing the password with a wrong current one, then rightly; signing out; `/` then goes to `/sign-in`; the old password no longer signs in; **the new one does**, and the person signs out again |
 | J6 | Five wrong passwords, then the right one: still the sentence of 401 (locked) |
 | J7 | `/forgot` for that address and for one nobody has: the one sentence, and **one reset job in the database, for the known address only.** The test waits for the worker's reset line (not J1's invitation) and opens it: a new password; then signing in with it works (the lock is lifted) |
@@ -239,14 +256,15 @@ Every request the browser makes is recorded for the whole run.
 | J10 | The speed case of section 6. It signs in once and uses that cookie for all its loads |
 | J11 | The dashboard opened at `http://127.0.0.1` and its port, which is not the origin the API was told: signing in shows the sentence for 403 |
 | J12 | `/reset` and `/invitation` with no fragment, with one of the wrong form, and loaded again after a good one: "not complete", no form, and no request to the API. The link opened afresh from the email still works |
-| J13 | With scripts off: `/sign-in` shows the `<noscript>` sentence; typing in both fields and pressing Enter leaves the address as it was and sends no request |
+| J13 | With scripts off: `/sign-in` shows the `<noscript>` sentence; typing in both fields and pressing Enter in each sends no request of any kind, a move to another page included. The same on `/forgot` |
+| J13a | With the page's scripts held back by the test: both fields of `/sign-in` are filled; the scripts are let through; the form is submitted: signed in (R10, e) |
 | J14 | `/sign-in?next=https://example.invalid/` and `?return_to=/password`: after signing in the address is `/` |
-| J15 | Two submits while the first answer is held back: one request |
+| J15 | Two submits while the first answer is held back, the second by Enter: one request, and no move to another page |
 | J16 | **A session that ended.** The session is removed in the database; "Sign out", and on another load a change of password, each go to `/sign-in`, which says "You were signed out" |
 | J17 | **Another tab signed in again.** Signing out in the first tab: "This page was out of date", and the page then shows who is signed in now |
 | J18 | `GET /session` answered 429 and 503 by the test in the browser's place: the generic sentence and a button; no address shown; not sent to `/sign-in` |
 | J19 | Answers the journey cannot reach without meeting a limit, given by the test in the browser's place and **said here to be so:** sign-in 422 and 429; `/password` 429 and `new_password`; `/forgot` 422 and 429; 503 `busy`; no answer |
-| J20 | Over the whole run: every request went to the dashboard's own origin; every call under `/api/` is one of the seven of section 2; each token is in the body of its one page's calls and in no address and no page's text; `localStorage` and `sessionStorage` are empty at the end; **no violation of the content security policy was reported on any page or move between pages** |
+| J20 | Over the whole run: every request went to the dashboard's own origin; every call under `/api/` is one of the seven of section 2; each token is in the body of its one page's calls and in no address and no page's text; `localStorage` and `sessionStorage` are empty at the end; **no request to an address outside `/api/` had a method other than `GET`** (a form the browser submitted itself would be one); **no violation of the content security policy was reported on any page or move between pages** |
 
 Sign-ins counted from the one source over J1 to J18: about fourteen of
 the twenty allowed in fifteen minutes. Reset requests: three of five.
