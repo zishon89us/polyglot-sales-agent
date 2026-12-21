@@ -12,6 +12,7 @@ import { HashGate } from "./hash-gate.ts";
 import { type Hasher, scryptHasher } from "./password.ts";
 import { createApiServer, type ServerOptions } from "./server.ts";
 import { createSink } from "./sink.ts";
+import { registerTenant } from "./tenant.ts";
 import { registerWebhook } from "./webhook.ts";
 
 /** One line for the log: what happened, and a short code. Never anything of a request. */
@@ -85,6 +86,8 @@ export async function buildApi(options: ApiOptions): Promise<FastifyInstance> {
       ...(options.authNow === undefined ? {} : { now: options.authNow }),
       ...(options.authRandom === undefined ? {} : { random: options.authRandom }),
     });
+    // The tenant's own routes need a session, so they are served only with signing in.
+    await registerTenant(server, { app: options.app });
   }
 
   const report = options.report;

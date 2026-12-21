@@ -195,6 +195,16 @@ describe("each command writes its two rows", () => {
     const first = (
       await administrator.query<{ name: string }>("SELECT name FROM tenants ORDER BY created_at")
     ).rows[0]?.name as string;
+    // M4 unit U8: the first has everything it needs to answer; the second has nothing yet.
+    await administrator.query(
+      `UPDATE tenants SET currency = 'SAR', support_contact = '+15550123',
+                          notification_email = 'front-desk@example.com', business_hours = '[]'
+       WHERE name = 'Noor Dental'`,
+    );
+    await administrator.query(
+      `INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id)
+       SELECT id, 'mock', 'mock-number-list' FROM tenants WHERE name = 'Noor Dental'`,
+    );
     await added();
     lines = [];
     await ops("tenant", "list", "--as", "Zeeshan");
@@ -203,11 +213,13 @@ describe("each command writes its two rows", () => {
     expect(lines[1]).toContain(shown(first));
     const noor = lines.find((line) => line.includes("Noor")) as string;
     expect(noor).toMatch(
-      /^[0-9a-f-]{36} {2}\S+Z {2}booking {2}Asia\/Riyadh {2}ar {2}"Noor Dental"$/,
+      /^[0-9a-f-]{36} {2}\S+Z {2}booking {2}Asia\/Riyadh {2}ar {2}answering {2}"Noor Dental"$/,
     );
     // A name is printed in quotes; the zone is stored as the platform writes it, not as it was typed.
     const second = lines.find((line) => line.includes("Second")) as string;
-    expect(second).toMatch(/faq-only {2}Asia\/Karachi {2}en-GB {2}"Second \\"Clinic\\""$/);
+    expect(second).toMatch(
+      /faq-only {2}Asia\/Karachi {2}en-GB {2}not-answering\(currency,support_contact,notification_email,business_hours,channel\) {2}"Second \\"Clinic\\""$/,
+    );
     expect(
       (await added()).map((row) => [
         row.phase,
@@ -874,7 +886,11 @@ describe("the program itself", () => {
   }
 
   test("runs a command and exits 0; a wrong command exits 2 with the usage; a failure exits 1 with its code", async () => {
-    const env = { PSA_DB_CROSS_URL: database.url(CROSS_ROLE) };
+    const env = {
+      PSA_DB_CROSS_URL: database.url(CROSS_ROLE),
+      // `tenant list` reads each tenant's state as the application role (M4 unit U8).
+      PSA_DB_APP_URL: database.url(APP_ROLE),
+    };
     const listed = await program(["tenant", "list", "--as", "Zeeshan"], env);
     expect(listed).toEqual({ status: 0, stdout: "0 tenants\n", stderr: "" });
     const wrong = await program(["tenant", "remove", "--as", "Zeeshan"], env);
@@ -901,6 +917,7 @@ describe("the program itself", () => {
     try {
       const listed = await program(["tenant", "list", "--as", "Zeeshan"], {
         PSA_DB_CROSS_URL: database.url(CROSS_ROLE),
+        PSA_DB_APP_URL: database.url(APP_ROLE),
       });
       expect(listed).toEqual({
         status: 3,

@@ -10,6 +10,7 @@
 
 import { createHash } from "node:crypto";
 import {
+  canonicalTimeZone,
   contactLike,
   errorCode,
   isStaffAddress,
@@ -24,6 +25,7 @@ import {
   type InviteOwnerResult,
   inviteOwner,
   loadBusinessProfile,
+  readTenantSetup,
   replaceProfile,
 } from "@polyglot-sales-agent/db";
 import {
@@ -135,6 +137,10 @@ owner invite
             invites an owner to a tenant that exists, or sends a new link to
             one who has not used theirs: the earlier link stops working.
             With --owner-email, these commands also need PSA_DB_APP_URL.
+tenant list
+            shows every tenant and whether it is answering; if it is not,
+            what it lacks: a setting, or "channel" for a tenant with no
+            number connected. It also needs PSA_DB_APP_URL.
 channel connect
             connects a receiving number to a tenant, so that messages to it
             reach that tenant. --number-id is
@@ -205,24 +211,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const OPERATOR_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
 // A language tag: a language, then optionally a script and a region.
 const LANGUAGE = /^[a-z]{2,3}(-[A-Z][a-z]{3})?(-[A-Z]{2})?$/;
-// What the record takes as an argument's value (`operator_arguments_ok`).
-const RECORDABLE = /^[A-Za-z0-9_./-]{1,64}$/;
 // Control and format characters, unassigned and private-use ones, and the line and paragraph
 // separators: nothing a name is written with.
 const UNPRINTABLE = /[\p{C}\p{Zl}\p{Zp}]/u;
 
-/** The zone's name as the platform writes it, or undefined if it is not a zone the record can hold. */
-function timeZone(zone: string): string | undefined {
-  if (!RECORDABLE.test(zone)) {
-    return undefined;
-  }
-  try {
-    const canonical = new Intl.DateTimeFormat("en", { timeZone: zone }).resolvedOptions().timeZone;
-    return RECORDABLE.test(canonical) ? canonical : undefined;
-  } catch {
-    return undefined;
-  }
-}
+/** The zone's name as the platform writes it: the one rule, the API's too (M4 unit U8, S3). */
+const timeZone = canonicalTimeZone;
 
 /** A name for the screen: in quotes, with every character that could move the cursor or reorder the line written as a code. */
 export function shown(name: string): string {
@@ -408,7 +402,15 @@ export function prepare(argv: readonly string[], readFile: FileReader): Prepared
     only(parsed, ["as"], 2);
     return ready(
       {},
-      async (cross) => ({ value: await listTenants(cross) }),
+      async (cross, app) => {
+        // What each still lacks to answer is read as the application role,
+        // tenant by tenant: the cross-tenant role cannot read a setting.
+        const tenants = [];
+        for (const tenant of await listTenants(cross)) {
+          tenants.push({ ...tenant, missing: (await readTenantSetup(app(), tenant.id)).missing });
+        }
+        return { value: tenants };
+      },
       (tenants, output) => {
         output.out(`${tenants.length} tenant${tenants.length === 1 ? "" : "s"}`);
         for (const tenant of tenants) {
@@ -419,11 +421,15 @@ export function prepare(argv: readonly string[], readFile: FileReader): Prepared
               tenant.pack,
               tenant.timeZone,
               tenant.defaultLanguage,
+              tenant.missing.length === 0
+                ? "answering"
+                : `not-answering(${tenant.missing.join(",")})`,
               shown(tenant.name),
             ].join("  "),
           );
         }
       },
+      true,
     );
   }
 

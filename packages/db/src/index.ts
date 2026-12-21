@@ -132,6 +132,14 @@ export {
   serviceState,
 } from "./service.ts";
 export {
+  MISSING_CHANNEL,
+  readTenantSetup,
+  type SettingsSaved,
+  type StoredSettings,
+  saveSettings,
+  type TenantSetup,
+} from "./settings.ts";
+export {
   countSourceAttempt,
   endSession,
   findLink,

@@ -508,6 +508,7 @@ minutes of the customer's latest message, in either service state.
 | Credential check cannot complete (timeout, channel unavailable) | **No change.** Retry within the hour. |
 | Daily timer | Run a credential check. |
 | Re-entering `answering` | Conversations with messages marked `received-while-not-answering` are listed as unanswered. The assistant does not answer them. An entry leaves the list when staff dismiss it or the customer writes again. |
+| As built in M4 unit U8 | The state is not stored: it is read from the settings and the channel account whenever it is asked for, so a saved setting needs no event. An owner can now save the settings through the API. Credentials are still not checked (U9) |
 | As built in M3 unit U10 | The marked messages are dealt with and are not given to the model, so the assistant does not answer them. No list exists before M4, and nothing is sent to anyone. A tenant is not answering in M3 only while a required setting is missing |
 
 Templates are not part of this state. A template that is missing, paused or

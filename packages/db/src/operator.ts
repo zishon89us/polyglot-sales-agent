@@ -5,7 +5,7 @@
 // can come to call it.
 
 import { randomUUID } from "node:crypto";
-import { errorCode } from "@polyglot-sales-agent/core";
+import { errorCode, templateLanguagesFor } from "@polyglot-sales-agent/core";
 import { type Database, poolOf } from "./connect.ts";
 import { PROVIDER_HEALTH_JOB } from "./service.ts";
 
@@ -91,9 +91,16 @@ export interface NewTenant {
 /** Creates a tenant and returns its identifier. The owner's invitation is M4's (#201). */
 export async function createTenant(cross: Database, tenant: NewTenant): Promise<string> {
   const made = await poolOf(cross).query<{ id: string }>(
-    `INSERT INTO tenants (name, pack, time_zone, default_language)
-     VALUES ($1, $2, $3, $4) RETURNING id`,
-    [tenant.name, tenant.pack, tenant.timeZone, tenant.defaultLanguage],
+    `INSERT INTO tenants (name, pack, time_zone, default_language, template_languages)
+     VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+    [
+      tenant.name,
+      tenant.pack,
+      tenant.timeZone,
+      tenant.defaultLanguage,
+      // M4 unit U8, S5: as the migration gave the tenants that existed.
+      templateLanguagesFor(tenant.defaultLanguage),
+    ],
   );
   const id = made.rows[0]?.id;
   if (id === undefined) {

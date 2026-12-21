@@ -274,16 +274,20 @@ const filled = (path: string): string =>
 describe("the routes the API serves, and the OpenAPI file", () => {
   test("I1 to I7: every route is in the file with its role and its answers, the public ones are exactly the list, and none takes an identifier without a case", () => {
     expect(inventoryProblems(routes, spec(), CROSS_TENANT, PUBLIC)).toEqual([]);
-    // What is served today: the eight public routes, and three for anybody signed in.
+    // What is served today: the eight public routes, four for anybody signed in, and one for an owner.
     expect(routes.map(key).sort()).toEqual(
       [
         ...Object.keys(PUBLIC),
         "POST /api/v1/auth/sign-out",
         "POST /api/v1/auth/password",
         "GET /api/v1/session",
+        "GET /api/v1/tenant",
+        "PATCH /api/v1/tenant/settings",
       ].sort(),
     );
-    expect(routes.filter((route) => route.role === "owner")).toEqual([]);
+    expect(routes.filter((route) => route.role === "owner").map(key)).toEqual([
+      "PATCH /api/v1/tenant/settings",
+    ]);
   });
 
   test("I8: called as it is served, every route is held: no cookie is 401 on an agent's or an owner's; an agent is 403 on an owner's; a change without the Origin is 403", async () => {
@@ -321,7 +325,7 @@ describe("the routes the API serves, and the OpenAPI file", () => {
       }
     }
     // Of the seven routes under /api/v1, six change something and three need a session; none is an owner's yet.
-    expect(called).toBe(9);
+    expect(called).toBe(13);
   });
 
   test("I6: each route with an identifier answers another tenant's and nobody's alike, 404", async () => {

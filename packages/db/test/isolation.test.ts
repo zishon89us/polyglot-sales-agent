@@ -605,7 +605,10 @@ describe("privileges", () => {
       "support_contact",
     ];
     const FIRST = ["created_at", "default_language", "id", "name", "pack", "time_zone"];
-    expect(of("tenants")).toEqual([...SETTINGS, ...FIRST, ...TOLD].sort());
+    // M4 unit U8 (migration 0023): an owner changes these four too, and a tenant has its template languages.
+    const SETUP = ["default_language", "name", "template_languages", "time_zone"];
+    const LANGUAGES = "template_languages";
+    expect(of("tenants")).toEqual([...SETTINGS, ...FIRST, ...TOLD, LANGUAGES].sort());
     const onTenants = await migrate.query<{ grantee: string; held: string; columns: string }>(
       `SELECT grantee, privilege_type AS held, string_agg(column_name, ',' ORDER BY column_name) AS columns
        FROM information_schema.column_privileges
@@ -614,12 +617,16 @@ describe("privileges", () => {
       [APP_ROLE, CROSS_ROLE],
     );
     // The application role's SELECT is the whole table's, so it shows on every column.
-    const every = [...SETTINGS, ...FIRST, ...TOLD].sort().join(",");
+    const every = [...SETTINGS, ...FIRST, ...TOLD, LANGUAGES].sort().join(",");
     expect(onTenants.rows).toEqual([
       { grantee: APP_ROLE, held: "SELECT", columns: every },
-      { grantee: APP_ROLE, held: "UPDATE", columns: SETTINGS.join(",") },
-      { grantee: CROSS_ROLE, held: "INSERT", columns: FIRST.join(",") },
-      { grantee: CROSS_ROLE, held: "SELECT", columns: [...FIRST, ...TOLD].sort().join(",") },
+      { grantee: APP_ROLE, held: "UPDATE", columns: [...SETTINGS, ...SETUP].sort().join(",") },
+      { grantee: CROSS_ROLE, held: "INSERT", columns: [...FIRST, LANGUAGES].sort().join(",") },
+      {
+        grantee: CROSS_ROLE,
+        held: "SELECT",
+        columns: [...FIRST, ...TOLD, LANGUAGES].sort().join(","),
+      },
       { grantee: CROSS_ROLE, held: "UPDATE", columns: TOLD.join(",") },
     ]);
     expect(of("jobs")).toEqual(

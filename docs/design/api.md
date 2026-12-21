@@ -367,6 +367,14 @@ range saves nothing. Warnings are returned with a successful save. After a
 save the tenant's state is evaluated again, and `getTenant` reports
 `answering` and what is `missing`.
 
+As built in M4 unit U8 (`notes/m4-u8-tenant-setup.md`): the eight
+settings of setup are read and changed; the save's own answer also
+carries `answering` and `missing`, read in its transaction; a setting
+that is not set is left out of what is read; the four later settings are
+refused by name until their units build them; `missing` holds `channel`
+while no number is connected, and the check of credentials joins it in
+U9.
+
 **Channel credentials** (US-D6). `setChannelCredentials` checks them with
 the channel before storing. The access token is write-only: no response
 ever contains it, only its last four characters.

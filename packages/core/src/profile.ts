@@ -188,91 +188,24 @@ type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 const isObject = (value: Json | undefined): value is { [key: string]: Json } =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-export type ProfileRead =
-  | { readonly ok: true; readonly profile: ProfileFile; readonly size: number }
-  /** Each problem names its place in the file and never repeats what was typed. */
-  | { readonly ok: false; readonly problems: readonly string[] };
-
 /**
- * Reads a profile file. Every rule of the design note's sections 1, 3 and 5
- * (L5 to L7) is checked here, before any database is reached.
+ * Reads a list of periods from untrusted JSON: the one rule for business
+ * hours and for opening hours, for a profile file and for the API
+ * (design notes m3-u3, section 3, and m4-u8, S6). No problem repeats what
+ * was given.
  */
-export function readProfileFile(bytes: Uint8Array): ProfileRead {
-  if (bytes.length > PROFILE_FILE_MAX_BYTES) {
-    return { ok: false, problems: [`the file is larger than ${PROFILE_FILE_MAX_BYTES} bytes`] };
-  }
-  let text: string;
-  try {
-    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-  } catch {
-    return { ok: false, problems: ["the file is not UTF-8"] };
-  }
-  if (text.startsWith("\uFEFF")) {
-    return { ok: false, problems: ["the file begins with a byte-order mark; save it without one"] };
-  }
-  let parsed: Json;
-  try {
-    parsed = JSON.parse(text) as Json;
-  } catch {
-    return { ok: false, problems: ["the file is not JSON"] };
-  }
+export function readHours(
+  given: unknown,
+  where: string,
+): { readonly periods: HoursPeriod[]; readonly problems: string[] } {
+  const value = given as Json | undefined;
   const problems: string[] = [];
-  try {
-    if (keyGivenTwice(text, parsed)) {
-      // JSON keeps the last of two and says nothing. Which key is not known:
-      // only that the file writes more keys than it holds.
-      problems.push("a key is given twice in one object");
-    }
-  } catch {
-    return { ok: false, problems: ["the file is nested too deeply"] };
-  }
-  if (!isObject(parsed)) {
-    return { ok: false, problems: ["the file is not a JSON object"] };
-  }
-
-  const only = (value: { [key: string]: Json }, where: string, allowed: readonly string[]) => {
-    if (Object.keys(value).some((key) => !allowed.includes(key))) {
-      problems.push(`${where}: an unknown key; the keys are ${allowed.join(", ")}`);
+  const only = (item: { [key: string]: Json }, at: string, allowed: readonly string[]) => {
+    if (Object.keys(item).some((key) => !allowed.includes(key))) {
+      problems.push(`${at}: an unknown key; the keys are ${allowed.join(", ")}`);
     }
   };
-  const line = (value: Json | undefined, where: string, max: number): string => {
-    if (typeof value !== "string") {
-      problems.push(`${where}: is not text`);
-      return "";
-    }
-    // Before the spaces are made one: a tab, a line break or a separator in
-    // a name is refused, not quietly made a space.
-    if (REFUSED.test(value)) {
-      problems.push(
-        `${where}: has a control character, a line break or a character that overrides the direction of text`,
-      );
-      return "";
-    }
-    const text = normaliseName(value);
-    if (length(text) < 1 || length(text) > max) {
-      problems.push(`${where}: is 1 to ${max} characters`);
-    } else if (!READABLE.test(text)) {
-      problems.push(`${where}: has no letter and no digit`);
-    }
-    return text;
-  };
-  const lines = (value: Json | undefined, where: string, min: number, max: number): string => {
-    if (typeof value !== "string") {
-      problems.push(`${where}: is not text`);
-      return "";
-    }
-    const text = value.normalize("NFC").replace(/\r\n/gu, "\n").trim();
-    // A line break is the one control character a long text may hold.
-    if (REFUSED.test(text.replaceAll("\n", ""))) {
-      problems.push(
-        `${where}: has a control character or a character that overrides the direction of text`,
-      );
-    } else if (length(text) < min || length(text) > max) {
-      problems.push(`${where}: is ${min} to ${max} characters`);
-    }
-    return text;
-  };
-  const hours = (value: Json | undefined, where: string): HoursPeriod[] => {
+  const read = (): HoursPeriod[] => {
     if (!Array.isArray(value)) {
       problems.push(`${where}: is not a list of periods`);
       return [];
@@ -321,6 +254,122 @@ export function readProfileFile(bytes: Uint8Array): ProfileRead {
       .sort((a, b) => a.weekday - b.weekday || a.from - b.from)
       .map(({ weekday, opens, closes }) => ({ weekday, opens, closes }));
   };
+  return { periods: read(), problems };
+}
+
+/**
+ * One line of text that names something: a service, a policy's title, a
+ * business. The text as it is stored, or what is wrong with it.
+ */
+export function readName(
+  value: unknown,
+  max: number,
+): { readonly text: string } | { readonly text: string; readonly problem: string } {
+  if (typeof value !== "string") {
+    return { text: "", problem: "is not text" };
+  }
+  // Before the spaces are made one: a tab, a line break or a separator in
+  // a name is refused, not quietly made a space.
+  if (REFUSED.test(value)) {
+    return {
+      text: "",
+      problem:
+        "has a control character, a line break or a character that overrides the direction of text",
+    };
+  }
+  const text = normaliseName(value);
+  if (length(text) < 1 || length(text) > max) {
+    return { text, problem: `is 1 to ${max} characters` };
+  }
+  if (!READABLE.test(text)) {
+    return { text, problem: "has no letter and no digit" };
+  }
+  return { text };
+}
+
+/** A phone number in international form, or an email address. */
+export const isSupportContact = (text: unknown): text is string =>
+  typeof text === "string" && (PHONE.test(text) || isEmail(text));
+/** An email address as a profile takes one: Latin letters, digits and the usual signs. */
+export const isProfileEmail = (text: unknown): text is string =>
+  typeof text === "string" && isEmail(text);
+
+export type ProfileRead =
+  | { readonly ok: true; readonly profile: ProfileFile; readonly size: number }
+  /** Each problem names its place in the file and never repeats what was typed. */
+  | { readonly ok: false; readonly problems: readonly string[] };
+
+/**
+ * Reads a profile file. Every rule of the design note's sections 1, 3 and 5
+ * (L5 to L7) is checked here, before any database is reached.
+ */
+export function readProfileFile(bytes: Uint8Array): ProfileRead {
+  if (bytes.length > PROFILE_FILE_MAX_BYTES) {
+    return { ok: false, problems: [`the file is larger than ${PROFILE_FILE_MAX_BYTES} bytes`] };
+  }
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return { ok: false, problems: ["the file is not UTF-8"] };
+  }
+  if (text.startsWith("\uFEFF")) {
+    return { ok: false, problems: ["the file begins with a byte-order mark; save it without one"] };
+  }
+  let parsed: Json;
+  try {
+    parsed = JSON.parse(text) as Json;
+  } catch {
+    return { ok: false, problems: ["the file is not JSON"] };
+  }
+  const problems: string[] = [];
+  try {
+    if (keyGivenTwice(text, parsed)) {
+      // JSON keeps the last of two and says nothing. Which key is not known:
+      // only that the file writes more keys than it holds.
+      problems.push("a key is given twice in one object");
+    }
+  } catch {
+    return { ok: false, problems: ["the file is nested too deeply"] };
+  }
+  if (!isObject(parsed)) {
+    return { ok: false, problems: ["the file is not a JSON object"] };
+  }
+
+  const only = (value: { [key: string]: Json }, where: string, allowed: readonly string[]) => {
+    if (Object.keys(value).some((key) => !allowed.includes(key))) {
+      problems.push(`${where}: an unknown key; the keys are ${allowed.join(", ")}`);
+    }
+  };
+  const line = (value: Json | undefined, where: string, max: number): string => {
+    const read = readName(value, max);
+    if ("problem" in read) {
+      problems.push(`${where}: ${read.problem}`);
+      return read.text;
+    }
+    return read.text;
+  };
+  const lines = (value: Json | undefined, where: string, min: number, max: number): string => {
+    if (typeof value !== "string") {
+      problems.push(`${where}: is not text`);
+      return "";
+    }
+    const text = value.normalize("NFC").replace(/\r\n/gu, "\n").trim();
+    // A line break is the one control character a long text may hold.
+    if (REFUSED.test(text.replaceAll("\n", ""))) {
+      problems.push(
+        `${where}: has a control character or a character that overrides the direction of text`,
+      );
+    } else if (length(text) < min || length(text) > max) {
+      problems.push(`${where}: is ${min} to ${max} characters`);
+    }
+    return text;
+  };
+  const hours = (value: Json | undefined, where: string): HoursPeriod[] => {
+    const read = readHours(value, where);
+    problems.push(...read.problems);
+    return read.periods;
+  };
 
   only(parsed, "the file", ["settings", "services", "policies"]);
 
@@ -356,16 +405,13 @@ export function readProfileFile(bytes: Uint8Array): ProfileRead {
       problems.push(`settings.currency: is not one of ${Object.keys(CURRENCIES).join(", ")}`);
     }
     const contact = given["support_contact"];
-    if (
-      "support_contact" in given &&
-      (typeof contact !== "string" || !(PHONE.test(contact) || isEmail(contact)))
-    ) {
+    if ("support_contact" in given && !isSupportContact(contact)) {
       problems.push(
         "settings.support_contact: is a phone number in international form, a plus and 8 to 15 of the digits 0 to 9, or an email address",
       );
     }
     const email = given["notification_email"];
-    if ("notification_email" in given && (typeof email !== "string" || !isEmail(email))) {
+    if ("notification_email" in given && !isProfileEmail(email)) {
       problems.push("settings.notification_email: is not an email address");
     }
     settings = {
