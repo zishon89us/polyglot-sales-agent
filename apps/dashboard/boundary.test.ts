@@ -84,8 +84,25 @@ function featureProblems(sources: readonly { name: string; text: string }[]): st
     if (/from\s+["']next\/image["']/.test(text)) {
       problems.push(`${name}: next/image`);
     }
-    if ((name.startsWith("app/") || name.startsWith("components/")) && /process\.env/.test(text)) {
+    if (/^(app|components|lib)\//.test(name) && /process\.env/.test(text)) {
       problems.push(`${name}: reads the environment`);
+    }
+    // m4-u7, R1: the calls to the API are in one file, each address written out.
+    if (name !== "lib/api.ts" && /\bfetch\s*\(/.test(text)) {
+      problems.push(`${name}: calls fetch outside lib/api.ts`);
+    }
+    if (name === "lib/api.ts" && /call\(\s*"(GET|POST)",(?!\s*"\/api\/v1\/[a-z/-]+")/.test(text)) {
+      problems.push(`${name}: a call whose address is not written out`);
+    }
+    // m4-u7, R3: every move a page makes is to an address written out.
+    if (/router\.(push|replace)\((?!\s*["'])/.test(text)) {
+      problems.push(`${name}: moves to an address from a value`);
+    }
+    if (/replaceState\((?![^()]*,\s*"\/[a-z-]*"\s*\))/.test(text)) {
+      problems.push(`${name}: rewrites the address from a value`);
+    }
+    if (/location\.(assign|replace)\s*\(|location\.href\s*=|\.open\s*\(/.test(text)) {
+      problems.push(`${name}: leaves the page by an address of its own making`);
     }
     // X3: no address in a page comes from a value.
     if (/\b(href|src)=\{/.test(text)) {
@@ -135,6 +152,12 @@ describe("the dashboard's own files", () => {
         "app/page.tsx",
         "app/global.css",
         "components/untrusted-text.tsx",
+        "components/sign-in-form.tsx",
+        "components/link-form.tsx",
+        "app/sign-in/page.tsx",
+        "lib/api.ts",
+        "lib/messages.ts",
+        "lib/memory.ts",
         "server.ts",
         "server/forward.ts",
         "next.config.ts",
@@ -209,6 +232,61 @@ describe("the checks fail when they should", () => {
     ["components/a.tsx", "<img src={address} alt='' />", "an address from a value"],
   ])("%s", (name, text, problem) => {
     expect(featureProblems(one(name, text))).toEqual([`${name}: ${problem}`]);
+  });
+
+  test.each([
+    ["lib/a.ts", "const a = process.env.PSA_API_URL;", "reads the environment"],
+    ["components/a.tsx", 'await fetch("/api/v1/session");', "calls fetch outside lib/api.ts"],
+    ["app/page.tsx", "const r = await fetch (address);", "calls fetch outside lib/api.ts"],
+    ["lib/api.ts", 'call("GET", path)', "a call whose address is not written out"],
+    ["lib/api.ts", 'call("POST", `/api/v1/` + name)', "a call whose address is not written out"],
+    [
+      "lib/api.ts",
+      'call("GET", "https://example.com/x")',
+      "a call whose address is not written out",
+    ],
+    ["lib/api.ts", 'call("GET", "/healthz")', "a call whose address is not written out"],
+    ["components/a.tsx", "router.replace(next);", "moves to an address from a value"],
+    ["components/a.tsx", "router.push(`/` + page);", "moves to an address from a value"],
+    [
+      "components/a.tsx",
+      "window.history.replaceState(null, '', location.pathname);",
+      "rewrites the address from a value",
+    ],
+    [
+      "components/a.tsx",
+      'history.replaceState(state, "", target);',
+      "rewrites the address from a value",
+    ],
+    [
+      "components/a.tsx",
+      "window.location.assign(next);",
+      "leaves the page by an address of its own making",
+    ],
+    [
+      "components/a.tsx",
+      'location.href = "/sign-in";',
+      "leaves the page by an address of its own making",
+    ],
+    ["components/a.tsx", "window.open(link);", "leaves the page by an address of its own making"],
+  ])("m4-u7: %s: %s", (name, text, problem) => {
+    expect(featureProblems(one(name, text))).toEqual([`${name}: ${problem}`]);
+  });
+
+  test("m4-u7: an address written out is allowed, in a move, in the address bar and in a call", () => {
+    expect(
+      featureProblems([
+        { name: "components/a.tsx", text: 'router.replace("/sign-in"); router.push("/");' },
+        {
+          name: "components/b.tsx",
+          text: 'window.history.replaceState(window.history.state, "", "/reset");',
+        },
+        {
+          name: "lib/api.ts",
+          text: 'call("POST", "/api/v1/auth/sign-in", { body }); fetch(path, {});',
+        },
+      ]),
+    ).toEqual([]);
   });
 
   test("the server may read the environment; a fixed address in a page is not one from a value", () => {

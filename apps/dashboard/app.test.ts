@@ -46,7 +46,7 @@ const PAGE = {
 
 describe("what a browser is told on a page (H1, H3 to H10)", () => {
   test.each([
-    ["/", 200, "The dashboard is running."],
+    ["/", 200, "This page needs JavaScript."],
     ["/no-such-page", 404, "There is no page at this address."],
   ])(
     "%s: the policy with a nonce of its own, the other headers, never cached, and the app's own words",

@@ -1,13 +1,22 @@
-// A placeholder: no page of the product is built yet (M4 unit U6).
+// The page somebody lands on once signed in (design note m4-u7). Anybody
+// not signed in is sent to the sign-in page by the component, once the
+// API has said so.
 
-import { Ready } from "../components/ready.tsx";
+import type { Metadata } from "next";
+import { Heading } from "../components/heading.tsx";
+import { Home } from "../components/home.tsx";
+import { NO_SCRIPT } from "../lib/messages.ts";
 
-export default function Home() {
+export const metadata: Metadata = { title: "Polyglot Sales Agent" };
+
+export default function Page() {
   return (
     <main>
-      <h1>Polyglot Sales Agent</h1>
-      <p>The dashboard is running. Its pages are not built yet.</p>
-      <Ready />
+      <Heading>Polyglot Sales Agent</Heading>
+      <noscript>
+        <p className="notice notice-refused">{NO_SCRIPT}</p>
+      </noscript>
+      <Home />
     </main>
   );
 }

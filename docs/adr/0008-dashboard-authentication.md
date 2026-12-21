@@ -373,3 +373,24 @@ row 71 of `decisions-needed.md` asks the maintainer about the first.
   registered. The sentence above that "a test will fail on any route
   that has no declared role" is now also a server that does not start.
 
+## Amendment of 2026-12-21: what the pages for signing in confirm (M4 unit U7)
+
+- **A sign-in through the dashboard is counted against the browser's
+  own address, and a forged forwarding header is not counted.** Held
+  by a browser test against the real API and worker
+  (`apps/dashboard/browser/journey.browser.ts`, J8): every request of
+  the browser names another source, and the table of counts by source
+  holds the browser's address alone. It needs the browser to reach the
+  dashboard from an address the API does not trust; from the trusted
+  one the source is what the browser says, as this record's amendment
+  of 2026-12-08 and U6's note say.
+- **The cookie a browser holds in that test is the one for an `http`
+  origin** (`session`, not `Secure`). The production cookie,
+  `__Host-session` with `Secure`, is held by the API's own tests and
+  has been seen by no browser: nothing in this project serves HTTPS.
+- **The pages hold the forgery token in memory only,** ask
+  `GET /session` for it when loaded afresh, and send it on signing out
+  and on a change of password. When another tab has signed in again
+  the token is stale and the API's 403 is shown as "this page was out
+  of date", with who is signed in now.
+

@@ -26,3 +26,107 @@ h1 {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+a {
+  color: #0b4f9e;
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+h1:focus-visible,
+.notice:focus-visible {
+  outline: 3px solid #0b4f9e;
+  outline-offset: 2px;
+}
+
+h1:focus,
+.notice:focus {
+  outline: 3px solid #0b4f9e;
+  outline-offset: 2px;
+}
+
+form {
+  margin: 1rem 0;
+}
+
+.field {
+  margin: 0 0 1rem;
+}
+
+.field label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+.field input {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 24rem;
+  padding: 0.5rem;
+  font: inherit;
+  color: inherit;
+  background: #ffffff;
+  border: 1px solid #5c5c5c;
+  border-radius: 4px;
+}
+
+.field input[readonly] {
+  background: #f0f0f0;
+}
+
+.field input[aria-invalid="true"] {
+  border-color: #a4161a;
+  border-width: 2px;
+}
+
+.hint {
+  margin: 0.25rem 0 0;
+  color: #4a4a4a;
+  font-size: 0.9rem;
+}
+
+.show {
+  margin: 0 0 1rem;
+}
+
+.show label {
+  margin-left: 0.4rem;
+}
+
+button {
+  padding: 0.5rem 1rem;
+  font: inherit;
+  color: #ffffff;
+  background: #0b4f9e;
+  border: 1px solid #0b4f9e;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+button:disabled,
+button[aria-disabled="true"] {
+  color: #ffffff;
+  background: #5c5c5c;
+  border-color: #5c5c5c;
+  cursor: default;
+}
+
+.notice {
+  margin: 0 0 1rem;
+  padding: 0.75rem;
+  border-left: 4px solid #5c5c5c;
+  background: #f3f3f3;
+  overflow-wrap: anywhere;
+}
+
+.notice-refused {
+  border-left-color: #a4161a;
+  background: #fdf0f0;
+}
+
+.notice-done {
+  border-left-color: #1b6e36;
+  background: #eef8f1;
+}

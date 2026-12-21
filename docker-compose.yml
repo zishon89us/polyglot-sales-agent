@@ -132,6 +132,9 @@ services:
     command: ["node", "apps/worker/src/main.ts"]
     environment:
       <<: *settings
+      # What a link in an email starts with. No email settings are given,
+      # so the worker writes each email to its log and sends none.
+      PSA_DASHBOARD_URL: http://127.0.0.1:3001
     depends_on:
       setup:
         condition: service_completed_successfully

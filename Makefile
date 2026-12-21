@@ -76,8 +76,10 @@ build:
 	NEXT_TELEMETRY_DISABLED=1 pnpm run build
 
 # The dashboard in a real browser: the content security policy as a
-# browser applies it, the accessibility rules, a narrow screen. Not in
-# `check`, which must run on a machine with no browser. PSA_BROWSER names
+# browser applies it, the accessibility rules, a narrow screen, and the
+# pages for signing in against the real API and worker (which need the
+# database server, and a network address that is not a loopback one). Not
+# in `check`, which must run on a machine with no browser. PSA_BROWSER names
 # a Chromium or Chrome to use; without it, the one Playwright installed
 # (`pnpm --filter @polyglot-sales-agent/dashboard exec playwright-core install chromium`).
 browser: build

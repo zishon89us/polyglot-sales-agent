@@ -60,7 +60,7 @@ async function open(path: string, width = 1280): Promise<Opened> {
 describe("the policy, as a browser applies it", () => {
   test("the placeholder page loads with nothing refused, and its own script has run", async () => {
     const { page, refused, close } = await open("/");
-    await page.waitForSelector('[data-ready="yes"]');
+    await page.waitForSelector('[data-state="unknown"]');
     expect(await page.textContent("h1")).toBe("Polyglot Sales Agent");
     expect(await refused()).toEqual([]);
     await close();
@@ -101,7 +101,7 @@ describe("the policy, as a browser applies it", () => {
     });
     await page.goto(`${origin}/`, { waitUntil: "networkidle" });
     // The app's own script still runs: the policy refuses the additions, not the page.
-    await page.waitForSelector('[data-ready="yes"]');
+    await page.waitForSelector('[data-state="unknown"]');
     const ran = await page.evaluate(() => {
       const scope = globalThis as unknown as { ranInline?: boolean; ranHandler?: boolean };
       return [scope.ranInline === true, scope.ranHandler === true];
