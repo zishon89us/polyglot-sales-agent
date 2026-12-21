@@ -102,7 +102,7 @@ jobs:
         # What the README tells a person to do to sign in (M4 unit U7).
         run: |
           for attempt in $(seq 1 30); do
-            docker compose logs worker --no-color | grep -q 'http://127.0.0.1:3001/invitation#' && exit 0
+            docker compose logs worker --no-color | grep -Eq 'http://127.0.0.1:3001/invitation#[A-Za-z0-9_-]{43}' && exit 0
             sleep 1
           done
           echo "no invitation link in the worker's log" >&2

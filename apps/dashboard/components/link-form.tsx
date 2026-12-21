@@ -2,7 +2,7 @@
 
 // The page a link in an email opens: a reset, or an invitation (design
 // note m4-u7, sections 4 and 5). The token is the address's fragment. It
-// is read once, taken out of the address bar at once, held in this
+// is read once, taken out of the address bar as soon as the script runs, held in this
 // component's state and sent only in the body of this page's one call.
 
 import Link from "next/link";

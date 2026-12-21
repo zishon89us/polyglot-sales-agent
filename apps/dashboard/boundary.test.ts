@@ -91,21 +91,41 @@ function featureProblems(sources: readonly { name: string; text: string }[]): st
     if (name !== "lib/api.ts" && /\bfetch\s*\(/.test(text)) {
       problems.push(`${name}: calls fetch outside lib/api.ts`);
     }
-    if (name === "lib/api.ts" && /call\(\s*"(GET|POST)",(?!\s*"\/api\/v1\/[a-z/-]+")/.test(text)) {
+    if (
+      name === "lib/api.ts" &&
+      /\bcall\((?!\s*"(GET|POST)",\s*"\/api\/v1\/[a-z/-]+"\s*[,)])/.test(
+        text.replace(/function call\(/, ""),
+      )
+    ) {
       problems.push(`${name}: a call whose address is not written out`);
     }
+    if (name === "lib/api.ts" && (text.match(/\bfetch\s*\(/g) ?? []).length > 1) {
+      problems.push(`${name}: more than one fetch`);
+    }
+    // m4-u7, R5 and R6: nothing a person typed, and no token, is kept or logged by a page.
+    if (
+      /^(app|components|lib)\//.test(name) &&
+      /\bconsole\.|localStorage|sessionStorage|indexedDB|document\.cookie|document\.title/.test(
+        text,
+      )
+    ) {
+      problems.push(`${name}: logs or keeps something in the browser`);
+    }
     // m4-u7, R3: every move a page makes is to an address written out.
-    if (/router\.(push|replace)\((?!\s*["'])/.test(text)) {
+    if (/router\.(push|replace)\((?!\s*"\/[a-z-]*"\s*\))/.test(text)) {
       problems.push(`${name}: moves to an address from a value`);
     }
     if (/replaceState\((?![^()]*,\s*"\/[a-z-]*"\s*\))/.test(text)) {
       problems.push(`${name}: rewrites the address from a value`);
     }
-    if (/location\.(assign|replace)\s*\(|location\.href\s*=|\.open\s*\(/.test(text)) {
+    if (
+      /location\.(assign|replace)\s*\(|location\.href\s*=|\.open\s*\(|pushState\s*\(/.test(text) ||
+      (/^(app|components|lib)\//.test(name) && /location(\.hash)?\s*=[^=]/.test(text))
+    ) {
       problems.push(`${name}: leaves the page by an address of its own making`);
     }
     // X3: no address in a page comes from a value.
-    if (/\b(href|src)=\{/.test(text)) {
+    if (/\b(href|src|action|formAction)\s*=\s*\{/.test(text)) {
       problems.push(`${name}: an address from a value`);
     }
   }
@@ -269,6 +289,34 @@ describe("the checks fail when they should", () => {
       "leaves the page by an address of its own making",
     ],
     ["components/a.tsx", "window.open(link);", "leaves the page by an address of its own making"],
+    ["components/a.tsx", 'router.replace("/" + next);', "moves to an address from a value"],
+    [
+      "components/a.tsx",
+      'router.replace("/sign-in" + location.search);',
+      "moves to an address from a value",
+    ],
+    ["lib/api.ts", 'call("GET", "/api/v1/session" + x)', "a call whose address is not written out"],
+    ["lib/api.ts", "call(method, x)", "a call whose address is not written out"],
+    ["lib/api.ts", 'call("DELETE", "/api/v1/session")', "a call whose address is not written out"],
+    ["lib/api.ts", "fetch(path, {}); fetch(other);", "more than one fetch"],
+    [
+      "components/a.tsx",
+      'history.pushState(s, "", x);',
+      "leaves the page by an address of its own making",
+    ],
+    ["components/a.tsx", "window.location = x;", "leaves the page by an address of its own making"],
+    ["components/a.tsx", "location.hash = x;", "leaves the page by an address of its own making"],
+    ["components/a.tsx", "<form action={x}>", "an address from a value"],
+    ["components/a.tsx", "<button formAction={x}>", "an address from a value"],
+    ["components/a.tsx", "<a href = {x}>", "an address from a value"],
+    ["lib/api.ts", "console.log(options.body);", "logs or keeps something in the browser"],
+    [
+      "components/a.tsx",
+      'localStorage.setItem("t", token);',
+      "logs or keeps something in the browser",
+    ],
+    ["components/a.tsx", "sessionStorage.length;", "logs or keeps something in the browser"],
+    ["app/page.tsx", "document.title = token;", "logs or keeps something in the browser"],
   ])("m4-u7: %s: %s", (name, text, problem) => {
     expect(featureProblems(one(name, text))).toEqual([`${name}: ${problem}`]);
   });

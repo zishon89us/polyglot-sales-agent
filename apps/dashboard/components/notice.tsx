@@ -3,7 +3,9 @@
 // A sentence for an answer, and where focus goes when it appears (design
 // note m4-u7, section 6). A message about a field puts focus on the field,
 // which is described by the message; any other message is itself focused.
-// No live role: focus is what makes a screen reader say it, once.
+// Focus is what makes a screen reader say it, once. One case has no move
+// of focus to rely on: the message names the field the person is already
+// in (they typed and pressed Enter). Only then is the message an alert.
 
 import Link from "next/link";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
@@ -14,6 +16,8 @@ export interface Shown {
   readonly kind: "refused" | "done";
   /** Goes up each time a message is shown, the same one again included. */
   readonly turn: number;
+  /** The field it names had focus already when it was shown. */
+  readonly alert: boolean;
 }
 
 export const NOTICE_ID = "notice";
@@ -41,7 +45,9 @@ export function useNotice(): {
   }, [shown]);
   const show = useCallback((message: Message, kind: Shown["kind"] = "refused") => {
     turn.current += 1;
-    setShown({ message, kind, turn: turn.current });
+    const alert =
+      message.field !== undefined && document.activeElement?.id === fieldId(message.field);
+    setShown({ message, kind, turn: turn.current, alert });
   }, []);
   const clear = useCallback(() => setShown(undefined), []);
   return { shown, ref, show, clear };
@@ -63,6 +69,7 @@ export function Notice({
       id={NOTICE_ID}
       ref={noticeRef}
       tabIndex={-1}
+      role={shown.alert ? "alert" : undefined}
       className={kind === "done" ? "notice notice-done" : "notice notice-refused"}
       data-kind={kind}
     >

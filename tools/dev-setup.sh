@@ -38,10 +38,11 @@ fi
 # An owner to sign in to the dashboard as. The worker writes the
 # invitation, link and all, to its log: no email is sent in development.
 # Run again, this invites again unless the owner has a password by now.
-if ops owner invite --tenant "$tenant" --owner-email owner@example.com >/dev/null 2>&1; then
+if said=$(ops owner invite --tenant "$tenant" --owner-email owner@example.com 2>&1); then
   echo "dev-setup: invited owner@example.com; the link is in the worker's log"
 else
-  echo "dev-setup: owner@example.com was not invited again (it has a password already, or the invitation failed)"
+  # Said in full: a failure that is not "has a password already" must be seen.
+  echo "dev-setup: owner@example.com was not invited again: $said"
 fi
 
 # A tenant answers only once its profile is loaded. Loading it again

@@ -1,6 +1,6 @@
 # Local development only: `docker compose up --build`, then open
 # http://127.0.0.1:4010 and send a message as a customer. The dashboard is
-# at http://127.0.0.1:3001; it has one placeholder page so far. Use that
+# at http://127.0.0.1:3001; it has the pages for signing in so far. Use that
 # address and not `localhost`: the API is told one origin for the dashboard
 # and refuses a change that comes from any other name for it. Every secret
 # below is a placeholder for a stack whose ports are published to this

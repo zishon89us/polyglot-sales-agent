@@ -64,6 +64,8 @@ const requests: { method: string; url: string; body: string | null }[] = [];
 const refused: string[] = [];
 /** Every token of a link the run opened. */
 const tokens: string[] = [];
+/** Every line any page wrote to the browser's console. */
+const said: string[] = [];
 /** Every `Set-Cookie` an answer to a sign-in carried. */
 const setCookies: string[] = [];
 /** The cookie of a signed-in session, kept for the speed case. */
@@ -127,6 +129,9 @@ const link = (kind: "invitation" | "reset", count: number): Promise<string> =>
   });
 
 async function watch(made: BrowserContext): Promise<void> {
+  made.on("console", (message) => {
+    said.push(message.text());
+  });
   made.on("request", (request) => {
     requests.push({ method: request.method(), url: request.url(), body: request.postData() });
   });
@@ -258,7 +263,7 @@ afterAll(async () => {
 });
 
 describe("the addresses the run stands on", () => {
-  test("the dashboard reaches the API from the one address it trusts, and the browser reaches the dashboard from another", async () => {
+  test("the machine has an address that is not the loopback one, and a request through the dashboard reaches the API's guard (J8 holds the addresses)", async () => {
     expect(machine).not.toMatch(/^127\./);
     // Asked through the dashboard: the API's guard answers, so the hop works.
     const through = await page.request.get(`${origin}/api/v1/session`);
@@ -279,8 +284,10 @@ describe("an invitation", () => {
     expect(page.url()).toBe(`${origin}/invitation`);
     expect(await page.textContent("h1")).toBe("Accept your invitation");
     expect(await page.title()).toBe("Accept your invitation");
+    // K5: the token is in nothing the page shows or holds as markup.
+    expect(await page.content()).not.toContain(tokens[0]);
 
-    await field(page, "password").fill("eleven char");
+    await field(page, "password").fill("local-only1");
     await submit(page).click();
     await notice(page).waitFor();
     expect(await notice(page).textContent()).toBe(RULE);
@@ -290,7 +297,7 @@ describe("an invitation", () => {
     expect(await field(page, "password").getAttribute("aria-describedby")).toBe(
       "hint-password notice",
     );
-    expect(await field(page, "password").inputValue()).toBe("eleven char");
+    expect(await field(page, "password").inputValue()).toBe("local-only1");
     expect(page.url()).toBe(`${origin}/invitation`);
 
     await field(page, "password").fill(FIRST);
@@ -503,9 +510,11 @@ describe("a lock, and the way out of it", () => {
     await page.goto(reset);
     await ready(page);
     expect(page.url()).toBe(`${origin}/reset`);
+    expect(await page.content()).not.toContain(tokens[1]);
     await field(page, "password").fill(THIRD);
     await submit(page).click();
     await page.waitForSelector('#notice[data-kind="done"]');
+    expect(await page.content()).not.toContain(tokens[1]);
     expect(await notice(page).textContent()).toBe(`${DONE.reset} Sign in`);
     await page.click('#notice a[href="/sign-in"]');
     await page.waitForURL(`${origin}/sign-in`);
@@ -565,6 +574,11 @@ describe("what a page does when things are not as it knew them", () => {
     expect(await page.textContent('[data-state="in"] p:not(.notice)')).toBe(
       `Signed in as ${OWNER} (owner).`,
     );
+    // The page asked again who is signed in: a session read after the refused sign-out.
+    const refusedAt = requests.findLastIndex((one) => one.url.endsWith("/api/v1/auth/sign-out"));
+    expect(
+      requests.slice(refusedAt + 1).filter((one) => one.url.endsWith("/api/v1/session")),
+    ).toHaveLength(1);
     // Now it knows the session, and signing out works.
     await page.click('button:has-text("Sign out")');
     await page.waitForURL(`${origin}/sign-in`);
@@ -841,13 +855,31 @@ describe("every page: accessibility, a narrow screen, and speed", () => {
       await small.route("**/api/v1/auth/**", refuse);
       for (const name of ["email", "password", "current_password", "new_password"]) {
         if ((await field(small, name).count()) > 0 && (await field(small, name).isEditable())) {
-          await field(small, name).fill(name === "email" ? "not an address" : "short");
+          await field(small, name).fill(name === "email" ? "not an address" : "local-only");
         }
       }
       await submit(small).click();
       await notice(small).waitFor();
       await check(`${path}, with a message`);
       await small.unroute("**/api/v1/auth/**", refuse);
+      if (path === "/password") {
+        // J19's two for this page, given here where somebody is signed in.
+        expect(await notice(small).textContent()).toBe(RULE);
+        expect(await small.evaluate(() => document.activeElement?.id)).toBe("field-new_password");
+        const limited = async (route: Route) =>
+          route.fulfill({
+            status: 429,
+            contentType: "application/problem+json",
+            body: JSON.stringify({ status: 429, code: "rate-limited" }),
+          });
+        await small.route("**/api/v1/auth/password", limited);
+        await submit(small).click();
+        await small.waitForFunction(
+          () => document.getElementById("notice")?.textContent?.startsWith("Too many") === true,
+        );
+        expect(await notice(small).textContent()).toBe("Too many requests. Try again in a minute.");
+        await small.unroute("**/api/v1/auth/password", limited);
+      }
     }
     // The pages with no form: a link that is not complete, and the address the API did not answer for.
     await small.goto(`${origin}/reset`);
@@ -954,12 +986,19 @@ describe("over the whole run", () => {
       expect(requests.filter((one) => one.url.includes(token))).toEqual([]);
       const carried = requests.filter((one) => one.body?.includes(token));
       expect(carried.length).toBeGreaterThan(0);
+      // Each token went to its own page's one call: the invitation's first, the reset's second.
+      const own =
+        token === tokens[0]
+          ? "/api/v1/auth/invitations/accept"
+          : "/api/v1/auth/password-reset/confirm";
       for (const one of carried) {
-        expect(new URL(one.url).pathname).toMatch(
-          /^\/api\/v1\/auth\/(invitations\/accept|password-reset\/confirm)$/,
-        );
+        expect(new URL(one.url).pathname).toBe(own);
       }
+      // No page wrote it to the console.
+      expect(said.filter((line) => line.includes(token))).toEqual([]);
     }
+    // Nor anything a person typed as a password.
+    expect(said.filter((line) => line.includes("local-only"))).toEqual([]);
     // No password was ever in an address.
     for (const word of [FIRST, SECOND, THIRD].map((one) => encodeURIComponent(one))) {
       expect(
