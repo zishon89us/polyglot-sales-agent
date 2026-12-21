@@ -460,8 +460,9 @@ shown, marked or removed is U11's decision, recorded there.
   framework's. The image now holds no package manager, and the second
   run found nothing with a fix among 120 packages. **It set aside 197
   matches that have no fix to take** (none published, or none
-  planned); nobody has read them, and where they sit is not known. **The other image still holds npm and pnpm,**
-  and pnpm 10.28.0 is what this repository installs with (#405).
+  planned); nobody has read them, and where they sit is not known. **The other image still held npm and pnpm,**
+  and pnpm 10.28.0 was what this repository installed with; both were
+  put right after this unit (#405).
 
 ## 8. Dependencies
 

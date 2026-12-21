@@ -102,7 +102,7 @@ jobs:
         # M4 unit U6. Grype, through Anchore's action. The job fails on a
         # vulnerability rated high or critical for which a fix exists, in
         # the base image or in a package. It looks for vulnerabilities
-        # only: not for secrets, and not at the other image (#279).
+        # only, not for secrets.
         # It needs the network (Grype and its database are fetched), and
         # the base image's tag moves: this step can fail on a pull request
         # that changed nothing related. Then the finding is real and is
@@ -110,6 +110,16 @@ jobs:
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: polyglot-sales-agent-dashboard:dev
+          fail-build: true
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table
+      - name: Scan the product's image for known vulnerabilities
+        # The image of the API, the worker, the operator's commands and the
+        # stand-in for WhatsApp, by the same rule (#405).
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: polyglot-sales-agent:dev
           fail-build: true
           severity-cutoff: high
           only-fixed: true
