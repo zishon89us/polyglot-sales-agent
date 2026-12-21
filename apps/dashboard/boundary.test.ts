@@ -332,7 +332,7 @@ describe("the checks fail when they should", () => {
     ["app/page.tsx", 'import { raw } from "../test/harness.ts";', "imports a file of the tests"],
     [
       "components/a.jsx",
-      'import { x } from "../browser/pages.browser.ts";',
+      'import { x } from "../browser/pages.browser.test.ts";',
       "imports a file of the tests",
     ],
     [

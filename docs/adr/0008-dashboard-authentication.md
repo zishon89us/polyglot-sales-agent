@@ -378,7 +378,7 @@ row 71 of `decisions-needed.md` asks the maintainer about the first.
 - **A sign-in through the dashboard is counted against the browser's
   own address, and a forged forwarding header is not counted.** Held
   by a browser test against the real API and worker
-  (`apps/dashboard/browser/journey.browser.ts`, J8): every request of
+  (`apps/dashboard/browser/journey.browser.test.ts`, J8): every request of
   the browser names another source, and the table of counts by source
   holds the browser's address alone. It needs the browser to reach the
   dashboard from an address the API does not trust; from the trusted

@@ -89,11 +89,12 @@ function run(file: string): { child: ChildProcess; output: () => string } {
   return made;
 }
 
-const ops = (...argv: string[]): Promise<string> =>
+/** The operator's part: a tenant, and its owner invited. Run by a script of `tools/`, as the operator's commands are. */
+const operatorSetsUp = (owner: string): Promise<string> =>
   new Promise((resolve, reject) => {
     execFile(
-      process.execPath,
-      ["apps/ops/src/main.ts", ...argv, "--as", "journey"],
+      "sh",
+      ["tools/journey-setup.sh", owner],
       { cwd: ROOT, env: environment({ PATH: process.env["PATH"] ?? "", ...settings }) },
       (error, stdout, stderr) => (error === null ? resolve(stdout) : reject(new Error(stderr))),
     );
@@ -270,20 +271,7 @@ describe("an invitation", () => {
   let invitation: string;
 
   test("J1: the link opens a page that takes the token out of the address, refuses a short password in the API's name and keeps what was typed, then sets a good one", async () => {
-    await ops(
-      "tenant",
-      "create",
-      "--name",
-      "Journey Clinic",
-      "--pack",
-      "booking",
-      "--time-zone",
-      "Asia/Karachi",
-      "--language",
-      "en",
-      "--owner-email",
-      OWNER,
-    );
+    await operatorSetsUp(OWNER);
     invitation = await link("invitation", 1);
     tokens.push(invitation.split("#")[1] as string);
     await page.goto(invitation);
