@@ -6,12 +6,13 @@
 // settings; CI runs this round trip against that too.
 
 import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { createServer as createHttpServer, type Server } from "node:http";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { APP_ROLE, CROSS_ROLE } from "../packages/db/src/index.ts";
 import { createTestDatabase, type TestDatabase } from "../packages/db/test/harness.ts";
-import { echoRoundTrip } from "./e2e.ts";
+import { dashboardCheck, echoRoundTrip } from "./e2e.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const NUMBER = "100000000000002";
@@ -34,6 +35,7 @@ interface Running {
 let database: TestDatabase;
 let settings: Record<string, string>;
 let mockUrl: string;
+let dashboardUrl: string;
 const running: Record<string, Running> = {};
 
 function start(name: string, file: string, extra: Record<string, string> = {}): Running {
@@ -70,13 +72,17 @@ function ops(...argv: string[]): Promise<string> {
 
 beforeAll(async () => {
   database = await createTestDatabase({ migrate: true });
-  const [apiPort, mockPort] = [await freePort(), await freePort()];
+  const [apiPort, mockPort, dashboardPort] = [await freePort(), await freePort(), await freePort()];
   mockUrl = `http://127.0.0.1:${mockPort}`;
+  dashboardUrl = `http://127.0.0.1:${dashboardPort}`;
   settings = {
     PSA_ENV: "development",
     PSA_DB_APP_URL: database.url(APP_ROLE),
     PSA_DB_CROSS_URL: database.url(CROSS_ROLE),
     PSA_API_PORT: String(apiPort),
+    // The dashboard in front of the API, both on this machine.
+    PSA_DASHBOARD_URL: dashboardUrl,
+    PSA_TRUSTED_PROXIES: "127.0.0.1",
     PSA_WHATSAPP_APP_SECRET: "local-only-app-signing-value",
     PSA_WHATSAPP_VERIFY_TOKEN: "local-only-verify-value",
     PSA_WHATSAPP_BASE_URL: mockUrl,
@@ -126,6 +132,12 @@ beforeAll(async () => {
   start("mock", "apps/mock-whatsapp/src/main.ts");
   start("api", "apps/api/src/main.ts");
   start("worker", "apps/worker/src/main.ts");
+  // The built app (`make check` builds it first), with its own settings and no other.
+  start("dashboard", "apps/dashboard/server.ts", {
+    NODE_ENV: "production",
+    PSA_API_URL: `http://127.0.0.1:${apiPort}`,
+    PSA_DASHBOARD_PORT: String(dashboardPort),
+  });
 }, 60_000);
 
 afterAll(async () => {
@@ -133,6 +145,75 @@ afterAll(async () => {
     state.child.kill("SIGKILL");
   }
   await database.drop();
+});
+
+describe("the dashboard in front of the API (M4 unit U6)", () => {
+  test("its page is served under its policy, and the API answers through it: nobody is signed in, and a wrong sign-in from the dashboard's own origin is a wrong sign-in, not a forgery", async () => {
+    // Both must be up: the dashboard answers 503 for an API that is not listening yet.
+    const deadline = Date.now() + 30_000;
+    const apiReady = async (): Promise<boolean> =>
+      fetch(`http://127.0.0.1:${settings["PSA_API_PORT"]}/readyz`).then(
+        (response) => response.ok,
+        () => false,
+      );
+    while (!running["dashboard"]?.output.includes('"event":"listening"') || !(await apiReady())) {
+      expect(Date.now(), running["dashboard"]?.output).toBeLessThan(deadline);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    expect(await dashboardCheck(dashboardUrl)).toEqual({ page: 200, session: 401, signIn: 401 });
+  });
+
+  test("the check fails when the API was told another origin for the dashboard, and when there is no dashboard", async () => {
+    // The same dashboard, reached by a name the API was not told: the API refuses the sign-in as a forgery.
+    await expect(dashboardCheck(dashboardUrl.replace("127.0.0.1", "localhost"))).rejects.toThrow(
+      "e2e: the dashboard: a sign-in nobody has was answered 403 csrf-failed",
+    );
+    // Something else at that address, and nothing at all.
+    await expect(dashboardCheck(mockUrl, 500)).rejects.toThrow("e2e: the dashboard:");
+    await expect(dashboardCheck(`http://127.0.0.1:${await freePort()}`, 500)).rejects.toThrow(
+      "e2e: the dashboard: nothing answered its health route",
+    );
+  });
+
+  test("the check fails on a page with no policy, and on an API that lets anybody be signed in", async () => {
+    // A stand-in that is healthy and serves the heading, with each fault in turn.
+    const stubs: Server[] = [];
+    const standIn = async (policy: boolean, session: number): Promise<string> => {
+      const server = createHttpServer((request, response) => {
+        if (request.url === "/healthz") {
+          response.end("{}");
+        } else if (request.url === "/") {
+          if (policy) {
+            response.setHeader(
+              "content-security-policy",
+              "script-src 'self' 'nonce-abc=' 'strict-dynamic'",
+            );
+          }
+          response.end("<h1>Polyglot Sales Agent</h1>");
+        } else {
+          response.statusCode = session;
+          response.setHeader("content-type", "application/json");
+          response.end(JSON.stringify({ code: session === 401 ? "unauthenticated" : "ok" }));
+        }
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      stubs.push(server);
+      return `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    };
+    await expect(dashboardCheck(await standIn(false, 401))).rejects.toThrow(
+      "e2e: the dashboard: its page carries no content security policy with a nonce",
+    );
+    await expect(dashboardCheck(await standIn(true, 200))).rejects.toThrow(
+      "e2e: the dashboard: asked who is signed in, the API answered 200 ok",
+    );
+    // With neither fault the stand-in gets as far as the sign-in, which it answers like the session.
+    await expect(dashboardCheck(await standIn(true, 401))).rejects.toThrow(
+      "e2e: the dashboard: a sign-in nobody has was answered 401 unauthenticated",
+    );
+    for (const server of stubs) {
+      server.close();
+    }
+  });
 });
 
 describe("the walking skeleton, end to end (M2 exit criterion)", () => {

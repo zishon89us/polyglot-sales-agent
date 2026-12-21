@@ -1,5 +1,8 @@
 # Local development only: `docker compose up --build`, then open
-# http://127.0.0.1:4010 and send a message as a customer. Every secret
+# http://127.0.0.1:4010 and send a message as a customer. The dashboard is
+# at http://127.0.0.1:3001; it has one placeholder page so far. Use that
+# address and not `localhost`: the API is told one origin for the dashboard
+# and refuses a change that comes from any other name for it. Every secret
 # below is a placeholder for a stack whose ports are published to this
 # machine alone. Those marked `local-only` are refused by the product when
 # PSA_ENV is production; the database administrator's is not marked, and
@@ -68,6 +71,14 @@ services:
       # Every interface of the container; the port is published to this machine only.
       PSA_API_HOST: 0.0.0.0
       PSA_API_PORT: "3000"
+      # The origin a browser uses for the dashboard: the API refuses a
+      # change that comes from any other.
+      PSA_DASHBOARD_URL: http://127.0.0.1:3001
+      # The dashboard's one address, fixed below, and never the network: a
+      # browser on this machine reaches the dashboard from the network's
+      # gateway, which is inside the network. Trusting the network would
+      # let that browser name its own source to the sign-in limits.
+      PSA_TRUSTED_PROXIES: 172.30.213.10
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:
@@ -79,6 +90,39 @@ services:
         - node
         - -e
         - "fetch('http://127.0.0.1:3000/readyz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # The pages, and the one way a browser reaches the API: every request
+  # under /api/ is forwarded to `api`, with the address of whatever
+  # connected added to the forwarding header.
+  dashboard:
+    build:
+      context: .
+      dockerfile: apps/dashboard/Dockerfile
+    image: polyglot-sales-agent-dashboard:dev
+    restart: "no"
+    environment:
+      PSA_ENV: development
+      PSA_API_URL: http://api:3000
+      PSA_DASHBOARD_HOST: 0.0.0.0
+      PSA_DASHBOARD_PORT: "3001"
+    ports:
+      - "127.0.0.1:3001:3001"
+    networks:
+      default:
+        ipv4_address: 172.30.213.10
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      # That the process runs; it does not say the API can be reached.
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3001/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
       interval: 2s
       timeout: 5s
       retries: 30
@@ -105,6 +149,19 @@ services:
       PSA_MOCK_WEBHOOK_URL: http://api:3000/webhooks/whatsapp
     ports:
       - "127.0.0.1:4010:4010"
+
+# A fixed range, so that the dashboard can have a fixed address for the
+# API to trust. Addresses given out automatically come from the upper half
+# only, so no other container can be given the dashboard's. If the range is
+# taken on your machine, change it here and in the two places above that
+# name an address in it. A network made by an earlier version of this file
+# has another range: `docker compose down` removes it.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.213.0/24
+          ip_range: 172.30.213.128/25
 
 volumes:
   db-data:

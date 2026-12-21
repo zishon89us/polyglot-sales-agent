@@ -77,7 +77,8 @@ flowchart LR
     meta -->|"webhooks: messages,<br/>statuses, template status"| core
     core -->|"send message,<br/>submit template"| meta
     staff <-->|"HTTPS"| core
-    operator -->|"creates tenants,<br/>receives alerts"| core
+    operator -->|"creates tenants"| core
+    core -->|"alerts"| operator
     core -->|"prompt with business data<br/>and message text"| model
     model -->|"reply, claims,<br/>tool calls"| core
     core -->|"invitations, resets,<br/>notifications"| mail
@@ -125,13 +126,13 @@ flowchart TB
     subgraph system ["Polyglot Sales Agent"]
         api["api<br/>Fastify: webhooks, dashboard API,<br/>authentication"]
         worker["worker<br/>runs jobs: conversations,<br/>sends, timers, maintenance"]
-        dash["dashboard<br/>Next.js, a client of api"]
+        dash["dashboard<br/>Next.js pages, and the forwarder<br/>of every call to api"]
         db[("PostgreSQL<br/>data, jobs, sessions")]
     end
 
     meta -->|"webhook"| api
-    browser --> dash
-    dash -->|"HTTPS, session cookie"| api
+    browser -->|"pages, and every call<br/>to the API under /api/"| dash
+    dash -->|"forwards /api/ as it came,<br/>adding the browser's address"| api
     api --> db
     worker --> db
     worker -->|"send"| meta
@@ -143,7 +144,7 @@ flowchart TB
 | --- | --- | --- |
 | `api` | Verify and store webhooks and enqueue their jobs; serve the dashboard API; authenticate users | Call the model; send customer messages itself |
 | `worker` | Claim and run jobs: process a conversation, send a message, send an email (the only process that does: ADR 0015), fire a timer, run maintenance. Record a heartbeat, which is its health probe | Accept inbound HTTP |
-| `dashboard` | Render screens; call `api` | Hold secrets; reach the database |
+| `dashboard` | Render screens. Be the one origin a browser sees: its own HTTP server, in front of the Next.js app, forwards every request under `/api/` to `api` and adds the address of whatever connected to the forwarding header (ADR 0002's amendments; built in M4 unit U6 with one placeholder page). Set the browser's security headers | Hold secrets; reach the database; decide anything: the pages call `api` from the browser, and no rule lives here |
 | PostgreSQL | Hold all state, including jobs (ADR 0004) and login sessions (ADR 0008) | |
 | `mock-whatsapp` | Development and CI only: stand in for Meta's servers. It accepts the send call that `channel-whatsapp` makes, and posts webhooks signed as Meta signs them; a test page plays the customer | Ship in a deployment. Listen on anything but this machine |
 
@@ -544,7 +545,7 @@ moved on. Timers are therefore safe to run late or twice.
 
 | Environment | What runs | Channel | Model |
 | --- | --- | --- | --- |
-| Local | `docker compose up`: `api`, one `worker`, `dashboard`, PostgreSQL, `mock-whatsapp` | Mock | Fake, or a real provider if the developer sets a key |
+| Local | `docker compose up`: `api`, one `worker`, `dashboard` (in the stack since M4 unit U6, as an image of its own, at a fixed address that `api` trusts as its one proxy), PostgreSQL, `mock-whatsapp` | Mock | Fake, or a real provider if the developer sets a key |
 | CI | The same containers, started by the workflow | Mock | Fake; a real provider only in the eval job, once a provider is chosen |
 | Staging and production | `api`, one or more `worker`, `dashboard`, PostgreSQL | Not decided | Not decided |
 
@@ -670,7 +671,7 @@ architecture meets the five quality goals.
 | --- | --- | --- |
 | Two design models in Python in a TypeScript project | They were the fastest way to check the tables | Replaced by `core` tests in M2 to M5 |
 | The handover model checks one invariant of three | Stated in `state-machines.md` | Tests for H1 and H3 in M4 |
-| 72 open `review-finding` issues, Medium and Low, some holding several findings (counted 2026-11-16) | Each review's unfixed findings were tracked, not fixed | As design or build reaches each story |
+| 160 open `review-finding` issues (counted 2026-12-21; 72 on 2026-11-16), Medium and Low, some holding several findings. **How many of them have been checked against the design since is not counted anywhere** (#231, S43) | Each review's unfixed findings were tracked, not fixed | As design or build reaches each story |
 | No second factor on sign-in | ADR 0008 | Before any use with real data |
 | One database for data and jobs | ADR 0004 | If the load test fails |
 | Fidelity of the mock channel | No live number in v1.0 | A supervised live test, if the maintainer runs one |

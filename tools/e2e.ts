@@ -7,6 +7,9 @@
 // It talks only to the mock's own address. The product is whatever is
 // running behind it: the processes of `docker compose up`, or the ones a
 // test starts.
+//
+// Since M4 unit U6 it also asks the dashboard for its page and, through
+// the dashboard, asks the API two things only the API can answer.
 
 export interface RoundTripOptions {
   /** The mock's address. */
@@ -121,6 +124,73 @@ export async function echoRoundTrip(options: RoundTripOptions & RoundTripText): 
   throw new Error("e2e: the webhook took the message, but no echo came back");
 }
 
+export interface DashboardCheck {
+  /** How the page answered, and how the API answered through the dashboard. */
+  readonly page: number;
+  readonly session: number;
+  readonly signIn: number;
+}
+
+/**
+ * That the dashboard serves its page under its policy, and that a request
+ * under /api/ reaches the API through it: nobody is signed in (401 from
+ * the API's guard), and a sign-in with an address nobody has, sent with
+ * the dashboard's own origin, is refused by the API as a wrong sign-in and
+ * not as a forgery. The second shows that the API was told the origin the
+ * browser uses.
+ */
+export async function dashboardCheck(
+  dashboardUrl: string,
+  timeoutMs = 30_000,
+): Promise<DashboardCheck> {
+  const fail = (what: string): never => {
+    throw new Error(`e2e: the dashboard: ${what}`);
+  };
+  // A container that has started may not listen yet.
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const up = await fetch(`${dashboardUrl}/healthz`).then(
+      (response) => response.ok,
+      () => false,
+    );
+    if (up) {
+      break;
+    }
+    if (Date.now() > deadline) {
+      fail("nothing answered its health route");
+    }
+    await sleep(200);
+  }
+  const json = async (response: Response): Promise<{ code?: string }> =>
+    response.json().then(
+      (body) => body as { code?: string },
+      () => ({}),
+    );
+  const page = await fetch(`${dashboardUrl}/`);
+  const policy = page.headers.get("content-security-policy") ?? "";
+  if (page.status !== 200 || !(await page.text()).includes("Polyglot Sales Agent")) {
+    fail(`its page answered ${page.status}, or without its heading`);
+  }
+  if (!/script-src 'self' 'nonce-[A-Za-z0-9+/=]+' 'strict-dynamic'/.test(policy)) {
+    fail("its page carries no content security policy with a nonce");
+  }
+  const session = await fetch(`${dashboardUrl}/api/v1/session`);
+  const sessionBody = await json(session);
+  if (session.status !== 401 || sessionBody.code !== "unauthenticated") {
+    fail(`asked who is signed in, the API answered ${session.status} ${sessionBody.code}`);
+  }
+  const signIn = await fetch(`${dashboardUrl}/api/v1/auth/sign-in`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: dashboardUrl },
+    body: JSON.stringify({ email: "nobody@example.com", password: "local-only wrong words" }),
+  });
+  const signInBody = await json(signIn);
+  if (signIn.status !== 401 || signInBody.code !== "sign-in-failed") {
+    fail(`a sign-in nobody has was answered ${signIn.status} ${signInBody.code}`);
+  }
+  return { page: page.status, session: session.status, signIn: signIn.status };
+}
+
 if (import.meta.main) {
   try {
     const result = await echoRoundTrip({
@@ -140,6 +210,8 @@ if (import.meta.main) {
     console.log(
       `e2e: asked a price and received the scripted, checked answer in ${grounded.ms} ms`,
     );
+    await dashboardCheck(process.env["PSA_E2E_DASHBOARD_URL"] ?? "http://127.0.0.1:3001");
+    console.log("e2e: the dashboard served its page, and the API answered through it");
   } catch (error) {
     console.error(error instanceof Error ? error.message : "e2e: failed");
     process.exit(1);
