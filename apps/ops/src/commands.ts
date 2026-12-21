@@ -407,7 +407,13 @@ export function prepare(argv: readonly string[], readFile: FileReader): Prepared
         // tenant by tenant: the cross-tenant role cannot read a setting.
         const tenants = [];
         for (const tenant of await listTenants(cross)) {
-          tenants.push({ ...tenant, missing: (await readTenantSetup(app(), tenant.id)).missing });
+          // One tenant that cannot be read does not hide the others: the list is
+          // how an operator finds the identifier every other command asks for.
+          const missing = await readTenantSetup(app(), tenant.id).then(
+            (setup) => setup.missing,
+            () => undefined,
+          );
+          tenants.push({ ...tenant, missing });
         }
         return { value: tenants };
       },
@@ -421,9 +427,11 @@ export function prepare(argv: readonly string[], readFile: FileReader): Prepared
               tenant.pack,
               tenant.timeZone,
               tenant.defaultLanguage,
-              tenant.missing.length === 0
-                ? "answering"
-                : `not-answering(${tenant.missing.join(",")})`,
+              tenant.missing === undefined
+                ? "state-unknown"
+                : tenant.missing.length === 0
+                  ? "answering"
+                  : `not-answering(${tenant.missing.join(",")})`,
               shown(tenant.name),
             ].join("  "),
           );

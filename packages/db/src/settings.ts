@@ -51,7 +51,7 @@ async function read(tx: Tx, tenantId: string, lock: boolean, where: string): Pro
   const found = await tx.query<Row>(
     `SELECT t.id, t.pack, ${SETUP_SETTINGS.map((name) => `t.${name}`).join(", ")},
             EXISTS (SELECT 1 FROM channel_accounts a WHERE a.tenant_id = t.id) AS connected
-     FROM tenants t WHERE t.id = $1${lock ? " FOR UPDATE OF t" : ""}`,
+     FROM tenants t WHERE t.id = $1${lock ? " FOR NO KEY UPDATE OF t" : ""}`,
     [tenantId],
   );
   const row = found.rows[0];
@@ -105,7 +105,9 @@ export interface SettingsSaved extends TenantSetup {
 /**
  * Saves a change that `readSettingsChange` has passed (S10 to S12). One
  * transaction, whose first statement locks the tenant's row: two saves,
- * or a save and a profile load, go one after the other. A setting given
+ * or a save and a profile load, go one after the other. The lock is
+ * `FOR NO KEY UPDATE`, as an update of a setting takes: a row that
+ * refers to the tenant (a message, an audit entry) is not made to wait. A setting given
  * with the value it already has is not written. If anything changed, one
  * row goes to the tenant's audit log, naming the user and the settings
  * and holding no value. What is returned is the tenant as it is after

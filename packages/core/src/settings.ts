@@ -118,8 +118,11 @@ export function readSettingsChange(body: unknown): SettingsRead {
   for (const key of Object.keys(given)) {
     if ((LATER_SETTINGS as readonly string[]).includes(key)) {
       problems.push({ field: key, message: "cannot be changed yet" });
-    } else if (!(SETUP_SETTINGS as readonly string[]).includes(key)) {
-      // The key is the sender's: it is not repeated.
+    } else if (
+      !(SETUP_SETTINGS as readonly string[]).includes(key) &&
+      !problems.some((one) => one.field === "settings")
+    ) {
+      // The key is the sender's: it is not repeated. Said once, however many there are.
       problems.push({
         field: "settings",
         message: "has a key that is not a setting",

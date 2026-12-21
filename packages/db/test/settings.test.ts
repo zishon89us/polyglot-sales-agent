@@ -158,6 +158,36 @@ describe("reading and saving", () => {
     expect(again.changed).toEqual([]);
   });
 
+  test("D4: a save waits for the tenant's row, even one that changes nothing, and does not make a row that refers to the tenant wait (S10)", async () => {
+    const holder = await database.administrator();
+    await holder.query("BEGIN");
+    await holder.query("SELECT 1 FROM tenants WHERE id = $1 FOR NO KEY UPDATE", [a.tenantId]);
+    let landed = false;
+    const current = (await readTenantSetup(app, a.tenantId)).settings.default_language;
+    const save = saveSettings(app, a.tenantId, owner, { default_language: current }).then(
+      (saved) => {
+        landed = true;
+        return saved;
+      },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(landed).toBe(false);
+    await holder.query("COMMIT");
+    expect((await save).changed).toEqual([]);
+    expect(landed).toBe(true);
+    // While a save's own kind of lock is held, an audit entry for the tenant still goes in.
+    await holder.query("BEGIN");
+    await holder.query("SELECT 1 FROM tenants WHERE id = $1 FOR NO KEY UPDATE", [a.tenantId]);
+    await withTenant(pool, a.tenantId, (tx) =>
+      tx.query(
+        "INSERT INTO audit_log (tenant_id, action, subject_type) VALUES ($1, 'test.entry', 'tenant')",
+        [a.tenantId],
+      ),
+    );
+    await holder.query("ROLLBACK");
+    await administrator.query("DELETE FROM audit_log WHERE action = 'test.entry'");
+  });
+
   test("D5: a save that fails part-way leaves nothing: no setting and no row of the log", async () => {
     const before = await readTenantSetup(app, a.tenantId);
     const rows = async () =>

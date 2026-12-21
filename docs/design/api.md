@@ -296,8 +296,9 @@ count (429), the role (403 `forbidden-role`), and that each identifier in
 the path has the form of one (404). So an agent learns nothing from an
 owner's route, not whether its body was valid nor whether a resource
 exists. A path under `/api/v1` that matches no route is 404 for anybody.
-No route for an owner alone exists yet; the table above is the design
-for the units that add them, and nothing checks it against the file.
+The first route for an owner alone is `updateSettings` (M4 unit U8).
+For the routes no unit has built yet the table above is the design, and
+nothing checks those rows against the file.
 
 This follows US-D7 criterion 2. Two readings were needed and are listed as
 decisions: agents may **read** business data and settings, because they

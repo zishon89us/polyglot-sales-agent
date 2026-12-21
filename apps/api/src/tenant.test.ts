@@ -383,7 +383,8 @@ describe("changing settings", () => {
   test("A12: a body larger than the dashboard's limit is refused unread", async () => {
     const owner = await signIn("owner-a@example.com");
     const sent = await save(owner, { name: "x".repeat(20_000) });
-    expect([400, 413]).toContain(sent.statusCode);
+    expect(sent.statusCode).toBe(400);
+    expect(JSON.parse(sent.body).code).toBe("malformed");
     expect((await row(a.tenantId))?.name).toBe("Tenant a");
   });
 });

@@ -133,7 +133,7 @@ describe("each command writes its two rows", () => {
   test("tenant create: makes the tenant, and records it by its identifier and never by its name", async () => {
     await ops(...CREATE, "--as", "Zeeshan");
     const tenants = await administrator.query(
-      "SELECT id, name, pack, time_zone, default_language FROM tenants",
+      "SELECT id, name, pack, time_zone, default_language, template_languages FROM tenants",
     );
     expect(tenants.rows).toEqual([
       {
@@ -142,6 +142,8 @@ describe("each command writes its two rows", () => {
         pack: "booking",
         time_zone: "Asia/Riyadh",
         default_language: "ar",
+        // M4 unit U8, S5: its default language, since messages can be sent first in it.
+        template_languages: ["ar"],
       },
     ]);
     const id = tenants.rows[0]?.id as string;
@@ -216,6 +218,14 @@ describe("each command writes its two rows", () => {
       /^[0-9a-f-]{36} {2}\S+Z {2}booking {2}Asia\/Riyadh {2}ar {2}answering {2}"Noor Dental"$/,
     );
     // A name is printed in quotes; the zone is stored as the platform writes it, not as it was typed.
+    // S5: a default language no message can be sent first in starts with English.
+    expect(
+      (
+        await administrator.query(
+          "SELECT template_languages AS l FROM tenants WHERE name LIKE 'Second%'",
+        )
+      ).rows,
+    ).toEqual([{ l: ["en"] }]);
     const second = lines.find((line) => line.includes("Second")) as string;
     expect(second).toMatch(
       /faq-only {2}Asia\/Karachi {2}en-GB {2}not-answering\(currency,support_contact,notification_email,business_hours,channel\) {2}"Second \\"Clinic\\""$/,
@@ -893,6 +903,13 @@ describe("the program itself", () => {
     };
     const listed = await program(["tenant", "list", "--as", "Zeeshan"], env);
     expect(listed).toEqual({ status: 0, stdout: "0 tenants\n", stderr: "" });
+    // Without the application role's address the list is not tried, and says why.
+    const without = await program(["tenant", "list", "--as", "Zeeshan"], {
+      PSA_DB_CROSS_URL: database.url(CROSS_ROLE),
+    });
+    expect(without.status).toBe(1);
+    expect(without.stdout).toBe("");
+    expect(without.stderr).toContain("PSA_DB_APP_URL is not set");
     const wrong = await program(["tenant", "remove", "--as", "Zeeshan"], env);
     expect(wrong.status).toBe(2);
     expect(wrong.stderr).toContain("ops: there is no such command");

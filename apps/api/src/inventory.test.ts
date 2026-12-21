@@ -324,7 +324,7 @@ describe("the routes the API serves, and the OpenAPI file", () => {
         called += 1;
       }
     }
-    // Of the seven routes under /api/v1, six change something and three need a session; none is an owner's yet.
+    // Seven changes refused without an Origin; five routes need a session, each called twice with none; one is an owner's.
     expect(called).toBe(13);
   });
 

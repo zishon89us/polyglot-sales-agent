@@ -236,7 +236,9 @@ What is not built is listed in #293.
 Proposed by the agent with the code.
 
 - **Commands built:** `profile load` and `profile show`. Both are
-  recorded like every command.
+  recorded like every command. From M4 unit U8, `tenant list` also
+  reads as the application role, tenant by tenant, to show each
+  tenant's state.
 - **Which database role.** The decision above has `ops` connect as the
   cross-tenant role and no other. These two commands write and read one
   tenant's services, policies and settings. Granting the cross-tenant

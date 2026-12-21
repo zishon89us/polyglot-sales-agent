@@ -18,7 +18,9 @@ Each is the agent's, for the maintainer to confirm (row 73 of
   change is saved with a warning. The story is followed and the
   glossary is changed to match. Whether a template is *approved* cannot
   be asked before templates exist (M5): until then the warning is given
-  when the default language is not in the enabled list.
+  when the default language is not in the enabled list. Templates are
+  in Arabic and English only in v1.0, so a tenant whose default
+  language is one of the other four carries the warning always.
 - **Business hours with no period on any day are a setting that is set**
   (#81, c). So setup can be complete for a business whose people never
   answer. M3 built it so (unit U3); it stands. What the escalation
@@ -59,7 +61,7 @@ Each is the agent's, for the maintainer to confirm (row 73 of
 | S7 | A key that is not one of the eight is a problem of the field `settings`, and the key is not repeated. One of the four later settings is a problem by its own name |
 | S8 | A save answers the settings as they are after it, the warnings for the settings as they stand, whether the tenant is answering and what is missing: read in the save's transaction |
 | S9 | The operator's `profile load` and the API write the same columns with the same values for the four settings both carry |
-| S10 | A save is one transaction whose first statement locks the tenant's row: two saves, or a save and a profile load, go one after the other. The later one wins for a setting both name |
+| S10 | A save is one transaction whose first statement locks the tenant's row: two saves, or a save and a profile load, go one after the other. The later one wins for a setting both name. The lock is `FOR NO KEY UPDATE`, as a profile load's update takes: a row that refers to the tenant is not made to wait (ADR 0008's rule P7 for users, applied here) |
 | S11 | A setting given with the value it has is not written. If nothing changed, nothing is written at all |
 | S12 | If anything changed, one row goes to the tenant's audit log in the same transaction: `settings.changed`, the user, and the names of the settings |
 | S13 | The application role may change the eight settings of its own tenant's row and no other column of it; the cross-tenant role may read a tenant's template languages and change none of the eight |
@@ -70,6 +72,7 @@ Each is the agent's, for the maintainer to confirm (row 73 of
 | --- | --- |
 | C1 to C9: the rules for each value, the subset, the unknown key, the later settings, what is stored | `packages/core/src/settings.test.ts` |
 | D1 to D6: the table's checks, who may change what, a save, a save that fails, the migration with rows | `packages/db/test/settings.test.ts` |
+| D4 (second): a save waits for the tenant's row and does not block a row that refers to it | `packages/db/test/settings.test.ts` |
 | A1 to A12: the two routes as served, an owner filling in every setting, the audit row, nothing saved on a problem, the warning, an agent refused, the same rows as a profile load, two saves at once | `apps/api/src/tenant.test.ts` |
 | The two routes in the OpenAPI file with their roles and answers; an agent refused the owner's route; no session, no forgery token | `apps/api/src/inventory.test.ts` (I1 to I8) |
 | `ops tenant list` shows each tenant's state | `apps/ops/src/ops.test.ts` |
@@ -90,6 +93,16 @@ Each is the agent's, for the maintainer to confirm (row 73 of
 - **Changing the time zone moves what every stored local time means:**
   business hours, opening hours and, in M5, bookings shown in it.
   Nothing warns of that yet.
+- **The time zone stored is the name this runtime calls canonical,**
+  which can differ from the one sent (`Asia/Kolkata` is stored as
+  `Asia/Calcutta` on Node 22) and can change with an upgrade. A page
+  that offers a list (U18) must match by zone, not by text. Nothing
+  checks the name against the database's own list at a save.
+- **A name may hold characters that show as nothing** (a zero-width
+  space): the operator's command refuses them, the API does not.
+- **The owner check is the API's.** Anything that runs as the
+  application role inside a tenant's scope may change the eight
+  columns of that tenant's row.
 - **An agent reads every setting,** the notification address included
   (the API's design gives `getTenant` to an agent).
 - **The audit log cannot be read through the API yet.**
