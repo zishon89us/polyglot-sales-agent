@@ -98,6 +98,15 @@ jobs:
       - name: Send a message and wait for its echo; ask the dashboard for its page
         # The script has no dependency: nothing is installed on the runner.
         run: node tools/e2e.ts
+      - name: The demo owner's invitation is in the worker's log
+        # What the README tells a person to do to sign in (M4 unit U7).
+        run: |
+          for attempt in $(seq 1 30); do
+            docker compose logs worker --no-color | grep -Eq 'http://127.0.0.1:3001/invitation#[A-Za-z0-9_-]{43}' && exit 0
+            sleep 1
+          done
+          echo "no invitation link in the worker's log" >&2
+          exit 1
       - name: Scan the dashboard's image for known vulnerabilities
         # M4 unit U6. Grype, through Anchore's action. The job fails on a
         # vulnerability rated high or critical for which a fix exists, in
@@ -142,9 +151,23 @@ jobs:
     # which must run where there is no browser.
     name: The dashboard in a browser
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       NEXT_TELEMETRY_DISABLED: "1"
+    services:
+      # The pages for signing in are tried against the real API and worker
+      # (M4 unit U7), which need a database.
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

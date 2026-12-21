@@ -1,0 +1,193 @@
+// The sentence for each answer (design note m4-u7, rule R2 and section 4),
+// and each figure in a sentence against the constant it copies: the
+// dashboard may not import the package that holds them, a test may.
+
+import { LINK_LIFETIME_MS, LOCKOUT, PASSWORD } from "@polyglot-sales-agent/core";
+import { describe, expect, test } from "vitest";
+import type { Answer } from "./api.ts";
+import {
+  BUSY,
+  DONE,
+  FIGURES,
+  GENERIC,
+  messageFor,
+  NOT_COMPLETE,
+  OUT_OF_DATE,
+  PASSWORD_RULE,
+  type Page,
+  tokenOf,
+  WRONG_ORIGIN,
+} from "./messages.ts";
+
+const answer = (
+  status: number,
+  code?: string,
+  fields: string[] = [],
+  retryAfter?: number,
+): Answer => ({ status, code, fields, retryAfter });
+const PAGES: Page[] = ["sign-in", "session", "password", "forgot", "reset", "invitation"];
+const REFUSED = "A password is at least 12 characters, and not extremely long.";
+
+describe("the figures in the sentences are the API's", () => {
+  test("twelve characters, fifteen minutes, one hour", () => {
+    expect(FIGURES.passwordCharacters).toBe(PASSWORD.minCharacters);
+    expect(FIGURES.lockMinutes * 60_000).toBe(LOCKOUT.lockMs);
+    expect(FIGURES.resetLinkHours * 3_600_000).toBe(LINK_LIFETIME_MS.reset);
+    expect(PASSWORD_RULE).toBe("At least 12 characters.");
+    expect(DONE.forgot).toContain("The link works for one hour.");
+    expect(messageFor("sign-in", answer(401, "sign-in-failed")).text).toContain("wait 15 minutes");
+  });
+});
+
+describe("what every page shows", () => {
+  test.each(PAGES)(
+    "%s: an origin the API does not expect, a busy service, and anything unknown",
+    (page) => {
+      expect(messageFor(page, answer(403, "csrf-failed"))).toEqual({
+        text: WRONG_ORIGIN,
+        links: [],
+      });
+      expect(messageFor(page, answer(403, "csrf-failed"), true)).toEqual({
+        text: OUT_OF_DATE,
+        links: [],
+      });
+      expect(messageFor(page, answer(503, "busy"))).toEqual({ text: BUSY, links: [] });
+      for (const unknown of [
+        answer(503, "unavailable"),
+        answer(0),
+        answer(500),
+        answer(400, "malformed"),
+        answer(404, "not-found"),
+        answer(403, "forbidden-role"),
+        answer(418, "sign-in-failed"),
+        answer(200),
+      ]) {
+        expect(messageFor(page, unknown), JSON.stringify(unknown)).toEqual({
+          text: GENERIC,
+          links: [],
+        });
+      }
+    },
+  );
+});
+
+describe("the sign-in page", () => {
+  test("a refused sign-in: one sentence for a wrong address, a wrong password and a lock, with the way to a reset", () => {
+    expect(messageFor("sign-in", answer(401, "sign-in-failed"))).toEqual({
+      text: "The email address or the password is not right, or there have been too many wrong attempts. If you are sure of both, wait 15 minutes, or reset your password.",
+      links: ["forgot"],
+    });
+    // Another 401 is not that sentence.
+    expect(messageFor("sign-in", answer(401, "unauthenticated")).text).toBe(GENERIC);
+  });
+
+  test("a body the API refuses: by the field it names", () => {
+    expect(messageFor("sign-in", answer(422, "invalid", ["email"]))).toEqual({
+      text: "That is not an email address the service knows how to read.",
+      field: "email",
+      links: [],
+    });
+    for (const fields of [["password"], [], ["other"]]) {
+      expect(messageFor("sign-in", answer(422, "invalid", fields))).toEqual({
+        text: "Enter your email address and your password.",
+        links: [],
+      });
+    }
+  });
+
+  test("too many from this source: the minutes are the answer's, rounded up", () => {
+    const text = (seconds?: number) =>
+      messageFor("sign-in", answer(429, "rate-limited", [], seconds)).text;
+    expect(text(1)).toBe("Too many attempts from this network. Try again in 1 minute.");
+    expect(text(60)).toBe("Too many attempts from this network. Try again in 1 minute.");
+    expect(text(61)).toBe("Too many attempts from this network. Try again in 2 minutes.");
+    expect(text(900)).toBe("Too many attempts from this network. Try again in 15 minutes.");
+    expect(text()).toBe("Too many attempts from this network. Try again later.");
+  });
+});
+
+describe("the change of a password", () => {
+  test("a wrong current password and a lock are one sentence, with the way to a reset", () => {
+    expect(messageFor("password", answer(422, "invalid", ["current_password"]), true)).toEqual({
+      text: "The current password is not right, or there have been too many wrong attempts. You can also reset your password.",
+      field: "current_password",
+      links: ["forgot"],
+    });
+  });
+
+  test("a new password the API refuses; the limit of one session", () => {
+    expect(messageFor("password", answer(422, "invalid", ["new_password"]), true)).toEqual({
+      text: REFUSED,
+      field: "new_password",
+      links: [],
+    });
+    expect(messageFor("password", answer(429, "rate-limited", [], 30), true).text).toBe(
+      "Too many requests. Try again in a minute.",
+    );
+    expect(messageFor("password", answer(422, "invalid", []), true).text).toBe(GENERIC);
+  });
+});
+
+describe("asking for a reset", () => {
+  test("not an address; too many from this source", () => {
+    expect(messageFor("forgot", answer(422, "invalid", ["email"]))).toEqual({
+      text: "Enter an email address.",
+      field: "email",
+      links: [],
+    });
+    expect(messageFor("forgot", answer(429, "rate-limited", [], 3_600)).text).toBe(
+      "Too many requests from this network. Try again in 60 minutes.",
+    );
+  });
+});
+
+describe("the pages a link opens", () => {
+  test("a link that can no longer be used takes the form away, and says what to do: sign in if a password was just set; for a reset, ask again; for an invitation, ask whoever invited", () => {
+    expect(messageFor("reset", answer(410, "link-invalid"))).toEqual({
+      text: "This link can no longer be used. It may have been used already, be too old, or have been replaced by a newer one. If you have just set a password here, sign in.",
+      links: ["sign-in", "forgot"],
+      noForm: true,
+    });
+    expect(messageFor("invitation", answer(410, "link-invalid"))).toEqual({
+      text: "This link can no longer be used. It may have been used already, be too old, or have been replaced by a newer one. If you have just set a password here, sign in. Otherwise ask whoever invited you for a new one.",
+      links: ["sign-in"],
+      noForm: true,
+    });
+  });
+
+  test.each(["reset", "invitation"] as const)(
+    "%s: a refused password; a token the API will not read",
+    (page) => {
+      expect(messageFor(page, answer(422, "invalid", ["password"]))).toEqual({
+        text: REFUSED,
+        field: "password",
+        links: [],
+      });
+      expect(messageFor(page, answer(422, "invalid", ["token", "password"]))).toEqual({
+        text: NOT_COMPLETE,
+        links: [],
+        noForm: true,
+      });
+    },
+  );
+
+  test("K2: a token is the fragment only if it is exactly 43 characters of the link's alphabet", () => {
+    const token = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJ0123_-5";
+    expect(token).toHaveLength(43);
+    expect(tokenOf(`#${token}`)).toBe(token);
+    expect(tokenOf(token)).toBe(token);
+    for (const fragment of [
+      "",
+      "#",
+      `#${token}a`,
+      `#${token.slice(1)}`,
+      `#${token.slice(1)}!`,
+      `#${token.slice(1)} `,
+      `#${token.slice(2)}%2F`,
+      `##${token}`,
+      `#${token}\n`,
+    ]) {
+      expect(tokenOf(fragment), JSON.stringify(fragment)).toBeUndefined();
+    }
+  });
+});

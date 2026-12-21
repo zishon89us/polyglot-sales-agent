@@ -5,7 +5,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     root: import.meta.dirname,
-    include: ["*.browser.ts"],
+    include: ["*.browser.test.ts"],
     allowOnly: false,
     testTimeout: 30_000,
     hookTimeout: 60_000,

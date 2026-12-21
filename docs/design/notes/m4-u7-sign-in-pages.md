@@ -262,12 +262,12 @@ Every request the browser makes is recorded for the whole run.
 | J15 | Two submits while the first answer is held back, the second by Enter: one request, and no move to another page |
 | J16 | **A session that ended.** The session is removed in the database; "Sign out", and on another load a change of password, each go to `/sign-in`, which says "You were signed out" |
 | J17 | **Another tab signed in again.** Signing out in the first tab: "This page was out of date", and the page then shows who is signed in now |
-| J18 | `GET /session` answered 429 and 503 by the test in the browser's place: the generic sentence and a button; no address shown; not sent to `/sign-in` |
-| J19 | Answers the journey cannot reach without meeting a limit, given by the test in the browser's place and **said here to be so:** sign-in 422 and 429; `/password` 429 and `new_password`; `/forgot` 422 and 429; 503 `busy`; no answer |
+| J18 | `GET /session` answered 429 and 503 by the test in the browser's place: the generic sentence and a button; not sent to `/sign-in` (the page is loaded afresh with nobody signed in, so the case cannot show that an address known before is hidden: that is held by reading `home.tsx` alone) |
+| J19 | Answers the journey cannot reach without meeting a limit, given by the test in the browser's place and **said here to be so:** sign-in 422 and 429; `/password` 429 and `new_password` (given in J9, where somebody is signed in); `/forgot` 422 and 429; 503 `busy`; no answer. The rows of section 4 no browser case gives are listed in the Gate 4 review, finding G2, and are held by `lib/messages.test.ts` as functions only |
 | J20 | Over the whole run: every request went to the dashboard's own origin; every call under `/api/` is one of the seven of section 2; each token is in the body of its one page's calls and in no address and no page's text; `localStorage` and `sessionStorage` are empty at the end; **no request to an address outside `/api/` had a method other than `GET`** (a form the browser submitted itself would be one); **no violation of the content security policy was reported on any page or move between pages** |
 
-Sign-ins counted from the one source over J1 to J18: about fourteen of
-the twenty allowed in fifteen minutes. Reset requests: three of five.
+Sign-ins counted from the one source over J1 to J18: seventeen, as counted by the run, of
+the twenty allowed in fifteen minutes. Reset requests: two of five.
 
 **Not tested:** the production cookie in a browser; Safari and
 Firefox; a real phone; what a screen reader says and how often; the

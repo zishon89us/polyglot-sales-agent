@@ -137,7 +137,17 @@ that appears, about three seconds later, is the product's echo; it waits
 that long in case you are still typing, and answers several quick messages
 together. `make e2e` does the same from the
 command line. The dashboard is at <http://127.0.0.1:3001> (that address, not
-`localhost`); so far it is one placeholder page, with no way to sign in. Everything is published to your machine only. The secrets in
+`localhost`). To sign in, accept the invitation the set-up wrote for
+`owner@example.com`: no email is sent in development, so the link is in
+the worker's log.
+
+```sh
+docker compose logs worker | grep -o 'http://127.0.0.1:3001/invitation#[A-Za-z0-9_-]*' | tail -1
+```
+
+Open that address, choose a password, and sign in. The link works once,
+for seven days. So far the dashboard only says who is signed in: its
+screens are not built. Everything is published to your machine only. The secrets in
 the files are placeholders. Each but the database administrator's is
 marked `local-only`, and the product refuses to start with a marked one
 when told it is in production.

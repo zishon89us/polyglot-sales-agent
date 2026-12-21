@@ -14,13 +14,19 @@ function newest(path: string): number {
   if (!stat.isDirectory()) {
     return stat.mtimeMs;
   }
-  return Math.max(0, ...readdirSync(path).map((name) => newest(join(path, name))));
+  return Math.max(
+    0,
+    ...readdirSync(path)
+      // A test is not built into the app.
+      .filter((name) => !/\.test\.tsx?$/.test(name))
+      .map((name) => newest(join(path, name))),
+  );
 }
 
 /** Fails, saying to build, if there is no build or a file of the app is newer than it. Never passes on a stale one. */
 export function requireBuild(): void {
   const built = join(APP, ".next", "BUILD_ID");
-  const sources = ["app", "components", "next.config.ts", "package.json"].map((name) =>
+  const sources = ["app", "components", "lib", "next.config.ts", "package.json"].map((name) =>
     newest(join(APP, name)),
   );
   if (!existsSync(built) || statSync(built).mtimeMs < Math.max(...sources)) {
@@ -33,10 +39,10 @@ export function requireBuild(): void {
  * always set; a test of what happens when it is not must be able to leave
  * it out.
  */
-const environment = (values: Record<string, string>): NodeJS.ProcessEnv =>
+export const environment = (values: Record<string, string>): NodeJS.ProcessEnv =>
   values as unknown as NodeJS.ProcessEnv;
 
-const freePort = (): Promise<number> =>
+export const freePort = (): Promise<number> =>
   new Promise((done) => {
     const probe = createServer();
     probe.listen(0, "127.0.0.1", () => {
@@ -55,7 +61,7 @@ export interface Running {
 /** Starts `server.ts` with these settings and waits until it listens. */
 export async function start(settings: Record<string, string>): Promise<Running> {
   requireBuild();
-  const port = await freePort();
+  const port = Number(settings["PSA_DASHBOARD_PORT"] ?? (await freePort()));
   let output = "";
   const child: ChildProcess = spawn(process.execPath, ["server.ts"], {
     cwd: APP,

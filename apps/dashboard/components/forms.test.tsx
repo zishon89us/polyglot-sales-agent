@@ -1,0 +1,130 @@
+// Each form as the server sends it, before any script has run (design note
+// m4-u7, rules R9 to R12): it cannot be submitted by the browser itself,
+// it asks the browser for no check of its own, and no field holds a value.
+
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, test, vi } from "vitest";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: () => undefined, push: () => undefined }),
+}));
+// The two pages that need somebody signed in show no form until the API
+// has answered; here it has, so that their form's markup can be read.
+vi.mock("./use-session.ts", () => ({
+  useSession: () => ({
+    who: {
+      state: "in",
+      session: { email: "owner@example.com", role: "owner", csrfToken: "t" },
+    },
+    ask: async () => undefined,
+    ended: () => false,
+  }),
+}));
+
+const { ForgotForm } = await import("./forgot-form.tsx");
+const { Home } = await import("./home.tsx");
+const { LinkForm } = await import("./link-form.tsx");
+const { PasswordForm } = await import("./password-form.tsx");
+const { SignInForm } = await import("./sign-in-form.tsx");
+
+const FORMS = {
+  "sign-in": () => <SignInForm />,
+  forgot: () => <ForgotForm />,
+  reset: () => <LinkForm kind="reset" />,
+  invitation: () => <LinkForm kind="invitation" />,
+  password: () => <PasswordForm />,
+};
+const tags = (markup: string, tag: string): string[] =>
+  markup.match(new RegExp(`<${tag}\\b[^>]*>`, "g")) ?? [];
+const attribute = (tag: string, name: string): string | undefined =>
+  new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
+
+describe.each(Object.entries(FORMS))("the %s form, as the server sends it", (name, render) => {
+  const markup = renderToStaticMarkup(render());
+
+  test("R10: it posts, has one submit button, which is disabled, and no button without a type", () => {
+    const forms = tags(markup, "form");
+    expect(forms).toHaveLength(1);
+    expect(attribute(forms[0] as string, "method")).toBe("post");
+    // No address to post to but the page's own.
+    expect(attribute(forms[0] as string, "action")).toBeUndefined();
+    const buttons = tags(markup, "button");
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const button of buttons) {
+      expect(["submit", "button"], button).toContain(attribute(button, "type"));
+    }
+    const submits = buttons.filter((button) => attribute(button, "type") === "submit");
+    expect(submits).toHaveLength(1);
+    expect(submits[0]).toMatch(/\sdisabled=""/);
+    for (const input of tags(markup, "input")) {
+      expect(["text", "password", "checkbox"], input).toContain(attribute(input, "type"));
+    }
+  });
+
+  test("R11: the browser is asked for no check of its own", () => {
+    expect(tags(markup, "form")[0]).toMatch(/\snoValidate=""/i);
+    expect(markup).not.toMatch(/\s(required|minlength|maxlength|pattern)=/i);
+    expect(markup).not.toMatch(/type="email"/);
+  });
+
+  test("R9, R12: every field has a label and a name; a password field is never spell-checked, capitalised or corrected, and says which password it is", () => {
+    const inputs = tags(markup, "input");
+    for (const input of inputs) {
+      const id = attribute(input, "id");
+      expect(id, input).toBeDefined();
+      expect(markup, input).toContain(`<label for="${id}">`);
+    }
+    const fields = inputs.filter((input) => attribute(input, "type") !== "checkbox");
+    for (const input of fields) {
+      expect(attribute(input, "name"), input).toMatch(/^[a-z_]+$/);
+      expect(["username", "current-password", "new-password"], input).toContain(
+        attribute(input, "autoComplete") ?? attribute(input, "autocomplete"),
+      );
+    }
+    const passwords = inputs.filter((input) => attribute(input, "type") === "password");
+    expect(passwords.length).toBeGreaterThan(name === "forgot" ? -1 : 0);
+    for (const input of passwords) {
+      expect(input).toMatch(/\sspellCheck="false"/i);
+      expect(input).toMatch(/\sautoCapitalize="none"/i);
+      expect(input).toMatch(/\sautoCorrect="off"/i);
+    }
+    // Nothing is shown as typed before anybody asked.
+    expect(inputs.filter((input) => attribute(input, "type") === "checkbox")).toHaveLength(
+      name === "forgot" ? 0 : 1,
+    );
+    expect(markup).not.toMatch(/<input[^>]*type="checkbox"[^>]*\schecked/);
+  });
+
+  test("R5: no field holds a value, but the read-only address of who is signed in", () => {
+    const valued = tags(markup, "input").filter((input) => attribute(input, "value") !== undefined);
+    if (name === "password") {
+      expect(valued).toHaveLength(1);
+      expect(attribute(valued[0] as string, "value")).toBe("owner@example.com");
+      expect(valued[0]).toMatch(/\sreadOnly=""/i);
+      expect(attribute(valued[0] as string, "autoComplete")).toBe("username");
+    } else {
+      expect(valued).toEqual([]);
+    }
+  });
+});
+
+describe("the rule of a new password is under its field from the start", () => {
+  test.each(["reset", "invitation", "password"] as const)("%s", (name) => {
+    const markup = renderToStaticMarkup(FORMS[name]());
+    const field = name === "password" ? "new_password" : "password";
+    expect(markup).toContain(`<p id="hint-${field}" class="hint">At least 12 characters.</p>`);
+    expect(markup).toMatch(new RegExp(`id="field-${field}"[^>]*aria-describedby="hint-${field}"`));
+  });
+});
+
+describe("the page that says who is signed in", () => {
+  test("shows the address and the role as text, a way to change the password, and a button that is no form's", () => {
+    const markup = renderToStaticMarkup(<Home />);
+    expect(markup).toContain(
+      'Signed in as <span class="untrusted-text" dir="auto">owner@example.com</span> (<span class="untrusted-text" dir="auto">owner</span>).',
+    );
+    expect(markup).toContain('href="/password"');
+    expect(tags(markup, "form")).toEqual([]);
+    expect(tags(markup, "button").map((button) => attribute(button, "type"))).toEqual(["button"]);
+  });
+});
