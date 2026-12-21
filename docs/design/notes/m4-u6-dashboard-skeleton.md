@@ -447,7 +447,7 @@ shown, marked or removed is U11's decision, recorded there.
   source of a browser on the host is not tested in the stack.**
 - The scan: Grype through Anchore's action, pinned by commit; the job
   fails on a vulnerability rated high or critical that has a fix. The
-  existing image is still not scanned (#279). **The step can fail on a
+  existing image was not scanned then (#279); it is since #405. **The step can fail on a
   pull request that changed nothing related:** the base image's tag
   moves, and the database of vulnerabilities is fetched on each run.
   The finding is then real, and is its own piece of work.
@@ -460,8 +460,9 @@ shown, marked or removed is U11's decision, recorded there.
   framework's. The image now holds no package manager, and the second
   run found nothing with a fix among 120 packages. **It set aside 197
   matches that have no fix to take** (none published, or none
-  planned); nobody has read them, and where they sit is not known. **The other image still holds npm and pnpm,**
-  and pnpm 10.28.0 is what this repository installs with (#405).
+  planned); nobody has read them, and where they sit is not known. **The other image still held npm and pnpm,**
+  and pnpm 10.28.0 was what this repository installed with; both were
+  put right after this unit (#405).
 
 ## 8. Dependencies
 

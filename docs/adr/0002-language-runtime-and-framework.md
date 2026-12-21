@@ -294,3 +294,18 @@ on that date.
 - Not verified: the frameworks' own security advisories beyond what
   `pnpm audit` knows; the browser the driver downloads in CI.
 
+## Amendment of 2026-12-21: pnpm 10.34.10
+
+The table above names pnpm 10.28.0. The image scan of M4 unit U6 rated
+that version high: 23 advisories against it, 11 of them high, the last
+fixed in 10.34.5 (Grype 0.122.1, 2026-12-21; the advisories themselves
+were not read, only their ratings and the versions that fix them).
+`package.json` now names **10.34.10**, the newest of the 10 line (MIT,
+published 2026-12-10). The lockfile did not change. Not moved to the
+12 line, the newest: that is a change of major version with its own
+reading to do (#405).
+The version is named with the SHA-512 of its package as the npm
+registry gave it on 2026-12-21, which corepack checks when it fetches
+pnpm. Read from the registry the same day: the licence, the date, and
+that 10.34.10 is what the registry tags as the latest of the 10 line.
+
