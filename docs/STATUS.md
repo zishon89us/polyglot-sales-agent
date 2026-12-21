@@ -1273,6 +1273,35 @@ M0 Inception met its exit criteria on 2026-11-16; see
   refuse a wrong hash when tried here.** **The advisories were not read,** only their ratings and
   the versions that fix them. Not done: pnpm's 12 line; a secret scan
   of either image; reading the matches that have no fix.
+- **M4 unit U7, the pages for signing in** (#407; US-D1; US-D10;
+  NFR-U2, U3, P4). Started on the maintainer's word of 2026-12-21,
+  which covers this unit only. Six pages of the dashboard on the routes
+  of U4: sign in, the page that says who is signed in (with signing
+  out), change a password, ask for a reset, set a password from a reset
+  link, accept an invitation. **No screen of the product is built:**
+  once signed in there is nowhere to go yet. The pages decide nothing:
+  each answer of the API is shown as one of a fixed list of sentences.
+  The design note (`design/notes/m4-u7-sign-in-pages.md`) was reviewed
+  before the code
+  (`reviews/2026-12-21-design-m4-u7-sign-in-pages.md`: two High
+  findings, a cookie the note described wrongly and a password that a
+  form submitted by the browser itself would have put in the address;
+  both fixed, and checked by a narrow second review). In a browser,
+  against the real API and worker on a database made for the run, a
+  person accepts an invitation, signs in, changes a password, is
+  locked out, resets and signs in again; every sign-in is counted
+  against the browser's own address though each request names another
+  (ADR 0008's amendment of 2026-12-21). `docker compose` now invites
+  `owner@example.com` to the demo tenant, and the link is in the
+  worker's log. **Not tested:** the production cookie in a browser
+  (nothing here serves HTTPS); Safari and Firefox; a real phone; a
+  screen reader; what a browser's own history keeps of a link (T64).
+  **NFR-P4 as measured,** in Chromium on the test machine with the
+  tooling's "Fast 3G" and the processor slowed four times, worst of
+  five loads: the largest paint about 1.3 seconds on both pages
+  measured; the page usable after about 2.9 seconds (`/sign-in`) and
+  3.3 seconds (`/`, signed in), which the requirement does not ask for.
+  The pages are in English only and need JavaScript.
 
 ## Next
 
