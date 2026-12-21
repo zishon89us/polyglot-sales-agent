@@ -1259,6 +1259,20 @@ M0 Inception met its exit criteria on 2026-11-16; see
   set aside unread. Signing in still
   has no page (U7), and a session cookie marked `Secure` over plain
   `http://127.0.0.1` is U7's to try in a browser.
+- **#405, what the image scan found.** `package.json` names pnpm
+  10.34.10 in place of 10.28.0, which the scan rated high (ADR 0002's
+  amendment of 2026-12-21; the lockfile did not change). The product's
+  image (the API, the worker, the operator's commands, the stand-in for
+  WhatsApp) is built in two stages and holds no package manager that a
+  container can see or run (npm, corepack, yarn and pnpm; the base
+  image's `apt` and `dpkg` remain), as the dashboard's does; CI scans
+  it by the same rule, so the lines above that call it "not scanned"
+  are true of their day only. `package.json` names pnpm with the hash
+  of its package, which corepack checks when it fetches it in an image
+  build; **a pnpm that switches itself to the named version did not
+  refuse a wrong hash when tried here.** **The advisories were not read,** only their ratings and
+  the versions that fix them. Not done: pnpm's 12 line; a secret scan
+  of either image; reading the matches that have no fix.
 
 ## Next
 
