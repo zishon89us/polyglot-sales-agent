@@ -116,7 +116,9 @@ jobs:
           output-format: table
       - name: Scan the product's image for known vulnerabilities
         # The image of the API, the worker, the operator's commands and the
-        # stand-in for WhatsApp, by the same rule (#405).
+        # stand-in for WhatsApp, by the same rule (#405). Run also when the
+        # scan before it failed, so that one finding does not hide another.
+        if: success() || failure()
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: polyglot-sales-agent:dev

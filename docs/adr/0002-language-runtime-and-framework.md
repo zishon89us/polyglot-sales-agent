@@ -304,4 +304,8 @@ were not read, only their ratings and the versions that fix them).
 published 2026-12-10). The lockfile did not change. Not moved to the
 12 line, the newest: that is a change of major version with its own
 reading to do (#405).
+The version is named with the SHA-512 of its package as the npm
+registry gave it on 2026-12-21, which corepack checks when it fetches
+pnpm. Read from the registry the same day: the licence, the date, and
+that 10.34.10 is what the registry tags as the latest of the 10 line.
 
