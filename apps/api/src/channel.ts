@@ -52,6 +52,11 @@ const NOT_CONNECTED: Problem = {
   title: "No credentials are stored to check",
 };
 
+// The status an entering or a check answers with is read after its own
+// transaction has ended: what another owner stored or checked in between
+// is what is shown. K13 says so of a check ("as it then is"); the same
+// is accepted of entering (Gate 4 of the routes, G13).
+
 /** The status as the API gives it (K14). `unreadable` is said only by a check that could not read the stored value (K13). */
 function statusBody(status: ChannelStatus, unreadable = false): Record<string, unknown> {
   if (!status.connected) {

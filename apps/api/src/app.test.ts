@@ -796,6 +796,10 @@ describe("settings", () => {
       [`k1:${secret},k1:${secret}x`, "whose id is used twice"],
       [`K1:${secret}`, "whose id is not 1 to 16 lower-case letters and digits"],
       [secret, "that is not written id:secret"],
+      [`k1:${secret} x`, "whose secret holds a space or a character that is not printable ASCII"],
+      [`k1:${secret}${String.fromCodePoint(0x200b)}`, "whose secret holds a space or a character"],
+      // A secret pasted where the id belongs: said by position, the "id" never repeated.
+      [`${secret}:${secret}`, "whose id is not 1 to 16 lower-case letters and digits"],
     ] as const) {
       const attempt = () => readConfig({ ...complete, PSA_CREDENTIAL_KEYS: value });
       expect(attempt, problem).toThrow(`api: PSA_CREDENTIAL_KEYS`);

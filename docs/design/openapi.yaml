@@ -2620,6 +2620,7 @@ components:
           writeOnly: true
           minLength: 20
           maxLength: 4096
+          pattern: ^[!-~]{20,4096}$
           description: Printable ASCII without spaces.
       additionalProperties: false
       required:
@@ -2665,7 +2666,7 @@ components:
       additionalProperties: false
       required:
       - connected
-      description: With `connected` false, no other property is present.
+      description: With `connected` false, no other property is present. With it true, all six others are.
     Template:
       type: object
       properties:

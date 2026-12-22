@@ -13,7 +13,12 @@ import {
   createWhatsAppChannel,
   registrationChallenge,
 } from "@polyglot-sales-agent/channel-whatsapp";
-import { APP_ROLE, CROSS_ROLE } from "@polyglot-sales-agent/db";
+import {
+  APP_ROLE,
+  CREDENTIAL_KEYS_SETTING,
+  CROSS_ROLE,
+  readCredentialKeys,
+} from "@polyglot-sales-agent/db";
 import {
   adopt,
   createTestDatabase,
@@ -240,6 +245,10 @@ beforeAll(async () => {
     dashboardOrigin: ORIGIN,
     hasher,
     trustedProxies: false,
+    // `main.ts` always has them: without them the channel's three routes would not be served, or seen here.
+    credentialKeys: readCredentialKeys({
+      [CREDENTIAL_KEYS_SETTING]: "k1:local-only-credential-secret-0000000001",
+    }),
   });
   await api.ready();
   routes = api.dashboard.routes;
@@ -274,7 +283,7 @@ const filled = (path: string): string =>
 describe("the routes the API serves, and the OpenAPI file", () => {
   test("I1 to I7: every route is in the file with its role and its answers, the public ones are exactly the list, and none takes an identifier without a case", () => {
     expect(inventoryProblems(routes, spec(), CROSS_TENANT, PUBLIC)).toEqual([]);
-    // What is served today: the eight public routes, four for anybody signed in, and one for an owner.
+    // What is served today: the eight public routes, five for anybody signed in, and three for an owner.
     expect(routes.map(key).sort()).toEqual(
       [
         ...Object.keys(PUBLIC),
@@ -283,10 +292,20 @@ describe("the routes the API serves, and the OpenAPI file", () => {
         "GET /api/v1/session",
         "GET /api/v1/tenant",
         "PATCH /api/v1/tenant/settings",
+        "GET /api/v1/tenant/channel",
+        "PUT /api/v1/tenant/channel",
+        "POST /api/v1/tenant/channel/check",
       ].sort(),
     );
-    expect(routes.filter((route) => route.role === "owner").map(key)).toEqual([
+    expect(
+      routes
+        .filter((route) => route.role === "owner")
+        .map(key)
+        .sort(),
+    ).toEqual([
       "PATCH /api/v1/tenant/settings",
+      "POST /api/v1/tenant/channel/check",
+      "PUT /api/v1/tenant/channel",
     ]);
   });
 
@@ -324,8 +343,8 @@ describe("the routes the API serves, and the OpenAPI file", () => {
         called += 1;
       }
     }
-    // Seven changes refused without an Origin; five routes need a session, each called twice with none; one is an owner's.
-    expect(called).toBe(13);
+    // Nine changes refused without an Origin; eight routes need a session, each called with none; three are an owner's.
+    expect(called).toBe(20);
   });
 
   test("I6: each route with an identifier answers another tenant's and nobody's alike, 404", async () => {

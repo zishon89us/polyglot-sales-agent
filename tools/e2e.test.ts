@@ -436,6 +436,10 @@ describe("the walking skeleton, end to end (M2 exit criterion)", () => {
     expect((await fetch(`${api}/readyz`)).status).toBe(200);
     const printed = `${running["api"]?.output}${running["worker"]?.output}`;
     expect(printed).toContain('"service":"api","event":"listening"');
+    // K3: the API says at start which keys of channel tokens it holds, by id.
+    expect(running["api"]?.output).toMatch(
+      /"event":"credential-keys","code":null[^\n]*"names":\["dev"\]/,
+    );
     expect(printed).toContain('"service":"worker","event":"running"');
     // NFR-O2: every line each of the two wrote is the one shape, and no other.
     for (const name of ["api", "worker"]) {

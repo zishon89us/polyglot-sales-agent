@@ -165,7 +165,7 @@ describe("a log line", () => {
       "1234567",
       "15550100",
       "K1",
-      "a1".repeat(9),
+      `${"a1".repeat(8)}b`,
       "k 1",
     ];
     expect(read({ event: "credential-keys", names: ids })["names"]).toEqual([

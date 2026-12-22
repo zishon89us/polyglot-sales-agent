@@ -1423,7 +1423,9 @@ M0 Inception met its exit criteria on 2026-11-16; see
   and `number-held`; `checkChannel` for an owner, which writes what it
   found only if the credentials are still the ones it read. The API
   now needs `PSA_CREDENTIAL_KEYS`, refuses a placeholder secret in it
-  in production, and says at start which key ids it holds. **Not yet:**
+  in production, and says at start which key ids it holds. A
+  check with nothing stored is counted against the limit, as K13's
+  order has it. **Not yet:**
   the worker still sends with the one shared token and a tenant whose
   credentials are not verified still answers; the operator's command
   and the dashboard do not enter credentials.

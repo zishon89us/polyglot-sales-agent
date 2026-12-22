@@ -5,7 +5,7 @@
 
 import type { Channel, CredentialCheck } from "@polyglot-sales-agent/channel";
 import { createMockChannel, type MockChannel } from "@polyglot-sales-agent/channel-mock";
-import { CHANNEL_CHECKS_PER_HOUR } from "@polyglot-sales-agent/core";
+import { CHANNEL_CHECKS_PER_HOUR, type LogEntry, logLine } from "@polyglot-sales-agent/core";
 import {
   APP_ROLE,
   CREDENTIAL_KEYS_SETTING,
@@ -50,14 +50,19 @@ let administrator: pg.Client;
 let api: FastifyInstance;
 /** The same database, in a process that was given another list of keys. */
 let otherApi: FastifyInstance;
+/** The same database and the same keys: a second process of the one deployment. */
+let twinApi: FastifyInstance;
 let mock: MockChannel;
 /** Set by a test: the next check waits for it before it answers. */
 let hold: Promise<void> | undefined;
 let a: SeededTenant;
 let b: SeededTenant;
 let bare: string;
-/** Every body the API answered with in a test, to be searched for a token. */
+/** Every body the API answered with in a test, and every line it logged, to be searched for a token. */
 let answered: string[];
+let logged: string[];
+/** Set by a test: the next check throws this. */
+let thrown: Error | undefined;
 
 beforeAll(async () => {
   database = await createTestDatabase({ migrate: true });
@@ -92,6 +97,11 @@ beforeAll(async () => {
       const waiting = hold;
       hold = undefined;
       await waiting;
+      if (thrown !== undefined) {
+        const error = thrown;
+        thrown = undefined;
+        throw error;
+      }
       return mock.checkCredentials(from);
     },
   };
@@ -105,6 +115,9 @@ beforeAll(async () => {
     dashboardOrigin: ORIGIN,
     hasher,
     trustedProxies: false as const,
+    log: (entry: LogEntry) => {
+      logged.push(logLine({ service: "api", ...entry }));
+    },
   };
   api = await buildApi({ ...options, credentialKeys: keys });
   otherApi = await buildApi({
@@ -113,13 +126,16 @@ beforeAll(async () => {
       [CREDENTIAL_KEYS_SETTING]: "k9:local-only-credential-secret-0000000009",
     }),
   });
+  twinApi = await buildApi({ ...options, credentialKeys: keys });
   await api.ready();
   await otherApi.ready();
+  await twinApi.ready();
 }, 30_000);
 
 afterAll(async () => {
   await api.close();
   await otherApi.close();
+  await twinApi.close();
   await appPool.end();
   await crossPool.end();
   await database.drop();
@@ -141,7 +157,9 @@ beforeEach(async () => {
   );
   (mock.checks as unknown[]).length = 0;
   hold = undefined;
+  thrown = undefined;
   answered = [];
+  logged = [];
 });
 
 interface Signed {
@@ -210,7 +228,9 @@ const userId = async (email: string) =>
     .rows[0]?.id;
 /** No answer of a test held a token, its start, or a stored value. */
 function nothingOfAToken() {
-  const all = answered.join("\n");
+  const all = [...answered, ...logged].join("\n");
+  // The requests of the test were logged: the search is of something.
+  expect(logged.length).toBeGreaterThan(0);
   for (const secret of [
     TOKEN,
     OTHER_TOKEN,
@@ -354,7 +374,9 @@ describe("entering credentials (K10, K11)", () => {
   test("E11: entering other credentials for another number moves the tenant to it", async () => {
     const owner = await signIn("owner-a@example.com");
     await enter(owner, A_NUMBER);
+    const first = (await account(a.tenantId)).credentials_id;
     const moved = await enter(owner, "300000000000004", OTHER_TOKEN);
+    expect((await account(a.tenantId)).credentials_id).not.toBe(first);
     expect(moved).toMatchObject({
       status: 200,
       body: { phone_number_id: "300000000000004", token_hint: "7890", verified: true },
@@ -399,6 +421,18 @@ describe("entering credentials (K10, K11)", () => {
       ["access_token"],
     ],
     ["a number's id with a plus", entering("+15550100"), 422, ["phone_number_id"]],
+    [
+      "a number's id that is a number",
+      { ...entering("300000000000005"), phone_number_id: 300000000000005 },
+      422,
+      ["phone_number_id"],
+    ],
+    [
+      "a business account that is a list of one",
+      { ...entering("300000000000005"), business_account_id: ["200000000000001"] },
+      422,
+      ["business_account_id"],
+    ],
     ["a number's id of four digits", entering("1234"), 422, ["phone_number_id"]],
     [
       "a business account of 21 digits",
@@ -525,9 +559,15 @@ describe("the limit and who may (K12; E14, E16)", () => {
   test("E14: entering and asking are counted together, ten in an hour; the eleventh is 429 with Retry-After and the channel is not asked; another tenant is not held up", async () => {
     const owner = await signIn("owner-a@example.com");
     await enter(owner, A_NUMBER);
+    // Two API processes share the count: the calls alternate between them.
+    const elsewhere = await signIn("owner-a@example.com", twinApi);
     for (let n = 2; n <= CHANNEL_CHECKS_PER_HOUR; n += 1) {
       mock.answerNextCheck(OK);
-      expect((await call(owner, "POST", "channel/check")).status, `call ${n}`).toBe(200);
+      const sent =
+        n % 2 === 0
+          ? await call(elsewhere, "POST", "channel/check", undefined, twinApi)
+          : await call(owner, "POST", "channel/check");
+      expect(sent.status, `call ${n}`).toBe(200);
     }
     const asked = mock.checks.length;
     expect(asked).toBe(CHANNEL_CHECKS_PER_HOUR);
@@ -571,6 +611,96 @@ describe("the limit and who may (K12; E14, E16)", () => {
     });
     expect((await call(other, "POST", "channel/check")).body.code).toBe("not-connected");
     expect((await account(a.tenantId)).verified_at).not.toBeNull();
+  });
+});
+
+describe("what K13's order costs, and what a fault leaves behind (Gate 4: G2 to G4)", () => {
+  test("K13: a check with nothing stored is counted all the same, so ten of them use up the tenant's hour", async () => {
+    const owner = await signIn("owner-bare@example.com");
+    for (let n = 1; n <= CHANNEL_CHECKS_PER_HOUR; n += 1) {
+      expect((await call(owner, "POST", "channel/check")).body.code).toBe("not-connected");
+    }
+    expect((await call(owner, "POST", "channel/check")).status).toBe(429);
+    mock.answerNextCheck(OK);
+    expect((await call(owner, "PUT", "channel", entering("300000000000008"))).status).toBe(429);
+    expect(mock.checks).toEqual([]);
+  });
+
+  test("E16: entering without the forgery token, with a wrong one, without an Origin or from another is 403, and nothing is asked, counted or stored", async () => {
+    const owner = await signIn("owner-a@example.com");
+    const headers = {
+      cookie: owner.cookie,
+      origin: ORIGIN,
+      [CSRF_HEADER]: owner.csrf,
+      "content-type": "application/json",
+    };
+    for (const change of [
+      { [CSRF_HEADER]: undefined },
+      { [CSRF_HEADER]: `${owner.csrf.slice(0, -1)}_` },
+      { origin: undefined },
+      { origin: "https://elsewhere.example.com" },
+    ]) {
+      const sent = await api.inject({
+        method: "PUT",
+        url: "/api/v1/tenant/channel",
+        headers: Object.fromEntries(
+          Object.entries({ ...headers, ...change }).filter(([, value]) => value !== undefined),
+        ) as Record<string, string>,
+        payload: JSON.stringify(entering("300000000000009")),
+      });
+      expect(sent.statusCode, JSON.stringify(Object.keys(change))).toBe(403);
+    }
+    expect(mock.checks).toEqual([]);
+    expect((await administrator.query("SELECT 1 FROM channel_check_counts")).rowCount).toBe(0);
+    expect((await account(a.tenantId)).credentials_encrypted).toBeNull();
+  });
+
+  test("K14: a check that throws with the token in its message, a store the database refuses, a body that is not JSON and one too large to read: none leaves the token in an answer or a log line", async () => {
+    const owner = await signIn("owner-a@example.com");
+    thrown = Object.assign(new Error(`the call failed: Bearer ${TOKEN}`), {
+      cause: new Error(TOKEN),
+    });
+    const failed = await call(owner, "PUT", "channel", entering(A_NUMBER));
+    expect(failed.status).toBe(503);
+    expect((await account(a.tenantId)).credentials_encrypted).toBeNull();
+
+    // A rule added for this test refuses the store: the database's own error names the row.
+    await administrator.query(
+      "ALTER TABLE channel_accounts ADD CONSTRAINT refused_in_a_test CHECK (token_hint IS DISTINCT FROM 'wxyz') NOT VALID",
+    );
+    try {
+      const refused = await enter(owner, A_NUMBER);
+      expect(refused.status).toBe(503);
+    } finally {
+      await administrator.query("ALTER TABLE channel_accounts DROP CONSTRAINT refused_in_a_test");
+    }
+    expect((await account(a.tenantId)).credentials_encrypted).toBeNull();
+
+    for (const payload of [
+      `{"access_token": "${TOKEN}", "phone_number_id": `,
+      JSON.stringify({ ...entering(A_NUMBER), padding: "x".repeat(20_000) }),
+    ]) {
+      const sent = await api.inject({
+        method: "PUT",
+        url: "/api/v1/tenant/channel",
+        headers: {
+          cookie: owner.cookie,
+          origin: ORIGIN,
+          [CSRF_HEADER]: owner.csrf,
+          "content-type": "application/json",
+        },
+        payload,
+      });
+      answered.push(sent.body);
+      expect(sent.statusCode).toBe(400);
+      expect(JSON.parse(sent.body).code).toBe("malformed");
+    }
+    // Two calls were counted (the thrown check and the refused store); the two bodies were not.
+    expect((await administrator.query("SELECT calls FROM channel_check_counts")).rows).toEqual([
+      { calls: 2 },
+    ]);
+    expect(logged.filter((line) => line.includes('"status":503'))).toHaveLength(2);
+    nothingOfAToken();
   });
 });
 
