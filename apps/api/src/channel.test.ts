@@ -636,7 +636,8 @@ describe("what K13's order costs, and what a fault leaves behind (Gate 4: G2 to 
     };
     for (const change of [
       { [CSRF_HEADER]: undefined },
-      { [CSRF_HEADER]: `${owner.csrf.slice(0, -1)}_` },
+      // Another first character, whatever the first is: a fixed one was the token's own once in 64 runs.
+      { [CSRF_HEADER]: `${owner.csrf.startsWith("A") ? "B" : "A"}${owner.csrf.slice(1)}` },
       { origin: undefined },
       { origin: "https://elsewhere.example.com" },
     ]) {
