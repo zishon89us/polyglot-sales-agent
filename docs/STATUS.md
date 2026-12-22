@@ -1439,7 +1439,7 @@ M0 Inception met its exit criteria on 2026-11-16; see
   is refused. It reads `PSA_CREDENTIAL_KEYS` and the channel's address
   and version, refuses a placeholder key in production, and names the
   key ids it holds. `tools/dev-setup.sh` connects the demo number with
-  `PSA_DEMO_ACCESS_TOKEN` and waits up to a minute for the stand-in,
+  `PSA_DEMO_ACCESS_TOKEN`, at every run, and tries 60 times for the stand-in,
   which Compose now starts before it; the end-to-end run starts the
   stand-in first. **The quickstart is still five commands. Not run
   here: Compose itself, which this environment cannot start; CI's

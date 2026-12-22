@@ -162,7 +162,8 @@ channel connect
             checked with the channel first; if it rejects them, cannot be
             asked, or another tenant holds the number, nothing is stored.
             Run again for the same tenant, it replaces the number and the
-            credentials. It also needs PSA_DB_APP_URL, PSA_CREDENTIAL_KEYS
+            credentials, and says so if the number changed: messages to the
+            number the tenant had then reach nobody. It also needs PSA_DB_APP_URL, PSA_CREDENTIAL_KEYS
             (the same list the API and the worker have), PSA_WHATSAPP_BASE_URL
             and PSA_WHATSAPP_API_VERSION.
 profile load
@@ -311,13 +312,6 @@ export function connectingFrom(
       // Both are this product's own sentences: a setting's name and what is wrong with it.
       throw new Error(`ops: ${(error as Error).message}`);
     }
-    // As the API and the worker: a placeholder key has no place in production.
-    const refused = productionProblems(environment, {
-      secrets: { [CREDENTIAL_KEYS_SETTING]: env[CREDENTIAL_KEYS_SETTING] ?? "" },
-    });
-    if (refused.length > 0) {
-      throw new Error(`ops: will not store credentials in production: ${refused.join("; ")}`);
-    }
     const baseUrl = (env["PSA_WHATSAPP_BASE_URL"] ?? "").trim();
     const apiVersion = (env["PSA_WHATSAPP_API_VERSION"] ?? "").trim();
     if (baseUrl === "" || apiVersion === "") {
@@ -325,16 +319,31 @@ export function connectingFrom(
         "ops: PSA_WHATSAPP_BASE_URL and PSA_WHATSAPP_API_VERSION must be set: the credentials are checked with the channel",
       );
     }
+    // As the API and the worker: in production a placeholder key has no place,
+    // and the token goes to the channel's own address and to no stand-in.
+    const refused = productionProblems(environment, {
+      whatsappBaseUrl: baseUrl,
+      secrets: { [CREDENTIAL_KEYS_SETTING]: env[CREDENTIAL_KEYS_SETTING] ?? "" },
+    });
+    if (refused.length > 0) {
+      throw new Error(`ops: will not store credentials in production: ${refused.join("; ")}`);
+    }
     const token = env[tokenVariable];
     if (token === undefined || !CHANNEL_TOKEN.test(token)) {
       throw new Error(
-        `ops: the variable ${tokenVariable} is not set, or does not hold an access token: 20 to 4096 characters of printable ASCII without spaces`,
+        // The name is not repeated: a token written where the name belongs must not be printed.
+        "ops: the variable named by --token-env is not set, or does not hold an access token: 20 to 4096 characters of printable ASCII without spaces",
       );
     }
+    // As written in the setting: this line is the operator's own terminal, not the log.
     say(`ops: credential keys held: ${keys.ids.join(", ")}`);
     return { keys, token, check: (from) => check({ baseUrl, apiVersion }, from) };
   };
 }
+
+/** Settings of this product that hold a secret: never to be named as the variable of a channel token. */
+const OWN_SECRET =
+  /^PSA_(DB_.*|CREDENTIAL_KEYS|WHATSAPP_APP_SECRET|WHATSAPP_VERIFY_TOKEN|SMTP_PASSWORD|PROMPT_CANARY)$/;
 
 /** A command that has been checked and is ready to run. */
 export type Prepared = (
@@ -560,6 +569,12 @@ export function prepare(argv: readonly string[], readFile: FileReader): Prepared
         "--token-env is the name of an environment variable: capital letters, digits and underscores, at most 64. The token itself is never written on the command line",
       );
     }
+    // One of the product's own secrets would be sent to the channel as if it were the token.
+    if (OWN_SECRET.test(tokenVariable)) {
+      throw new UsageError(
+        "--token-env names one of this product's own settings, which holds another secret",
+      );
+    }
     let held: Connecting | undefined;
     const refusal = (code: string, text: string): Error =>
       Object.assign(new Error(`ops: ${text}; nothing was stored`), { code });
@@ -587,9 +602,15 @@ export function prepare(argv: readonly string[], readFile: FileReader): Prepared
         if (stored.kind === "no-tenant") {
           throw refusal("no-tenant", "there is no such tenant");
         }
-        return { value: stored.accountId, subjectId: stored.accountId };
+        return { value: stored, subjectId: stored.accountId };
       },
-      (id, output) => output.out(`channel connected and verified: ${id}`),
+      (stored, output) => {
+        output.out(`channel connected and verified: ${stored.accountId}`);
+        if (stored.numberChanged) {
+          // Said, because messages to the number the tenant had now reach nobody.
+          output.out("the tenant had another number: it was replaced by this one");
+        }
+      },
       true,
       (connecting) => {
         if (connecting === undefined) {

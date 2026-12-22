@@ -3,6 +3,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -123,7 +124,7 @@ const connecting: ConnectingHandle = (tokenVariable) => {
   askedFor.push(tokenVariable);
   if (tokenVariable !== "PSA_TEST_TOKEN") {
     throw new Error(
-      `ops: the variable ${tokenVariable} is not set, or does not hold an access token`,
+      "ops: the variable named by --token-env is not set, or does not hold an access token",
     );
   }
   return {
@@ -364,9 +365,57 @@ describe("each command writes its two rows", () => {
     // Run again for the same tenant with another number, it moves the tenant to it: one account still.
     lines = [];
     await connect(tenantId, "100000000000005");
+    const moved = (await administrator.query("SELECT * FROM channel_accounts")).rows;
+    expect(moved).toMatchObject([{ id: account.id, receiving_number_id: "100000000000005" }]);
+    expect(moved[0].credentials_id).not.toBe(account.credentials_id);
+    // The operator is told that the number changed; told nothing more when it did not.
+    expect(lines).toEqual([
+      `channel connected and verified: ${account.id}`,
+      "the tenant had another number: it was replaced by this one",
+    ]);
     expect(
-      (await administrator.query("SELECT receiving_number_id FROM channel_accounts")).rows,
+      (await administrator.query("SELECT receiving_number_id FROM channel_routes")).rows,
     ).toEqual([{ receiving_number_id: "100000000000005" }]);
+    lines = [];
+    await connect(tenantId, "100000000000005");
+    expect(lines).toEqual([`channel connected and verified: ${account.id}`]);
+  });
+
+  test("channel connect asks for the application role before anything is recorded or asked of the channel", async () => {
+    await ops(...CREATE, "--as", "Zeeshan");
+    const tenantId = lines[0]?.replace("tenant created: ", "") as string;
+    await added();
+    const noApp = () => {
+      throw new Error("ops: PSA_DB_APP_URL is not set, and this command needs it");
+    };
+    await expect(
+      run(
+        cross,
+        [
+          "channel",
+          "connect",
+          "--tenant",
+          tenantId,
+          "--channel",
+          "whatsapp",
+          "--number-id",
+          "100000000000002",
+          "--business-account-id",
+          "200000000000001",
+          "--token-env",
+          "PSA_TEST_TOKEN",
+          "--as",
+          "Zeeshan",
+        ],
+        output,
+        noApp,
+        readFile,
+        connecting,
+      ),
+    ).rejects.toThrow("ops: PSA_DB_APP_URL is not set");
+    expect(await added()).toEqual([]);
+    expect(checks).toEqual([]);
+    expect(askedFor).toEqual([]);
   });
 
   test("E21: rejected, unavailable, a number another tenant holds and a tenant that does not exist are each said, recorded by code, and store nothing", async () => {
@@ -434,7 +483,7 @@ describe("each command writes its two rows", () => {
       "Zeeshan",
     ];
     await expect(ops(...argv, "--token-env", "PSA_OTHER")).rejects.toThrow(
-      "ops: the variable PSA_OTHER is not set, or does not hold an access token",
+      "ops: the variable named by --token-env is not set, or does not hold an access token",
     );
     expect(askedFor).toEqual(["PSA_OTHER"]);
     // Run where the channel's settings were not given at all.
@@ -474,6 +523,15 @@ describe("each command writes its two rows", () => {
         { PSA_CREDENTIAL_KEYS: `k1:${secret},k2:local-only-credential-key-0000000000000000` },
         "ops: will not store credentials in production: PSA_CREDENTIAL_KEYS holds a placeholder from the example file",
       ],
+      // In production the token goes to the channel's own address, as from the API and the worker.
+      [
+        { PSA_WHATSAPP_BASE_URL: "http://mock:4010" },
+        "ops: will not store credentials in production: PSA_WHATSAPP_BASE_URL is not https://graph.facebook.com, so the channel is a stand-in",
+      ],
+      [
+        { PSA_WHATSAPP_BASE_URL: "https://graph.facebook.com.example.net" },
+        "ops: will not store credentials in production: PSA_WHATSAPP_BASE_URL is not https://graph.facebook.com",
+      ],
       [
         { PSA_WHATSAPP_BASE_URL: " " },
         "ops: PSA_WHATSAPP_BASE_URL and PSA_WHATSAPP_API_VERSION must be set",
@@ -484,27 +542,28 @@ describe("each command writes its two rows", () => {
       ],
       [
         { PSA_TENANT_TOKEN: undefined },
-        "ops: the variable PSA_TENANT_TOKEN is not set, or does not hold an access token",
+        "ops: the variable named by --token-env is not set, or does not hold an access token",
       ],
       [
         { PSA_TENANT_TOKEN: "local-only-short" },
-        "ops: the variable PSA_TENANT_TOKEN is not set, or does not hold an access token",
+        "ops: the variable named by --token-env is not set, or does not hold an access token",
       ],
       [
         { PSA_TENANT_TOKEN: `${CONNECT_TOKEN} x` },
-        "ops: the variable PSA_TENANT_TOKEN is not set, or does not hold an access token",
+        "ops: the variable named by --token-env is not set, or does not hold an access token",
       ],
     ] as const) {
       const attempt = () => from({ ...good, ...change })("PSA_TENANT_TOKEN");
       expect(attempt, problem).toThrow(problem);
-      for (const value of [
-        secret.slice(0, 20),
-        "local-only-token",
-        "local-only-too",
-        "local-only-credential",
-      ]) {
-        expect(attempt).not.toThrow(value);
+      // No value is shown: not the good key's secret, and not whatever this row changed.
+      const changed = Object.entries(change)
+        .filter(([name]) => name === "PSA_CREDENTIAL_KEYS" || name === "PSA_TENANT_TOKEN")
+        .flatMap(([, value]) => (value === undefined ? [] : [value.slice(0, 16)]));
+      for (const value of [secret.slice(0, 20), "local-only-token", ...changed]) {
+        expect(attempt, value).not.toThrow(value);
       }
+      // Nor the variable's name, which could be a token written in its place.
+      expect(attempt).not.toThrow("PSA_TENANT_TOKEN");
     }
     expect(said).toEqual([]);
     // The same placeholder key in development is taken.
@@ -908,6 +967,30 @@ describe("a command that fails, or is written wrongly", () => {
       ],
       "--token-env is the name of an environment variable",
     ],
+    ...[
+      "PSA_CREDENTIAL_KEYS",
+      "PSA_DB_APP_URL",
+      "PSA_WHATSAPP_APP_SECRET",
+      "PSA_SMTP_PASSWORD",
+    ].map((name): [string[], string] => [
+      [
+        "channel",
+        "connect",
+        "--tenant",
+        "00000000-0000-4000-8000-000000000001",
+        "--channel",
+        "whatsapp",
+        "--number-id",
+        "12345",
+        "--business-account-id",
+        "12345",
+        "--token-env",
+        name,
+        "--as",
+        "a",
+      ],
+      "--token-env names one of this product's own settings",
+    ]),
     [["tenant", "list", "--as", "--name"], "--as needs a value"],
     [["tenant", "list", "--as", "Zee\u015fan"], "--as takes a name"],
     [["log", "show", "extra", "--as", "a"], "too many or too few words"],
@@ -1166,6 +1249,94 @@ describe("the program itself", () => {
       child.stdin?.end(input ?? "");
     });
   }
+
+  test("E21: the program itself connects a number: the settings come from the environment, the check is a real call, and neither stream nor the record holds the token", async () => {
+    const tenant = await administrator.query<{ id: string }>(
+      `INSERT INTO tenants (name, pack, time_zone, default_language)
+       VALUES ('Program', 'booking', 'UTC', 'en') RETURNING id`,
+    );
+    const tenantId = tenant.rows[0]?.id as string;
+    // A stand-in of this test's own for the channel's one address: it answers for one token only.
+    const seen: string[] = [];
+    const channel = createServer((request, response) => {
+      seen.push(`${request.method} ${request.url}`);
+      const good = request.headers.authorization === `Bearer ${CONNECT_TOKEN}`;
+      response.writeHead(good ? 200 : 401, { "content-type": "application/json" });
+      response.end(good ? JSON.stringify({ id: "100000000000007" }) : "{}");
+    });
+    await new Promise<void>((resolve) => channel.listen(0, "127.0.0.1", resolve));
+    const port = (channel.address() as { port: number }).port;
+    const env = {
+      PSA_ENV: "development",
+      PSA_DB_CROSS_URL: database.url(CROSS_ROLE),
+      PSA_DB_APP_URL: database.url(APP_ROLE),
+      PSA_CREDENTIAL_KEYS: "k1:local-only-credential-secret-0000000001",
+      PSA_WHATSAPP_BASE_URL: `http://127.0.0.1:${port}`,
+      PSA_WHATSAPP_API_VERSION: "v27.0",
+      PSA_TENANT_TOKEN: CONNECT_TOKEN,
+      PSA_WRONG_TOKEN: `local-only-wrong-${"z".repeat(20)}`,
+    };
+    const argv = (variable: string) => [
+      "channel",
+      "connect",
+      "--tenant",
+      tenantId,
+      "--channel",
+      "whatsapp",
+      "--number-id",
+      "100000000000007",
+      "--business-account-id",
+      "200000000000001",
+      "--token-env",
+      variable,
+      "--as",
+      "Zeeshan",
+    ];
+    try {
+      const refused = await program(argv("PSA_WRONG_TOKEN"), env);
+      expect(refused).toEqual({
+        status: 1,
+        stdout: "",
+        stderr:
+          "ops: credential keys held: k1\nops: the channel rejected these credentials; nothing was stored\n",
+      });
+      const done = await program(argv("PSA_TENANT_TOKEN"), env);
+      const account = (await administrator.query("SELECT * FROM channel_accounts")).rows[0];
+      expect(done).toEqual({
+        status: 0,
+        stdout: `channel connected and verified: ${account.id}\n`,
+        stderr: "ops: credential keys held: k1\n",
+      });
+      expect(account.verified_at).not.toBeNull();
+      expect(seen).toEqual([
+        "GET /v27.0/100000000000007?fields=id",
+        "GET /v27.0/100000000000007?fields=id",
+      ]);
+      const unset = await program(argv("PSA_NOT_SET"), env);
+      expect(unset.status).toBe(1);
+      expect(unset.stderr).toBe(
+        "ops: the variable named by --token-env is not set, or does not hold an access token: 20 to 4096 characters of printable ASCII without spaces\n",
+      );
+      const record = await administrator.query(
+        `SELECT arguments, outcome FROM operator_log
+         WHERE command = 'channel connect' AND arguments->>'tenantId' = $1 ORDER BY at, phase DESC`,
+        [tenantId],
+      );
+      // Two commands recorded, two rows each; the one whose variable was not set left none.
+      expect(record.rows.map((row) => [row.arguments.tokenVariable, row.outcome])).toEqual([
+        ["PSA_WRONG_TOKEN", null],
+        ["PSA_WRONG_TOKEN", "credentials-rejected"],
+        ["PSA_TENANT_TOKEN", null],
+        ["PSA_TENANT_TOKEN", "ok"],
+      ]);
+      const everything = JSON.stringify([refused, done, unset, record.rows, account]);
+      for (const secret of ["local-only-token", "local-only-wrong", "local-only-credential"]) {
+        expect(everything, secret).not.toContain(secret);
+      }
+    } finally {
+      await new Promise((resolve) => channel.close(resolve));
+    }
+  });
 
   test("runs a command and exits 0; a wrong command exits 2 with the usage; a failure exits 1 with its code", async () => {
     const env = {
