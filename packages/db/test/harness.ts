@@ -271,6 +271,11 @@ export async function seedTenant(
     await tx.query("UPDATE auth_tokens SET used_at = clock_timestamp() WHERE user_id = $1", [
       userId,
     ]);
+    // One check of credentials counted this hour (migration 0024): a row for the isolation tests.
+    await tx.query(
+      "INSERT INTO channel_check_counts (tenant_id, window_started_at, calls) VALUES ($1, now(), 1)",
+      [tenantId],
+    );
     // One failed sign-in, counted.
     await tx.query(
       "INSERT INTO sign_in_state (user_id, tenant_id, failures) VALUES ($1, $2, ARRAY[now()])",

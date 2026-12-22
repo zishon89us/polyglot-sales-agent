@@ -1383,6 +1383,22 @@ M0 Inception met its exit criteria on 2026-11-16; see
   **Nothing calls the check yet,** and nothing acts on
   `token-rejected`. What the real channel answers is assumed (the
   note's section 2), not tried.
+- **M4 unit U9, part one, third slice: the table and what is written
+  to it** (#415; migration 0024; the note's K4 and K10 to K15 as far
+  as the database goes, the database's part of cases E7, E8, E10 to
+  E14, E17, E18, E20 and E23). An account gains its business account,
+  its encrypted token, an identifier of those credentials that is new
+  at every store, a hint, and what the last check found; a tenant has
+  at most one account. The cross-tenant role reads of an account only
+  what routing needs. `packages/db` stores credentials the channel
+  accepted (a number another tenant holds stores nothing and queues
+  the operator's notice), reads the status and the token, writes what
+  a check found only if the credentials are still the ones checked,
+  and counts ten checks an hour for a tenant. **Nothing calls any of
+  it yet, and nothing handles the two notices it can queue;** an
+  account without verified credentials still answers (D7 comes with
+  the worker's send). The cross-tenant role keeps, for now, its right
+  to insert a bare account, which the operator's command still uses.
 
 ## Next
 

@@ -1,5 +1,21 @@
 export { ensureRoles, prepareDatabase, type RolePasswords, scramVerifier } from "./bootstrap.ts";
 export {
+  type ChannelStatus,
+  type CheckAllowance,
+  type CheckResult,
+  type CheckSource,
+  countCheck,
+  type HeldCredentials,
+  type NewCredentials,
+  type ResultWritten,
+  readChannelStatus,
+  readCredentials,
+  type StoreResult,
+  storeCredentials,
+  writeCheckResult,
+  writeCheckResultIn,
+} from "./channel.ts";
+export {
   closeDatabase,
   DATABASE_TIMEOUTS,
   type Database,
