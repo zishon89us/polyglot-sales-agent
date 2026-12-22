@@ -201,3 +201,68 @@ Mutant M14 (dropping it) survives, and I believe it is an equivalent mutant: the
 
 The fixes other than G1's were **checked by the author only**: the
 file's tests (47), the type check, and `make check`.
+
+---
+
+# Narrow check: the fixes to the Gate 4 review of the token keys (M4 unit U9)
+
+- **Date:** 2026-12-22. Worked only in `/tmp/review-keys2`; `git status --short` is empty at the end.
+- **What I ran:** `pnpm exec vitest run packages/db/src/credentials.test.ts`, one process at a time, once unmutated and once per mutant (19 mutants, each restored with `git checkout`). Five tool calls.
+- **Baseline:** 47 tests, 47 pass.
+
+## Verdicts
+
+| Finding | Verdict | Mutant and result |
+| --- | --- | --- |
+| G1 (High) | **Fixed** | `parts.length !== 4` made `< 4`: 45 pass, 2 fail. The failing rows are 3 (the fixed vector with `.abc` after it) and 4 (the fixed vector with a dot after it); both get `ok: true` where `malformed` is expected. K2's "exactly four parts" is now held by tests that fail for this mutant. The old "five parts" row still cannot fail, which does no harm. |
+| G2 | **Fixed** | The `throw` in the loop removed: 1 fails ("the class itself holds the rule…", at the `BAD ID` pair). `Object.freeze(this)` removed: the same test fails at `Object.isFrozen`. |
+| G3 | **Fixed** | `const bound = …` moved into the `try`: 1 fails ("an owner whose ids are not UUIDs…": `not-a-uuid: expected [Function] to throw`). |
+| G4 | **Fixed with a remaining point** | See below. |
+| G6 | **Fixed with a remaining point** | `// sealTokenWithNonce` appended to `packages/db/src/settings.ts`: 1 fails ("the nonce can be given by one function only…", 3 files where 2 are expected). |
+
+### G2, each check on its own
+I also removed each constructor check singly, and the same test fails every time:
+- the empty-list check (fails at `[]`)
+- the `KEY_ID` check (fails at `BAD ID`)
+- the repeat check (fails at the two `k1` pairs)
+- the `SECRET` check (fails at the secret with a trailing space)
+- the length check (fails at `short-local-only`)
+- both `typeof` checks (fails at `[7, …]`, with a `TypeError` in place of the rule's sentence)
+- the message made to include `${id}` (fails on `BAD`) or `${secret}` (fails on `local-only`)
+
+### G4, the remaining point
+- **Held:** `${id}` added to the id-form message (words kept) fails only the new row with a secret in the id's place. `${id}` added to the "shorter than" message fails the `localonlysecret1:short-local-only` row. `${pair}` added to the "not written id:secret" message fails 1.
+- **Not held:** `${id}` added to the "used twice" message, and to the "not printable ASCII" message, each leave 47 of 47 passing. Every row for those two messages uses the id `k1`.
+- **Why it matters little:** an id reaching those two messages is already well-formed, so the exposure is the same as the "shorter than" row that is tested.
+- **A reporting note:** my first id-form mutant put `${id}` inside the words "id is not" and failed 5 rows for that reason alone; I discarded it for the cleaner one above.
+
+### G6, the remaining points (both Low)
+- The walk reads only `.ts`, `.tsx`, `.mts`, `.js` and `.mjs`, so a `.cjs`, `.cts` or `.jsx` file would not be seen. None exists today under `apps`, `packages`, `evals` or `tools`. I read this from the pattern and did not run it.
+- The test holds the name, not the reach: an `export *` from `credentials.ts` would export the function without naming it. Today `packages/db/src/index.ts` lists its exports by name and omits `sealTokenWithNonce`.
+
+## New findings caused by the fixes
+
+No High or Medium finding.
+
+- **Low: the constructor's rule is slightly wider than the reader's.** `SECRET` (`[\x21-\x7e]+`) admits a comma, which `readCredentialKeys` can never yield because it splits on commas first. A direct caller can therefore build a key the setting cannot express. Suggested change: exclude the comma in `SECRET`, or say in the constructor's comment that the comma is the reader's concern only.
+- **Low: the G4 test gap above.** Suggested change: add two rows, `localonlysecret1:<secret with a space>` and `localonlysecret1:<secret>,localonlysecret1:<secret>`; the existing loop already checks that `localonlysecret1` is absent from the message.
+- **Low: the G6 extension gap above.** Suggested change: add `cjs`, `cts` and `jsx` to the walk's pattern.
+
+### The three questions asked
+- **Does the constructor's error leak an id or a secret?** No. Both messages are fixed strings. A pair that is not an array, or a list that is not one, gives the runtime's own `TypeError` from destructuring or `.length`; by reading, those do not include a value, and I did not run that case.
+- **Does `Object.freeze(this)` break `DERIVED.set(this, …)`?** No. A WeakMap key need not be extensible; the set and the assignment of `ids` both come before the freeze. `DERIVED` is declared after the class but only read when a constructor runs, and nothing constructs during module load. The baseline run exercises all of this (`sealToken` on the frozen object passes).
+- **Does the printable-ASCII rule reject anything base64 or base64url needs?** No. `A–Z a–z 0–9 + / = - _` all lie in `\x21–\x7e`. The test at lines 258–262 covers a colon and `=`; `+`, `/`, `-` and `_` are not exercised by a test, which I judge from the pattern only.
+- **The `try` block in `openToken`:** now holds only the decipher calls. A wrong owner UUID throws before it, and only after the format and unknown-key checks, so a malformed value or an unknown key with a bad owner still returns its result and does not throw. That matches the function's comment.
+
+---
+
+## Author's response to the narrow check
+
+No High finding is open. The three Low points are fixed: the secret's
+pattern leaves the comma out; two rows put a long id before a secret
+with a space and before a repeated id; the walk reads `.cts`, `.cjs`
+and `.jsx` too, and a row holds every character of base64. That an
+`export *` would export the function without naming it is not guarded.
+**These last changes were checked by the author only**, with the
+file's tests, the lint and the type check; the whole of `make check`
+ran on them in CI, not locally.

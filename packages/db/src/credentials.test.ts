@@ -196,7 +196,7 @@ describe("the stored form", () => {
         const path = join(directory, entry.name);
         if (entry.isDirectory()) {
           walk(path);
-        } else if (/\.(ts|tsx|mts|js|mjs)$/.test(entry.name)) {
+        } else if (/\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(entry.name)) {
           if (readFileSync(path, "utf8").includes("sealTokenWith" + "Nonce")) {
             named.push(relative(root, path));
           }
@@ -232,6 +232,8 @@ describe("the list of keys", () => {
     // A secret pasted where an id belongs is said by its place, never shown.
     [`${SECRET_ONE}:${SECRET_TWO}`, "id is not"],
     [`localonlysecret1:short-local-only`, "shorter than 32 bytes"],
+    [`localonlysecret1:${SECRET_ONE} x`, "not printable ASCII"],
+    [`localonlysecret1:${SECRET_ONE},localonlysecret1:${SECRET_TWO}`, "used twice"],
     [`k1:${SECRET_ONE},k1:${SECRET_TWO}`, "used twice"],
     [`k1:${SECRET_ONE},`, "number 2"],
     [`k1:${SECRET_ONE}, k2:${SECRET_TWO}`, "number 2"],
@@ -259,6 +261,8 @@ describe("the list of keys", () => {
     expect(keysOf(`k1:${"x".repeat(32)}`).ids).toEqual(["k1"]);
     expect(keysOf(`k1:${"x".repeat(20)}:${"y".repeat(20)}`).ids).toEqual(["k1"]);
     expect(keysOf(`k1:${"x".repeat(43)}=`).ids).toEqual(["k1"]);
+    // Every character base64 and base64url are written with.
+    expect(keysOf(`k1:${"aZ09+/-_".repeat(5)}==`).ids).toEqual(["k1"]);
   });
 
   test("the class itself holds the rule for whoever does not come through the reader, names no pair, and cannot be changed afterwards", () => {
@@ -269,6 +273,7 @@ describe("the list of keys", () => {
       [["k".repeat(300), SECRET_ONE]],
       [["k1", "short-local-only"]],
       [["k1", `${SECRET_ONE} `]],
+      [["k1", `${SECRET_ONE},x`]],
       [
         ["k1", SECRET_ONE],
         ["k1", SECRET_TWO],

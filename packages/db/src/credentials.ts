@@ -17,8 +17,8 @@ export const CREDENTIAL_SECRET_MIN_BYTES = 32;
 export const TOKEN_MAX_BYTES = 4096;
 
 const KEY_ID = /^[a-z0-9]{1,16}$/;
-/** A secret is printable ASCII with no space: what base64 is written with, and nothing that cannot be seen. */
-const SECRET = /^[\x21-\x7e]+$/;
+/** A secret is printable ASCII with no space and no comma: what base64 is written with, and nothing that cannot be seen. */
+const SECRET = /^[\x21-\x2b\x2d-\x7e]+$/;
 const VERSION = "v1";
 /** Fixed for this version of the stored form: changing it makes every stored value unreadable. */
 const HKDF_INFO = "psa channel credentials v1";
