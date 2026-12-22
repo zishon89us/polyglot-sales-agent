@@ -257,6 +257,13 @@ describe("a send", () => {
         to: { phone: "+15550142", userId: "US.10000000000000000042" },
         channel: "mock",
         receivingNumberId: NUMBER.a,
+        // The tenant's credentials as they were when the message was picked (design note m4-u9, K17): this account has none.
+        sender: {
+          accountId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+          credentialsId: null,
+          verified: false,
+          sealed: null,
+        },
       },
     });
     expect(

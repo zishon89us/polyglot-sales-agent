@@ -14,11 +14,7 @@ import {
   loadPrompt,
 } from "@polyglot-sales-agent/ai";
 import type { Channel } from "@polyglot-sales-agent/channel";
-import {
-  createMockChannel,
-  MOCK_ACCESS_TOKEN,
-  type MockChannel,
-} from "@polyglot-sales-agent/channel-mock";
+import { createMockChannel, type MockChannel } from "@polyglot-sales-agent/channel-mock";
 import {
   BATCH_MAX_MS,
   DEGRADED_NOTICE_HOURS,
@@ -58,7 +54,13 @@ import {
   storeInbound,
   workOnce,
 } from "@polyglot-sales-agent/db";
-import { adopt, createTestDatabase, type TestDatabase } from "@polyglot-sales-agent/db/testing";
+import {
+  adopt,
+  createTestDatabase,
+  mockCredentials,
+  TEST_CREDENTIAL_KEYS,
+  type TestDatabase,
+} from "@polyglot-sales-agent/db/testing";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { createHandlers, type NoticeWriter, type StaffNotice } from "./handlers.ts";
@@ -132,10 +134,8 @@ beforeAll(async () => {
      VALUES ('Salon', 'faq-only', 'Asia/Riyadh', 'ar') RETURNING id`,
   );
   tenant = made.rows[0]?.id as string;
-  await administrator.query(
-    "INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id) VALUES ($1, 'mock', $2)",
-    [tenant, NUMBER],
-  );
+  // With verified credentials for the mock channel: the worker sends with the tenant's own token.
+  await mockCredentials(appPool, tenant, NUMBER);
   await replaceProfile(app, tenant, SALON, { operator: "test" });
   // Open at every hour, so that what a handover says does not turn on when the tests run.
   await administrator.query("UPDATE tenants SET business_hours = $2::jsonb WHERE id = $1", [
@@ -198,7 +198,7 @@ async function work(
     deliveryWaitMs,
     app,
     channels: { mock: channel },
-    accessToken: MOCK_ACCESS_TOKEN,
+    keys: TEST_CREDENTIAL_KEYS,
     report: (event, code) => reported.push(`${event} ${code}`),
     texts,
     model: {
@@ -404,7 +404,7 @@ describe("the disclosure (US-C5, 1)", () => {
       deliveryWaitMs: 0,
       app,
       channels: { mock },
-      accessToken: MOCK_ACCESS_TOKEN,
+      keys: TEST_CREDENTIAL_KEYS,
       model: {
         client: bounded(new FakeLlmAdapter([answer("no texts")]), { record: traceRecorder(app) }),
         prompt: PROMPT,
@@ -572,6 +572,7 @@ describe("the disclosure (US-C5, 1)", () => {
        VALUES ('Other', 'faq-only', 'Asia/Riyadh', 'en') RETURNING id`,
     );
     const otherNumber = "100000000000042";
+    // A bare account: this tenant sends nothing here, and is deleted when the test ends.
     await administrator.query(
       "INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id) VALUES ($1, 'mock', $2)",
       [other.rows[0]?.id, otherNumber],
@@ -683,7 +684,7 @@ describe("the disclosure (US-C5, 1)", () => {
       deliveryWaitMs: 0,
       app,
       channels: { mock },
-      accessToken: MOCK_ACCESS_TOKEN,
+      keys: TEST_CREDENTIAL_KEYS,
       texts: TEXTS,
       model: {
         client: bounded(adapter, { record: traceRecorder(app) }),
@@ -1231,7 +1232,7 @@ describe("a reply that fails a check sends the fallback (M3 unit U9; US-C4, 10)"
       deliveryWaitMs: 0,
       app,
       channels: { mock },
-      accessToken: MOCK_ACCESS_TOKEN,
+      keys: TEST_CREDENTIAL_KEYS,
       texts: TEXTS,
       model: {
         client: bounded(adapter, { record: traceRecorder(app) }),
@@ -1277,7 +1278,7 @@ describe("a reply that fails a check sends the fallback (M3 unit U9; US-C4, 10)"
       deliveryWaitMs: 0,
       app,
       channels: { mock },
-      accessToken: MOCK_ACCESS_TOKEN,
+      keys: TEST_CREDENTIAL_KEYS,
       report: (event, code) => reported.push(`${event} ${code}`),
       texts: TEXTS,
       model: {
@@ -1374,7 +1375,7 @@ describe("the handover record (M3 unit U11; US-C6)", () => {
       deliveryWaitMs: 0,
       app,
       channels: { mock: channel },
-      accessToken: MOCK_ACCESS_TOKEN,
+      keys: TEST_CREDENTIAL_KEYS,
       report: (event, code) => reported.push(`${event} ${code}`),
       texts: TEXTS,
       model: {
@@ -1568,7 +1569,7 @@ describe("the handover record (M3 unit U11; US-C6)", () => {
         deliveryWaitMs: 0,
         app,
         channels: { mock },
-        accessToken: MOCK_ACCESS_TOKEN,
+        keys: TEST_CREDENTIAL_KEYS,
         report: (event, code) => reported.push(`${event} ${code}`),
         texts: TEXTS,
         model: {
@@ -1906,7 +1907,7 @@ describe("an emergency phrase and a batch that cannot be read (M3 unit U10, firs
       deliveryWaitMs: 0,
       app,
       channels: { mock: channel },
-      accessToken: MOCK_ACCESS_TOKEN,
+      keys: TEST_CREDENTIAL_KEYS,
       report: (event, code) => reported.push(`${event} ${code}`),
       texts: TEXTS,
       model: {
@@ -2195,7 +2196,7 @@ describe("opting out and in (M3 unit U10, second part; US-C7)", () => {
       deliveryWaitMs: 0,
       app,
       channels: { mock: channel },
-      accessToken: MOCK_ACCESS_TOKEN,
+      keys: TEST_CREDENTIAL_KEYS,
       report: (event, code) => reported.push(`${event} ${code}`),
       texts: TEXTS,
       model: {
@@ -2635,7 +2636,7 @@ describe("a tenant that is not answering, and the notice to staff (M3 unit U10, 
       deliveryWaitMs: 0,
       app,
       channels: { mock },
-      accessToken: MOCK_ACCESS_TOKEN,
+      keys: TEST_CREDENTIAL_KEYS,
       report: (event, code) => reported.push(`${event} ${code}`),
       texts: TEXTS,
       ...(notices === undefined ? {} : { notices }),
@@ -2842,7 +2843,7 @@ describe("a tenant that is not answering, and the notice to staff (M3 unit U10, 
       deliveryWaitMs: 0,
       app,
       channels: { mock },
-      accessToken: MOCK_ACCESS_TOKEN,
+      keys: TEST_CREDENTIAL_KEYS,
       texts: TEXTS,
       model: {
         client: bounded(adapter, { record: traceRecorder(app) }),
@@ -2945,7 +2946,7 @@ describe("one sender's rate limit and pause (M3 unit U12, first part; US-C17)", 
       deliveryWaitMs: 0,
       app,
       channels: { mock },
-      accessToken: MOCK_ACCESS_TOKEN,
+      keys: TEST_CREDENTIAL_KEYS,
       report: (event, code) => reported.push(`${event} ${code}`),
       texts: TEXTS,
       model: {
@@ -3170,7 +3171,7 @@ describe("one sender's rate limit and pause (M3 unit U12, first part; US-C17)", 
       deliveryWaitMs: 0,
       app,
       channels: { mock },
-      accessToken: MOCK_ACCESS_TOKEN,
+      keys: TEST_CREDENTIAL_KEYS,
       texts: TEXTS,
       model: {
         client: bounded(adapter, { record: traceRecorder(app) }),
@@ -3273,7 +3274,7 @@ describe("the turn cap and the daily token budget (M3 unit U12, second part; US-
       deliveryWaitMs: 0,
       app,
       channels: { mock },
-      accessToken: MOCK_ACCESS_TOKEN,
+      keys: TEST_CREDENTIAL_KEYS,
       report: (event, code) => reported.push(`${event} ${code}`),
       texts: TEXTS,
       model: {
@@ -3653,7 +3654,7 @@ describe("the wait for delivery before the next message (M3 unit U13; US-C18, 6)
     const handlers = createHandlers({
       app,
       channels: { mock },
-      accessToken: MOCK_ACCESS_TOKEN,
+      keys: TEST_CREDENTIAL_KEYS,
       texts: TEXTS,
       model: {
         client: bounded(new FakeLlmAdapter([answer("one"), answer("two")]), {
@@ -3814,7 +3815,7 @@ describe("when the model's provider fails (M3 unit U15, first part; US-C15, 1 to
       deliveryWaitMs: 0,
       app,
       channels: { mock },
-      accessToken: MOCK_ACCESS_TOKEN,
+      keys: TEST_CREDENTIAL_KEYS,
       report: (event, code) => reported.push(`${event} ${code}`),
       texts: TEXTS,
       model: {
@@ -4294,6 +4295,7 @@ describe("degraded mode (M3 unit U15, second part; US-C15, 6 to 8)", () => {
        VALUES ('Clinic', 'faq-only', 'Asia/Riyadh', 'en') RETURNING id`,
     );
     other = made.rows[0]?.id as string;
+    // A bare account: this tenant sends nothing here, and is deleted when its tests end.
     await administrator.query(
       "INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id) VALUES ($1, 'mock', $2)",
       [other, "100000000000042"],
@@ -4335,7 +4337,7 @@ describe("degraded mode (M3 unit U15, second part; US-C15, 6 to 8)", () => {
       app,
       cross,
       channels: { mock },
-      accessToken: MOCK_ACCESS_TOKEN,
+      keys: TEST_CREDENTIAL_KEYS,
       report: (event, code) => reported.push(`${event} ${code}`),
       texts: TEXTS,
       model: {

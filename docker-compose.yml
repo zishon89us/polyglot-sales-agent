@@ -23,7 +23,6 @@ x-settings: &settings
   PSA_WHATSAPP_VERIFY_TOKEN: local-only-verify-value
   PSA_WHATSAPP_BASE_URL: http://mock:4010
   PSA_WHATSAPP_API_VERSION: v27.0
-  PSA_WHATSAPP_ACCESS_TOKEN: local-only-mock-token
   # The key a tenant's channel token is encrypted under: `id:secret`. A
   # real deployment makes its own secret, 32 random bytes in base64.
   PSA_CREDENTIAL_KEYS: dev:local-only-credential-key-0000000000000000

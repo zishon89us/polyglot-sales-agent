@@ -88,7 +88,7 @@ const UNUSED = {
   PSA_WHATSAPP_APP_SECRET: "unused-by-the-evals-unused-by-the-evals",
   PSA_WHATSAPP_BASE_URL: "http://127.0.0.1:9",
   PSA_WHATSAPP_API_VERSION: "v0.0",
-  PSA_WHATSAPP_ACCESS_TOKEN: "unused-by-the-evals",
+  PSA_CREDENTIAL_KEYS: "unused:unused-by-the-evals-unused-by-the-evals",
   PSA_PROMPT_CANARY: "unusedbytheevalsunusedbytheevals",
 };
 

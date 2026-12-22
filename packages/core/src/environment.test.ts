@@ -42,7 +42,6 @@ describe("why a program does not start, for a log line that carries no sentence 
     developmentOnly: true,
     whatsappBaseUrl: "http://127.0.0.1:4010",
     secrets: { PSA_A: "local-only-x", PSA_B: "local-only-y" },
-    sharedChannelCredential: true,
     standInModel: true,
     loggingNoticeWriter: true,
     loggingEmailSender: true,
@@ -71,9 +70,8 @@ describe("why a program does not start, for a log line that carries no sentence 
       "logging-email-sender",
       "no-operator-address",
       "no-dashboard-address",
-      "shared-channel-credential",
     ]);
-    expect(productionProblems("production", facts)).toHaveLength(10);
+    expect(productionProblems("production", facts)).toHaveLength(9);
     expect(productionReasons("development", facts)).toEqual([]);
     expect(
       productionReasons("production", { whatsappBaseUrl: "https://graph.facebook.com" }),
@@ -97,9 +95,9 @@ describe("why a program does not start, for a log line that carries no sentence 
     // Only reasons of the list are given, whatever an error carries.
     expect(
       startReasons({
-        reasons: ["test-customer", 7, null, "shared-channel-credential", "stand-in-channel"],
+        reasons: ["test-customer", 7, null, "no-dashboard-address", "stand-in-channel"],
       }),
-    ).toEqual(["stand-in-channel", "shared-channel-credential"]);
+    ).toEqual(["stand-in-channel", "no-dashboard-address"]);
     expect(startReasons({ reasons: "a" })).toEqual([]);
   });
 });
@@ -115,7 +113,7 @@ describe("what production refuses (issue #165)", () => {
         developmentOnly: true,
         whatsappBaseUrl: "http://127.0.0.1:4010",
         secrets: { A: "local-only-x" },
-        sharedChannelCredential: true,
+        loggingNoticeWriter: true,
       }),
     ).toEqual([]);
   });
@@ -189,21 +187,15 @@ describe("what production refuses (issue #165)", () => {
     }
   });
 
-  test("one channel credential for every tenant", () => {
-    expect(productionProblems("production", { sharedChannelCredential: true })).toEqual([
-      "the worker sends with one channel credential for every tenant, which is for development only",
-    ]);
-  });
-
   test("everything wrong is said together, in one refusal that names the process", () => {
     expect(() =>
       refuseInProduction("worker", "production", {
         whatsappBaseUrl: "http://mock:4010",
-        secrets: { PSA_WHATSAPP_ACCESS_TOKEN: "local-only-mock-token" },
-        sharedChannelCredential: true,
+        secrets: { PSA_CREDENTIAL_KEYS: "dev:local-only-credential-key-0000000000000000" },
+        loggingNoticeWriter: true,
       }),
     ).toThrow(
-      "worker: will not start in production: PSA_WHATSAPP_BASE_URL is not https://graph.facebook.com, so the channel is a stand-in; PSA_WHATSAPP_ACCESS_TOKEN holds a placeholder from the example file; the worker sends with one channel credential for every tenant, which is for development only",
+      "worker: will not start in production: PSA_WHATSAPP_BASE_URL is not https://graph.facebook.com, so the channel is a stand-in; PSA_CREDENTIAL_KEYS holds a placeholder from the example file; notices to staff are only written to the log, so nobody would be told of an emergency",
     );
     expect(() => refuseInProduction("api", "production", real)).not.toThrow();
     expect(() => refuseInProduction("api", "development", { developmentOnly: true })).not.toThrow();

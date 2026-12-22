@@ -12,7 +12,11 @@ import {
   readModelPrices,
   startFailure,
 } from "@polyglot-sales-agent/core";
-
+import {
+  CREDENTIAL_KEYS_SETTING,
+  type CredentialKeys,
+  readCredentialKeys,
+} from "@polyglot-sales-agent/db";
 import { EMAIL_LOG, type EmailSettings, readEmailSettings } from "./email.ts";
 
 export interface WorkerConfig {
@@ -25,8 +29,12 @@ export interface WorkerConfig {
   readonly whatsappAppSecrets: readonly string[];
   readonly whatsappBaseUrl: string;
   readonly whatsappApiVersion: string;
-  /** One credential for every tenant, until per-tenant credentials are built (NFR-S5). */
-  readonly whatsappAccessToken: string;
+  /**
+   * The keys a tenant's channel token is encrypted under (design note
+   * m4-u9, K3): the worker opens each tenant's own token with them. The
+   * API and `ops` must be given the same list.
+   */
+  readonly credentialKeys: CredentialKeys;
   /**
    * What each model costs, by its exact name; empty until one is chosen.
    * A model with no price here has no cost on its traces, never zero.
@@ -76,7 +84,15 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): W
   const budgetText = env["PSA_DAILY_TOKEN_BUDGET"]?.trim() ?? "";
   const budgetValid = /^[1-9][0-9]{0,14}$/.test(budgetText);
   const budget = budgetText === "" || !budgetValid ? undefined : Number(budgetText);
-  const read: WorkerConfig = {
+  // Read apart from `need`: what is wrong with the list is said by the module that knows its form.
+  let credentialKeys: CredentialKeys | undefined;
+  let keysProblem: string | undefined;
+  try {
+    credentialKeys = readCredentialKeys(env);
+  } catch (error) {
+    keysProblem = (error as Error).message;
+  }
+  const read: Omit<WorkerConfig, "credentialKeys"> = {
     environment,
     appDatabaseUrl: need("PSA_DB_APP_URL"),
     crossDatabaseUrl: need("PSA_DB_CROSS_URL"),
@@ -86,7 +102,6 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): W
       .filter((part) => part !== ""),
     whatsappBaseUrl: need("PSA_WHATSAPP_BASE_URL"),
     whatsappApiVersion: need("PSA_WHATSAPP_API_VERSION"),
-    whatsappAccessToken: need("PSA_WHATSAPP_ACCESS_TOKEN"),
     modelPrices: prices.ok ? prices.prices : {},
     modelAdapter: STAND_IN_ECHO,
     promptCanary: need("PSA_PROMPT_CANARY"),
@@ -140,7 +155,7 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): W
     }
     bedrock = { region, modelId };
   }
-  const config: WorkerConfig =
+  const config: Omit<WorkerConfig, "credentialKeys"> =
     bedrock !== undefined
       ? { ...read, modelAdapter: BEDROCK, bedrock }
       : adapter === STAND_IN_SCRIPT
@@ -156,22 +171,24 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): W
     // A wrong price is worse than no price: the worker does not start.
     problems.push(`PSA_MODEL_PRICES ${prices.problem}`);
   }
+  if (keysProblem !== undefined) {
+    problems.push(keysProblem);
+  }
   if (environmentProblem !== undefined) {
     problems.unshift(environmentProblem);
   }
-  if (problems.length > 0) {
+  if (problems.length > 0 || credentialKeys === undefined) {
     throw startFailure(`worker: ${problems.join("; ")}`, "settings");
   }
   // Development components and placeholder secrets have no place in production (#165).
-  // The last fact holds until each tenant has its own credential (NFR-S5, #290): until
-  // then no worker starts in production at all.
   const facts: DeploymentFacts = {
     whatsappBaseUrl: config.whatsappBaseUrl,
     secrets: {
       PSA_DB_APP_URL: config.appDatabaseUrl,
       PSA_DB_CROSS_URL: config.crossDatabaseUrl,
       PSA_WHATSAPP_APP_SECRET: config.whatsappAppSecrets.join(","),
-      PSA_WHATSAPP_ACCESS_TOKEN: config.whatsappAccessToken,
+      // The whole list: one placeholder secret among good ones still refuses (K3).
+      [CREDENTIAL_KEYS_SETTING]: env[CREDENTIAL_KEYS_SETTING] ?? "",
       PSA_PROMPT_CANARY: config.promptCanary,
       // A password that carries the placeholders' mark is refused like the others.
       ...(config.email.smtp?.password === undefined
@@ -187,7 +204,6 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): W
     loggingEmailSender: config.email.adapter === EMAIL_LOG,
     noOperatorAddress: config.email.operatorAddress === undefined,
     noDashboardAddress: config.email.dashboardUrl?.startsWith("https://") !== true,
-    sharedChannelCredential: true,
   };
   const refused = productionProblems(environment, facts);
   if (refused.length > 0) {
@@ -197,5 +213,5 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): W
       productionReasons(environment, facts),
     );
   }
-  return config;
+  return { ...config, credentialKeys };
 }

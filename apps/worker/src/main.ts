@@ -104,6 +104,8 @@ try {
   process.once("SIGTERM", () => stop.abort());
   process.once("SIGINT", () => stop.abort());
   log({ level: "info", event: "running" });
+  // K3: which keys of channel tokens this process holds, by id. The API and `ops` must hold the same.
+  log({ level: "info", event: "credential-keys", names: config.credentialKeys.ids });
   // The prompts are files beside the code; a worker that cannot load them does not start.
   const prompts = fileURLToPath(new URL("../../../prompts/", import.meta.url));
   const fragments: Record<string, LoadedPrompt> = {};
@@ -161,7 +163,7 @@ try {
     cross,
     texts,
     channels: { [whatsapp.name]: whatsapp },
-    accessToken: config.whatsappAccessToken,
+    keys: config.credentialKeys,
     report,
     model: {
       client: bounded(adapter, {

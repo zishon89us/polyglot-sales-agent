@@ -89,7 +89,7 @@ flowchart LR
 | Neighbour | Direction | What crosses | Trust |
 | --- | --- | --- | --- |
 | WhatsApp Cloud API | In | Webhooks: customer messages, delivery statuses, template status changes | Authenticated by signature; content is untrusted customer input |
-| WhatsApp Cloud API | Out | Messages, template submissions, credential checks | Authenticated with the tenant's own credentials. As built in M2: one credential for every tenant, from the worker's settings (#290) |
+| WhatsApp Cloud API | Out | Messages, template submissions, credential checks | Authenticated with the tenant's own credentials. As built in M2: one credential for every tenant, from the worker's settings (#290). **Since M4 unit U9:** each message is sent with its own tenant's token, stored encrypted and opened by the worker |
 | Language model provider | Out and back | The business profile, the session's messages, tool results; structured output | Output is untrusted until validated and its claims checked (ADR 0007) |
 | Email service | Out | Invitations, password resets, staff and operator notifications | No customer message text in any email |
 | Browser | In and out | Dashboard requests | Authenticated by session (ADR 0008) |
@@ -620,7 +620,8 @@ scan of a whole run's logs is M3 unit U18's.
 **Configuration and secrets.** Configuration from the environment, validated
 at start-up. Secrets from the environment or a secret manager; tenants'
 channel credentials encrypted at rest with a key held outside the database
-(not built in M2: the worker has one credential, in its settings, #290)
+(built in M4 unit U9: `PSA_CREDENTIAL_KEYS`, given to the API, the worker
+and `ops`; until then the worker had one credential, in its settings, #290)
 (NFR-S5).
 
 **Security.** The threat model is `docs/design/threat-model.md` (issue #42).

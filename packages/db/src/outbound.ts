@@ -1528,6 +1528,20 @@ export interface MessageToSend {
   /** The name of the channel the conversation is on. */
   readonly channel: string;
   readonly receivingNumberId: string;
+  /**
+   * The tenant's credentials for that number as they were when this
+   * message was picked, read in the statement that picked it (design note
+   * m4-u9, K17 and D10): which they are, whether they are verified, and
+   * the token as it is stored, encrypted. `sealed` is opened by the
+   * worker, which has the keys, and goes nowhere else.
+   */
+  readonly sender: {
+    readonly accountId: string;
+    /** Null when the account has no credentials. */
+    readonly credentialsId: string | null;
+    readonly verified: boolean;
+    readonly sealed: string | null;
+  };
 }
 
 export type NextSend =
@@ -1562,6 +1576,10 @@ interface Waiting {
   channel_user_id: string | null;
   channel: string;
   receiving_number_id: string;
+  account_id: string;
+  credentials_id: string | null;
+  credentials_encrypted: string | null;
+  verified: boolean;
 }
 
 // An assistant reply that never reached the channel is held back while its
@@ -1588,7 +1606,9 @@ const OLDEST_WAITING = (now: number) => `
          extract(epoch FROM m.send_not_before - ${NOW(now)}) * 1000 AS due_in,
          extract(epoch FROM ${NOW(now)} - greatest(m.created_at, m.send_not_before)) * 1000
            AS waiting_for,
-         p.phone, p.channel_user_id, a.channel, a.receiving_number_id
+         p.phone, p.channel_user_id, a.channel, a.receiving_number_id,
+         a.id AS account_id, a.credentials_id, a.credentials_encrypted,
+         a.verified_at IS NOT NULL AS verified
   FROM messages m
   JOIN conversations c ON c.id = m.conversation_id
   JOIN contacts p ON p.id = c.contact_id
@@ -1809,6 +1829,12 @@ export function claimNextSend(
           to: { phone: waiting.phone, userId: waiting.channel_user_id },
           channel: waiting.channel,
           receivingNumberId: waiting.receiving_number_id,
+          sender: {
+            accountId: waiting.account_id,
+            credentialsId: waiting.credentials_id,
+            verified: waiting.verified,
+            sealed: waiting.credentials_encrypted,
+          },
         },
       };
     }

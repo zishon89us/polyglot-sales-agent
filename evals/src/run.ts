@@ -17,7 +17,7 @@ import {
   type LoadedPrompt,
   loadPrompt,
 } from "@polyglot-sales-agent/ai";
-import { createMockChannel, MOCK_ACCESS_TOKEN } from "@polyglot-sales-agent/channel-mock";
+import { createMockChannel } from "@polyglot-sales-agent/channel-mock";
 import {
   BATCH_MAX_MS,
   FIXED_TEXTS_VERSION,
@@ -33,7 +33,13 @@ import {
   storeInbound,
   workOnce,
 } from "@polyglot-sales-agent/db";
-import { adopt, createTestDatabase, type TestDatabase } from "@polyglot-sales-agent/db/testing";
+import {
+  adopt,
+  createTestDatabase,
+  mockCredentials,
+  TEST_CREDENTIAL_KEYS,
+  type TestDatabase,
+} from "@polyglot-sales-agent/db/testing";
 import { PACKS } from "@polyglot-sales-agent/packs-registry";
 import {
   businessData,
@@ -254,10 +260,8 @@ export async function openHarness(
     );
     const tenant = made.rows[0]?.id as string;
     const number = String(100_000_000_000_000 + serial);
-    await administrator.query(
-      "INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id) VALUES ($1, 'mock', $2)",
-      [tenant, number],
-    );
+    // The tenant's number with verified credentials, stored by the product's own function (design note m4-u9, section 6).
+    await mockCredentials(appPool, tenant, number);
     await replaceProfile(app, tenant, fixture.profile, { operator: "evals" });
     const profile = await loadBusinessProfile(app, tenant);
     const given = JSON.stringify({ business: businessData(profile) });
@@ -314,7 +318,7 @@ export async function openHarness(
       app,
       cross,
       channels: { mock },
-      accessToken: MOCK_ACCESS_TOKEN,
+      keys: TEST_CREDENTIAL_KEYS,
       texts,
       // The mock reports no delivery: an eval does not measure the order of sends.
       deliveryWaitMs: 0,
