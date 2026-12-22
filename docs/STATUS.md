@@ -1359,6 +1359,19 @@ M0 Inception met its exit criteria on 2026-11-16; see
   75). The design review found no High finding and eight Medium, all
   answered in the note
   (`reviews/2026-12-22-design-m4-u10-users-of-a-tenant.md`).
+- **M4 unit U9, part one, first slice: the key and the stored form**
+  (#415; the note's K1, K2 and K3, cases E1 to E4, **except** K3's
+  refusal of a placeholder secret in production and its line at start
+  naming the key ids, and E4's production case: all three come with
+  the first process that reads the setting). A module of
+  `packages/db` reads the list of keys from `PSA_CREDENTIAL_KEYS`,
+  encrypts a channel's access token for one account's row
+  (AES-256-GCM, a key derived per id, the row's identifiers
+  authenticated with it) and reads it back strictly. The stored form is
+  held to a vector worked out apart from the code. **Nothing calls it
+  yet:** no process reads the setting, no table holds such a value.
+  The rest of part one (the table, the check, the routes, the worker's
+  send, the operator's command) follows.
 
 ## Next
 
