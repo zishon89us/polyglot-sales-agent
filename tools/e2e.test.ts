@@ -89,6 +89,8 @@ beforeAll(async () => {
     PSA_WHATSAPP_API_VERSION: "v27.0",
     PSA_WHATSAPP_ACCESS_TOKEN: "local-only-mock-token",
     PSA_CREDENTIAL_KEYS: "dev:local-only-credential-key-0000000000000000",
+    // The token the stand-in accepts, under the name the set-up script reads it by.
+    PSA_DEMO_ACCESS_TOKEN: "local-only-mock-token",
     // The scripted stand-in: a question its script knows is answered from
     // it, and every other message is echoed, as the echo alone did.
     PSA_MODEL_ADAPTER: "stand-in-script",
@@ -111,6 +113,20 @@ beforeAll(async () => {
     "en",
   );
   const tenant = created.replace("tenant created: ", "").trim();
+  // The number is connected with credentials, which the command checks with the stand-in: it must be up first.
+  const mock = start("mock", "apps/mock-whatsapp/src/main.ts");
+  const mockUp = Date.now() + 20_000;
+  while (
+    !(await fetch(`${mockUrl}/`).then(
+      () => true,
+      () => false,
+    ))
+  ) {
+    if (Date.now() > mockUp) {
+      throw new Error(`e2e: the stand-in did not start: ${mock.output}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
   await ops(
     "channel",
     "connect",
@@ -120,6 +136,10 @@ beforeAll(async () => {
     "whatsapp",
     "--number-id",
     NUMBER,
+    "--business-account-id",
+    "100000000000001",
+    "--token-env",
+    "PSA_DEMO_ACCESS_TOKEN",
   );
   // A tenant answers only once its profile is loaded (order of checks, step 8).
   await ops(
@@ -130,7 +150,6 @@ beforeAll(async () => {
     "--file",
     "packages/core/fixtures/profile.salon.en.json",
   );
-  start("mock", "apps/mock-whatsapp/src/main.ts");
   start("api", "apps/api/src/main.ts");
   start("worker", "apps/worker/src/main.ts");
   // The built app (`make check` builds it first), with its own settings and no other.

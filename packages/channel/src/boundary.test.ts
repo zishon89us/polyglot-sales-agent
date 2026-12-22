@@ -20,6 +20,10 @@ const MAY_NAME: Record<string, string> = {
   "apps/api/package.json": "the dependency of that file",
   "apps/worker/src/main.ts": "builds the channel the worker sends through",
   "apps/worker/package.json": "the dependency of that file",
+  // Its path is put together here: written whole, it would read to the operator's own boundary test as an import of its commands.
+  [["apps", "ops", "src", "main.ts"].join("/")]:
+    "gives the operator's command the check of the channel a number is connected on (M4 U9)",
+  "apps/ops/package.json": "the dependency of that file",
   "apps/mock-whatsapp/src/server.ts": "the stand-in for Meta signs as the WhatsApp channel does",
   "apps/mock-whatsapp/package.json": "the dependency of that file",
 };

@@ -9,6 +9,7 @@
 // row of the record could not be written.
 
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { checkCredentials } from "@polyglot-sales-agent/channel-whatsapp";
 import { PROFILE_FILE_MAX_BYTES } from "@polyglot-sales-agent/core";
 import {
   APP_ROLE,
@@ -18,7 +19,14 @@ import {
   databaseReady,
   openDatabase,
 } from "@polyglot-sales-agent/db";
-import { type Prepared, prepare, RecordIncomplete, USAGE, UsageError } from "./commands.ts";
+import {
+  connectingFrom,
+  type Prepared,
+  prepare,
+  RecordIncomplete,
+  USAGE,
+  UsageError,
+} from "./commands.ts";
 
 /**
  * Reads a file named on the command line, or standard input for `-`.
@@ -96,12 +104,18 @@ const app = (): Database => {
   opened ??= openDatabase(APP_ROLE, appUrl.trim(), { max: 2 });
   return opened;
 };
+// What `channel connect` needs beside the database, read only when that command asks.
+const connecting = connectingFrom(
+  process.env,
+  (options, from) => checkCredentials(options, from),
+  (line) => console.error(line),
+);
 let status = 0;
 try {
   if (!(await databaseReady(cross))) {
     throw new Error(`ops: PSA_DB_CROSS_URL does not reach the database as ${CROSS_ROLE}`);
   }
-  await command(cross, { out: (line) => console.log(line) }, app);
+  await command(cross, { out: (line) => console.log(line) }, app, connecting);
 } catch (error) {
   // The message only when it is this program's own: a database error can carry a value.
   const message =

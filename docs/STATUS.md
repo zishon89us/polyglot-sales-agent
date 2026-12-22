@@ -1429,6 +1429,21 @@ M0 Inception met its exit criteria on 2026-11-16; see
   the worker still sends with the one shared token and a tenant whose
   credentials are not verified still answers; the operator's command
   and the dashboard do not enter credentials.
+- **M4 unit U9, part one, sixth slice: the operator's command**
+  (#415; the note's D6 and section 6; case E21). `ops channel connect`
+  now takes `--business-account-id` and `--token-env`, the name of the
+  variable that holds the token, never the token; it checks the
+  credentials with the channel, stores them as the application role by
+  the same function as the API, and says `verified`, or which of
+  rejected, unavailable and held, storing nothing. Without a token it
+  is refused. It reads `PSA_CREDENTIAL_KEYS` and the channel's address
+  and version, refuses a placeholder key in production, and names the
+  key ids it holds. `tools/dev-setup.sh` connects the demo number with
+  `PSA_DEMO_ACCESS_TOKEN` and waits up to a minute for the stand-in,
+  which Compose now starts before it; the end-to-end run starts the
+  stand-in first. **The quickstart is still five commands. Not run
+  here: Compose itself, which this environment cannot start; CI's
+  job is its check.**
 
 ## Next
 

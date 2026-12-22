@@ -113,6 +113,12 @@ importers:
 
   apps/ops:
     dependencies:
+      '@polyglot-sales-agent/channel':
+        specifier: workspace:*
+        version: link:../../packages/channel
+      '@polyglot-sales-agent/channel-whatsapp':
+        specifier: workspace:*
+        version: link:../../packages/channel-whatsapp
       '@polyglot-sales-agent/core':
         specifier: workspace:*
         version: link:../../packages/core
