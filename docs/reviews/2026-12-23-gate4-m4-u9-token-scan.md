@@ -102,3 +102,85 @@ The two High findings were fixed and a narrow review checked those two fixes; it
 | G10 | Fixed. The comment is corrected and the form's encoding (`%7E`) is searched. |
 | G11 | Reworded after the fixes. The claim about the end-to-end run and `main.ts` is removed: it was not verified. |
 | G12 | Reworded. |
+
+---
+
+# Narrow review: G1 and G2 in `tools/token-scan.test.ts`
+
+## Verdicts
+
+- **G1: not fully fixed.** Strings and plain objects written through the five wrapped console methods or the two streams are now caught, but a token inside an `Error` passed to `console.error` is still missed.
+- **G2: fixed.** A failed `send-messages` job with a non-null `last_error` is among the searched pieces, and the assertion for it can fail.
+
+## Mutants
+
+Baseline passes (about 3 s). Each mutant was run alone and reverted.
+
+| # | Mutant | Result |
+|---|---|---|
+| A | `console.error(request.body);` before `readChannelCredentials` in `apps/api/src/channel.ts` | Caught: 7 pieces named `this process's console.error` |
+| B | `process.stdout.write(opened.token);` after `const from = …` in `apps/worker/src/handlers.ts` | Caught: 3 pieces named `this process's standard output` |
+| D | `console.error(new Error(JSON.stringify(request.body)));` at the same place as A | **Survives: test passes** |
+| E | `console.dir(request.body);` at the same place | **Survives: test passes** |
+| F | `process.stderr.write(new TextEncoder().encode(JSON.stringify(request.body)));` at the same place | **Survives: test passes** |
+| I | `console.error(error);` in the `catch` of `workOnce` in `packages/db/src/jobs.ts` | Caught, but only through the error's enumerable `code` |
+| K | `detail: String(error)` added to the outcome `workOnce` returns on failure | Caught: `the worker's job outcome` |
+| C | `throwNext = true;` removed from the test | Fails: `expected [] to include 'send-messages'` |
+| L | Instrumentation (a temporary throw after `everything` is built, removed) | Showed `a job as it waited` and `a row of jobs`, both `send-messages`, `last_error: "Error"`, `attempts: 1` |
+
+## G1: what holds
+
+- **Start and end:** `collectOutput()` is the first statement of the test, before the first sign-in, and it is undone only in `afterAll`, after the search. Output during `beforeAll` is not collected, but no token has been sent by then.
+- **Searched:** the wrappers push into `written`, which is spread into `everything`.
+- **Restore:** each wrapper saves and puts back its own original, and `afterAll` runs when the test fails too.
+- **Recursion:** none under vitest. Mutant A produced only `console.error` pieces and no stream pieces, so vitest's console does not go through `process.stderr.write`. That means there are no duplicates, but also that the stream wrapper is no backstop for what the console wrapper loses.
+
+## New findings
+
+### 1. High: the console wrapper loses anything `JSON.stringify` does not render
+
+- **Cause:** line 178 turns each non-string argument into text with `JSON.stringify(value)`. For an `Error` that gives `{}`, so the message, stack and a nested `cause` are dropped. A `Map` or `Set` is lost the same way.
+- **Evidence:** mutant D passes. `console.error(err)` is the most common way a token would reach the console, and it is the same class of leak G1 was raised for.
+- **Mutant I is misleading:** it is caught only because the step-5 error carries the token in an enumerable `code`. The copies in its message and `cause` are not what tripped the search.
+- **Side effect:** `JSON.stringify` throws on a circular value or a BigInt, so the wrapper would turn a harmless log call into an exception inside the program under test.
+- **Fix:** format with `util.format(...values)` or `util.inspect`, which is what the console itself prints.
+
+### 2. Medium: only `log`, `info`, `warn`, `error` and `debug` are wrapped
+
+- `console.dir` of the request body passes (mutant E).
+- `console.trace`, `console.table` and `console.group` are unwrapped in the same way; I did not run those.
+
+### 3. Low: a plain `Uint8Array` chunk is lost
+
+- `String(chunk)` gives `"108,111,…"` for a `Uint8Array` that is not a `Buffer`, so mutant F passes. A `Buffer` chunk is decoded correctly.
+- Decoding with `Buffer.from(chunk).toString()` when the chunk is not a string would close it.
+
+Nothing wrong was introduced by the G2 fix.
+
+## G2: is it sufficient?
+
+Yes, for the claim "a failed job's recorded error is searched".
+
+- **It is searched twice:** `work()` calls `keepJobs()` before every run, so the failed row is kept on the pass after the throw, and the final `tables()` pass reads it again as `a row of jobs`.
+- **The assertion is real:** nothing else in the run gives a `send-messages` job a `last_error` (mutant C).
+- **The fault reaches searched outputs:** mutants I and K show the thrown error's token is found if it gets to the console or the job outcome.
+- **The search itself cannot fail on `last_error` for these tokens**, and that is acceptable. The scan tokens are 53 characters and contain `|`, `~` and `=`, so no whole form fits `^[A-Za-z0-9_-]{1,40}$`; the CHECK is the stronger control. The test would still fail on a mutant that records the message, from the database error rather than from the search.
+- **Residual gap:** a mutant that strips or truncates the token to fit the CHECK would pass both, because the search looks for whole forms only. I consider that outside the claim.
+
+## Not checked
+
+- Output that bypasses both wrappers: `fs.writeSync(1, …)`, a logger holding its own file descriptor, or a child process.
+- Behaviour outside vitest, where the console does route through the streams.
+- The mutant recording the error's message or code in `last_error`; I relied on your statement that it fails at the CHECK.
+- Whether the failed job is retried later, and everything else in the test (forms searched, the control, other sources).
+
+`git status --short` in `/tmp/review-t2` is empty. My helper script and logs are in `/tmp/rv`, outside the repo.
+
+## Author's response to the narrow review
+
+| Finding | Answer |
+|---|---|
+| 1 (High) | Fixed: a value given to the console is kept as `util.inspect` renders it, an error with its message, stack and cause, and it cannot throw on a circular value. Author's mutants at the reviewer's place: `console.error(new Error(body))` and an error whose `cause` holds the body both fail the test now. A second narrow review checked this fix; its report follows. |
+| 2 (Medium) | Fixed: every method of the console is wrapped, and the test asserts more than fifteen were. Author's mutants: `console.dir` and `console.table` of the body fail the test. |
+| 3 (Low) | Fixed: a chunk that is not a string is read as bytes. Author's mutant F fails the test. |
+| Not checked: output past both wrappers | Not covered, and now said in the test's header: a write straight to a file descriptor, or by a child process. |
