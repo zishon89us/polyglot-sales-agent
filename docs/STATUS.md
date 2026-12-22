@@ -1360,7 +1360,10 @@ M0 Inception met its exit criteria on 2026-11-16; see
   answered in the note
   (`reviews/2026-12-22-design-m4-u10-users-of-a-tenant.md`).
 - **M4 unit U9, part one, first slice: the key and the stored form**
-  (#415; the note's K1 to K3, cases E1 to E4). A module of
+  (#415; the note's K1, K2 and K3, cases E1 to E4, **except** K3's
+  refusal of a placeholder secret in production and its line at start
+  naming the key ids, and E4's production case: all three come with
+  the first process that reads the setting). A module of
   `packages/db` reads the list of keys from `PSA_CREDENTIAL_KEYS`,
   encrypts a channel's access token for one account's row
   (AES-256-GCM, a key derived per id, the row's identifiers
