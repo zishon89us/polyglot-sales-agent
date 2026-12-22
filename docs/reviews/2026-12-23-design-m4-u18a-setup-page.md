@@ -107,3 +107,78 @@ Read-only, in `/tmp/review-d2`; nothing changed, nothing run.
 - `readTenantSetup`: I took the meaning of `channel-credentials` from its doc comment and the OpenAPI description.
 - Whether the submit button is disabled while sending (bears on N4).
 - Any browser behaviour, and everything in the note outside D1 to D4, including decisions row 74.
+
+---
+
+# Narrow review: token-scan console wrapper and the `channel-credentials` sentence
+
+## Verdicts
+
+| Fix | Verdict |
+| --- | --- |
+| 1. `collectOutput()` in `tools/token-scan.test.ts` | **Fixed** for the reported finding (an `Error` given to the console is now caught). One new Medium gap remains, below. |
+| 2. Sentence for `channel-credentials` in `docs/design/notes/m4-u18a-setup-page.md`, section 4 | **Fixed**. The sentence is true in every case the code can be answered. |
+
+## Fix 1: mutants
+
+Each was inserted just before `const read = readChannelCredentials(request.body);` in `apps/api/src/channel.ts`, run alone, then restored.
+
+| Mutant | Test result | Names the console? |
+| --- | --- | --- |
+| (a) `console.error(new Error(JSON.stringify(request.body)));` | Fails | Yes: 7 entries, `"where": "this process's console.error"` |
+| (b) `console.warn("failed", { cause: new Error("x", { cause: new Error(String(...access_token)) }) });` | Fails | Yes: 7 entries, `"where": "this process's console.warn"` |
+| (c1) `console.log("%s", { toString: () => String(...access_token) });` | **Passes** | Not caught |
+| (c2) `console.log("%s", new (class { #t = String(...access_token); toString() { return this.#t; } })());` | **Passes** | Not caught |
+
+What `collectOutput` does, as read:
+- It wraps `write` of `process.stdout` and `process.stderr`.
+- It wraps every function-valued key of `console` except `Console`, and asserts more than 15 were wrapped.
+- It keeps strings as they are and every other value as `inspect(value, WHOLE)` (depth 12, no string or array limit), joined by spaces, then calls the original.
+
+## New finding (Fix 1 only)
+
+**N-A, Medium: the wrapper keeps each argument as `util.inspect` renders it, not what the console prints after applying a format string.**
+
+Where the first argument holds `%s`, `%j`, `%o` or similar, Node's console converts the later arguments differently from `inspect`. I compared the two outside the test on this Node (v22.23.5), using `util.format` against the wrapper's own expression:
+
+| Call | Console's text holds the token | Wrapper's text holds the token |
+| --- | --- | --- |
+| `"%s"` with an object that has its own `toString` | yes | no |
+| `"%s"` with a class instance (private field, `toString()`) | yes | no |
+| `"%j"` with a class instance that has `toJSON()` | yes | no |
+| `"%o"` with a non-enumerable property (`%o` shows hidden ones) | yes | no |
+| A template string `${secret}` (control) | yes | yes |
+
+- **Why it matters:** a value that holds a token in a private field and prints itself through `toString` or `toJSON` is a common shape for a secret wrapper. `console.log("%s", thing)` on one gets past the scan.
+- **Why Medium, not High:** a plain string token with `%s` is still kept, and so is an `Error`, which was the original finding. The gap needs both a format specifier and a self-converting or hidden-property value.
+- **Smallest repair:** also keep `util.format(...values)` for the same call, beside the inspected text.
+- **Limit of my evidence:** in the two passing runs vitest printed no stdout lines at all, so I did not see the token on the terminal. The claim that the console prints it rests on the `util.format` comparison, not on the test run.
+
+**Could the wrapper throw or lose output in a way that matters?**
+- **Throwing:** not in practice. `inspect` does not call getters or proxy traps and handles cycles. A throwing `[inspect.custom]` would throw in the real console too.
+- **Loss beyond N-A:** `console.dir(x, { depth: null })` on a value nested deeper than 12 would print more than the wrapper keeps (Low, contrived).
+- **Stream wrapper under vitest:** mutants c1 and c2 passed, so console text under vitest does not go through the wrapped `process.stdout.write`. The console wrapper is the only net for console calls, which is why N-A is not covered by the stream wrapper.
+- **Separate consoles:** a `new console.Console(stream)` is not wrapped. It is caught only if its stream is this process's stdout or stderr.
+
+## Fix 2: the sentence
+
+The note now reads: "The WhatsApp number's credentials are not verified. Enter them." with the gloss "(the code says a number is connected and not verified, and no more: not that any were stored or refused)".
+
+What the code says:
+- `packages/db/src/settings.ts` line 82 adds `channel-credentials` exactly when a `channel_accounts` row exists for the tenant (`connected`) and `VERIFIED` is false.
+- `VERIFIED` in `packages/db/src/channel.ts` is "an account of the tenant has `verified_at IS NOT NULL`".
+- `docs/design/openapi.yaml` describes it as "`channel-credentials` when one is and its credentials are not verified".
+
+The cases that give the code are a number connected with no credentials ever entered, and one whose `verified_at` was emptied by a rejected check or send. "Not verified" is true in both, and the sentence no longer claims anything was stored or refused. The note's own findings table (line 327) records N1 as fixed in the same words.
+
+No new finding on this sentence.
+
+## Not checked
+
+- Anything in the test beyond `collectOutput`, the token forms and the final assertion; in particular where `restore` is run.
+- Why vitest showed no stdout lines in the passing runs.
+- Any console method other than `error`, `warn` and `log`, and the `depth: null` case, which I reasoned about but did not run.
+- Whether "WhatsApp" is right where the account's channel is another one, and whether a non-owner (who cannot enter credentials) is shown "Enter them."
+- The rest of the design note, and the two review reports themselves (I did not open them; I worked from your description of the findings).
+
+`git status --short` in `/tmp/review-t3` is empty. My helper files are in `/tmp/rv`, outside the repo.
