@@ -1521,8 +1521,11 @@ M0 Inception met its exit criteria on 2026-11-16; see
   eight settings, the channel's status, entering credentials and
   "Check now". An agent sees the facts and no form. The access token
   is never in the page's state and its field is emptied at every
-  submit; replacing a number is asked for twice. **No code yet:** the
-  note waits for its review's answers and the maintainer's reading.
+  submit, the one that only asks whether to replace a number
+  included. The note's design review found four High and twenty other
+  problems; all are answered in the note's section 11, and a narrow
+  review checked the four. **No code yet:** the note waits for the
+  maintainer's reading of its ten choices.
   The users screen, the rest of U18, waits for U10.
 
 ## Next
