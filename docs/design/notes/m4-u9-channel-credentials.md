@@ -52,6 +52,7 @@ Read on 2026-12-22:
 | C2 | A token that is not valid, has expired or was revoked is answered with HTTP 401, or with an error whose `code` is 190, on a check and on a send alike | The check would call it a refusal of another kind (still "rejected", K8); a send would not unverify (K17), until the daily check does |
 | C3 | Reading a number the token cannot see is answered with a 4xx | It is then "rejected" at a check (K8). If the channel answered 5xx for it instead, an owner who mistyped an id would be told the channel is unavailable |
 | C4 | Reading a number has no effect on it and is not charged | None known |
+| C6 | A 4xx other than 408 and 429, on reading a number, is always about the token or the number: the channel does not answer a passing fault (throttling, a version it has retired) with 400 or 403 there | **Not known to hold** (the Gate 4 review of the check recalls throttling answered with 400 or 403 and a code such as 4 or 80007). If it does not, K8 would unverify a healthy tenant at a check, and email two people. **To be settled before the daily check is built** (part two): either this is confirmed against the real channel, or K8's `rejected` is narrowed to 401, 403, 404 and code 190 and every other 4xx made `indeterminate` |
 | C5 | One app, the deployment's own, receives every tenant's webhooks, so one signing secret covers all of them (#220). The tenant's token is a token of the business's system user that the app may use | A deployment with an app per tenant would need the secret found by the number before the signature is checked, which the order of checks forbids. Not built |
 
 None of this was tried against the real channel: v1.0 runs against the
@@ -97,7 +98,7 @@ only for a token of 40 characters or more.
 | K5 | **The token as entered:** 20 to 4,096 characters of printable ASCII without spaces. **`phone_number_id` and `business_account_id`:** 5 to 20 digits, as `ops channel connect` takes a number's id today. Anything else is 422 naming the field; the token is never repeated |
 | K6 | **The check:** `GET <base>/<version>/<phone number id>?fields=id` with the token as a bearer, 5 seconds, **redirects never followed** (as a send). Base and version are the deployment's; only the digits of the number's id come from a request. Made by the channel's adapter (`Channel.checkCredentials`), which gives one of three answers and a fixed code, never the channel's own words |
 | K7 | **`ok`:** HTTP 200 and a JSON body whose `id` is the number's id as a string |
-| K8 | **`rejected`:** HTTP 401; or any other 4xx but 408 and 429. The channel has answered, and the answer is no: a token that is not valid, a number the token cannot see, a permission it lacks. **`indeterminate`:** no answer in 5 seconds, a connection that fails, a redirect, 408, 429, any 5xx, and a 200 whose body is not as K7 says |
+| K8 | **`rejected`:** HTTP 401; or any other 4xx but 408 and 429. The channel has answered, and the answer is no: a token that is not valid, a number the token cannot see, a permission it lacks. Also, with no call made, a number's identifier or a token that could not be sent at all (`bad-sender`, `bad-credentials`): K5 refuses such values before a check, so only a damaged row reaches here. **`indeterminate`:** no answer in 5 seconds, a connection that fails, a redirect, 408, 429, any 5xx, and a 200 whose body is not as K7 says |
 | K9 | **A send** tells one refusal apart from all others: HTTP 401, or an error whose `code` is 190, is `token-rejected`. Every other refusal keeps the code it has today (`not-authorised` for a 403 without 190, `meta-<code>` and so on) and says nothing about the credentials. The adapter for the real channel and the mock channel both change; the contract test holds both |
 
 ### Entering, checking, reading
@@ -183,7 +184,10 @@ token again: said here and in the threat model.
 assume: 200 with the `id` for its one token and any number (it knows
 every number, as its sends do); 401 with code 190 for any other token;
 and whatever a test has told it to answer next (`/mock/fail-next`, as
-for sends), which is how a test gets a 404 for a number. The in-process mock channel does the same. Their sends
+for sends), which is how a test gets a 404 for a number. What is
+injected is one queue for sends and checks alike, whichever comes next;
+it can be a status of 400 to 599 only, so a redirect or another id is
+tested against a server of the test's own. The in-process mock channel does the same. Their sends
 answer 401 with code 190 for a wrong token, as K9 expects.
 
 ## 9. Cases, part one
@@ -194,7 +198,7 @@ answer 401 with code 190 for a wrong token, as K9 expects.
 | E2 | A value encrypted for one account decrypts for it and for no other tenant or account; a changed byte anywhere, the version or key id relabelled, a key that is not configured, padding, five parts, a short nonce: each is unreadable, the error says which kind and holds no part of the value |
 | E3 | Two encryptions of one token differ; the second key in the list decrypts what it encrypted when it was first |
 | E4 | A key list: empty, a short secret, a repeated id, a bad id, a secret with a space or a character that cannot be seen, a secret pasted where an id belongs, `local-only` in production: each stops the start, and the message holds no secret |
-| E5 | The adapter's check against a stand-in server: each row of K7 and K8, with a redirect (not followed, the token not sent on), a 403 without 190, a 404, a 408, a 429, a 500, a body that is not JSON, another id, and no answer in time. The token is in no error |
+| E5 | The adapter's check: each row of K7 and K8 against a stubbed call, and over HTTP for ok, a wrong token, 404, 429, 503, a redirect and an answer that never ends; with a redirect (not followed, the token not sent on), a 403 without 190, a 404, a 408, a 429, a 500, a body that is not JSON, another id, and no answer in time. The token is in no error |
 | E6 | The adapter's send: 401 (also with a body that is not JSON), a 400 with code 190 and a 403 with code 190 are `token-rejected`; a 403 without 190 is `not-authorised`; a 500 and a 429 whose body names 190 are what they are today; the mock channel agrees |
 | E7 | Entering good credentials: the column does not hold the token, the account is verified, the audit row has the number's id and no token, `getChannel` shows the last four for a long token and no hint for one of 39 characters, the tenant with every setting is answering |
 | E8 | Entering a token the channel rejects, and a number it answers 404 for: 409 `credentials-rejected`, nothing stored, credentials stored before still verified and still sending |

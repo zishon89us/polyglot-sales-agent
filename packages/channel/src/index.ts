@@ -5,8 +5,9 @@
 //
 // Built so far: verify a webhook, parse it, send a free-form text (M2 unit
 // U6); a tap on a button and a caption as events, and a text with buttons
-// (M3 unit U5). Still to come with the units that need them: sending a
-// template, submitting a template for approval, checking credentials.
+// (M3 unit U5); a check of credentials (M4 unit U9). Still to come with
+// the units that need them: sending a template, submitting a template
+// for approval.
 
 /**
  * The customer at the other end. A channel may give a phone number, an
@@ -249,8 +250,10 @@ export const TOKEN_REJECTED = "token-rejected";
 /**
  * What a check of credentials found (design note m4-u9, K6 to K8). `ok`:
  * the channel answered for this number with this token. `rejected`: the
- * channel answered, and the answer is no. `indeterminate`: it could not
- * be told, and nothing may be concluded. The code is one of a fixed list,
+ * channel answered, and the answer is no; or the values are ones no call
+ * can be made with (a number's identifier that is not digits, a token
+ * that cannot be put in a header), which is `rejected` without a call.
+ * `indeterminate`: it could not be told, and nothing may be concluded. The code is one of a fixed list,
  * never the channel's own words.
  */
 export type CredentialCheck =

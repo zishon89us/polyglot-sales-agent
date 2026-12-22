@@ -470,6 +470,77 @@ describe("the mock's own controls", () => {
     expect(seen).toEqual([]);
   });
 
+  test("a check that is answered with a redirect does not follow it: the token goes nowhere else (m4-u9, K6)", async () => {
+    const seen: string[] = [];
+    const elsewhere = Fastify({ logger: false });
+    elsewhere.all("/*", async (request) => {
+      seen.push(request.headers.authorization ?? "none");
+      return { id: FROM.receivingNumberId };
+    });
+    const target = await listening(elsewhere);
+    for (const status of [301, 302, 303, 307, 308]) {
+      const redirecting = Fastify({ logger: false });
+      redirecting.get("/:version/:id", async (_request, reply) =>
+        reply.redirect(`${target}/v27.0/${FROM.receivingNumberId}`, status),
+      );
+      const channel = createWhatsAppChannel({
+        appSecrets: [SECRET],
+        baseUrl: await listening(redirecting),
+        apiVersion: "v27.0",
+        timeoutMs: 2_000,
+      });
+      expect(await channel.checkCredentials(FROM), String(status)).toEqual({
+        result: "indeterminate",
+        code: "redirected",
+      });
+    }
+    expect(seen).toEqual([]);
+  });
+
+  test("a check whose answer starts and never ends does not wait for ever: it is indeterminate after the check's own five seconds, whatever a send's limit is", async () => {
+    const stalling = Fastify({ logger: false });
+    stalling.get("/:version/:id", async (_request, reply) => {
+      reply.hijack();
+      reply.raw.writeHead(200, { "content-type": "application/json" });
+      reply.raw.write('{"id":"');
+    });
+    const channel = createWhatsAppChannel({
+      appSecrets: [SECRET],
+      baseUrl: await listening(stalling),
+      apiVersion: "v27.0",
+      // A send's limit, far longer: the check does not use it.
+      timeoutMs: 60_000,
+    });
+    const started = Date.now();
+    const result = await channel.checkCredentials(FROM);
+    const took = Date.now() - started;
+    expect(result.result).toBe("indeterminate");
+    expect(took).toBeGreaterThanOrEqual(4_500);
+    expect(took).toBeLessThan(9_000);
+  }, 15_000);
+
+  test("the stand-in's own answers to a check: the token before anything a test injected, Meta's code for a token that is not valid, and no answer for a path that is not a version and a number", async () => {
+    const { baseUrl, call } = await mock();
+    await call("/mock/fail-next", { status: 500, code: 2 });
+    const wrong = await fetch(`${baseUrl}/v27.0/100000000000002?fields=id`, {
+      headers: { authorization: "Bearer wrong" },
+    });
+    expect(wrong.status).toBe(401);
+    expect(((await wrong.json()) as { error: { code: number } }).error.code).toBe(190);
+    // What was injected is still waiting: the wrong token did not use it up.
+    const right = { headers: { authorization: `Bearer ${TOKEN}` } };
+    expect((await fetch(`${baseUrl}/v27.0/100000000000002?fields=id`, right)).status).toBe(500);
+    expect((await fetch(`${baseUrl}/v27.0/100000000000002?fields=id`, right)).status).toBe(200);
+    for (const path of ["/latest/100000000000002", "/v27.0/abc", "/v27.0/12a"]) {
+      expect((await fetch(`${baseUrl}${path}`, right)).status, path).toBe(404);
+    }
+    // No HEAD of its own: one would use up what a test injected for a check.
+    await call("/mock/fail-next", { status: 500, code: 2 });
+    const head = await fetch(`${baseUrl}/v27.0/100000000000002`, { method: "HEAD", ...right });
+    expect(head.status).toBe(404);
+    expect((await fetch(`${baseUrl}/v27.0/100000000000002?fields=id`, right)).status).toBe(500);
+  });
+
   test("a message with buttons is recorded with them, and a tester's tap arrives as a tap that answers it", async () => {
     const { received, webhookUrl } = await product(SECRET);
     const { channel, sent, call } = await mock({ webhookUrl });

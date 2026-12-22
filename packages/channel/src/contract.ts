@@ -337,7 +337,7 @@ export function channelContract(name: string, subject: () => Promise<ContractSub
       });
     });
 
-    test("a check of credentials says ok for what a send would be accepted with, and rejects another token as the token's, sending nothing", async () => {
+    test("a check of credentials says ok for what a send would be accepted with, and rejects another token as the token's", async () => {
       const { channel, from } = await subject();
       expect(await channel.checkCredentials(from)).toEqual({ result: "ok" });
       expect(await channel.checkCredentials({ ...from, accessToken: "not-the-token" })).toEqual({

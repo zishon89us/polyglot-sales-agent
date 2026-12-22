@@ -15,7 +15,8 @@ const indeterminate = (code: string): CredentialCheck => ({ result: "indetermina
 /**
  * K6 to K8. `ok` only for a 200 that names this number. `rejected` when
  * the channel has answered and the answer is no: 401, or any other 4xx
- * but 408 and 429. Everything else is `indeterminate`: no answer in time,
+ * but 408 and 429; and, with no call made, for a number's identifier or
+ * a token that could not be sent at all (`bad-sender`, `bad-credentials`). Everything else is `indeterminate`: no answer in time,
  * a connection that fails, a redirect (never followed), 408, 429, a 5xx,
  * a 200 that is not what was asked for. Never throws; no code or error
  * holds the token or anything the channel wrote.

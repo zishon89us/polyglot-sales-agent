@@ -5,7 +5,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { channelContract } from "@polyglot-sales-agent/channel/contract";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
   CHECK_TIMEOUT_MS,
   checkCredentials,
@@ -1203,8 +1203,17 @@ describe("checkCredentials (design note m4-u9, K6 to K8; case E5)", () => {
     expect(JSON.stringify([first, second])).not.toContain("synthetic");
   });
 
-  test("the wait is five seconds, whatever a send's is", () => {
+  test("the wait is five seconds, whatever a send's is, and it is the wait the call is given", async () => {
     expect(CHECK_TIMEOUT_MS).toBe(5_000);
+    const asked = vi.spyOn(AbortSignal, "timeout");
+    try {
+      const { calls, stub } = answering(200, { id: from.receivingNumberId });
+      await checkCredentials({ ...options, fetch: stub }, from);
+      expect(asked.mock.calls).toEqual([[5_000]]);
+      expect(calls[0]?.init.signal).toBe(asked.mock.results[0]?.value);
+    } finally {
+      asked.mockRestore();
+    }
   });
 
   test.each([

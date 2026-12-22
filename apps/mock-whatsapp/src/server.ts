@@ -389,8 +389,13 @@ export function createMockWhatsApp(options: MockOptions): FastifyInstance {
   // (design note m4-u9, K6 to K8, and its section 2 for what is assumed of
   // the real channel). This stand-in knows every number, as its sends do:
   // any identifier of digits is answered for its one token.
+  //
+  // What a test injects with /mock/fail-next is one queue for sends and
+  // checks alike: whichever comes next uses it. No HEAD route is made for
+  // this path, which would use one up unasked.
   app.get<{ Params: { version: string; phoneNumberId: string } }>(
     "/:version/:phoneNumberId",
+    { exposeHeadRoute: false },
     async (request, reply) => {
       if (
         !/^v[0-9]{1,3}\.[0-9]{1,2}$/.test(request.params.version) ||
