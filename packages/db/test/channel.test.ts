@@ -1,6 +1,6 @@
 // A tenant's channel credentials in the database (M4 unit U9; migration
 // 0024; design note docs/design/notes/m4-u9-channel-credentials.md: the
-// database's part of cases E7, E8, E10 to E14, E20 and E23).
+// database's part of cases E7, E10 to E14, E17, E18, E20 and E23).
 
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
@@ -283,6 +283,46 @@ describe("storing credentials (K11)", () => {
     expect(ids).toContain(held?.credentialsId);
     expect(await audit(a.tenantId)).toHaveLength(2);
   });
+
+  test("two stores at once for a tenant with no account: both land on one account, and nobody is told the number is held (the tenant's row lock)", async () => {
+    for (let round = 0; round < 5; round += 1) {
+      await administrator.query("DELETE FROM channel_accounts WHERE tenant_id = $1", [bare]);
+      const results = await Promise.all([
+        storeCredentials(app, keys, bare, undefined, given("300000000000005", TOKEN)),
+        storeCredentials(app, keys, bare, undefined, given("300000000000005", OTHER_TOKEN)),
+      ]);
+      expect(results.map((result) => result.kind)).toEqual(["stored", "stored"]);
+      expect(
+        new Set(results.map((result) => result.kind === "stored" && result.accountId)).size,
+      ).toBe(1);
+    }
+    expect(await notices()).toEqual([]);
+    expect(
+      (await administrator.query("SELECT 1 FROM channel_accounts WHERE tenant_id = $1", [bare]))
+        .rowCount,
+    ).toBe(1);
+  });
+
+  test("a refusal by another unique rule is an error, not a held number: an account made for the tenant meanwhile, outside the lock", async () => {
+    // The cross-tenant role's interim insert takes no tenant lock. Held open, it makes the store wait on the one-account rule.
+    const meanwhile = await database.client(CROSS_ROLE);
+    await meanwhile.query("BEGIN");
+    await meanwhile.query(
+      "INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id) VALUES ($1, 'mock', '300000000000006')",
+      [bare],
+    );
+    const storing = storeCredentials(app, keys, bare, undefined, given("300000000000007"));
+    const outcome = storing.then(
+      () => "stored",
+      (error: { constraint?: string }) => error.constraint,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await meanwhile.query("COMMIT");
+    expect(await outcome).toBe("channel_accounts_one_for_a_tenant");
+    expect(await notices()).toEqual([]);
+    expect(await audit(bare)).toEqual([]);
+    expect((await account(bare)).receiving_number_id).toBe("300000000000006");
+  });
 });
 
 describe("reading", () => {
@@ -311,6 +351,11 @@ describe("reading", () => {
     expect(JSON.stringify(status)).not.toMatch(/local-only|v1\.k1/);
     // Another tenant's is its own.
     expect(await readChannelStatus(app, b.tenantId)).toMatchObject({ verified: false });
+    // A token of exactly 40 characters has a hint.
+    const forty = `local-only-${"c".repeat(25)}4040`;
+    expect(forty).toHaveLength(40);
+    await storeCredentials(app, keys, a.tenantId, owner, given(a.receivingNumberId, forty));
+    expect(await readChannelStatus(app, a.tenantId)).toMatchObject({ tokenHint: "4040" });
   });
 
   test("E17: a value under a key this process was not given, and one copied from another tenant's row, are unreadable, and say which kind", async () => {
@@ -389,21 +434,92 @@ describe("writing what a check found (K15)", () => {
 
     const verifiedAt = (await account(a.tenantId)).verified_at;
     for (const run of [1, 2]) {
-      expect(await writeCheckResult(app, a.tenantId, checked, "indeterminate", "daily")).toEqual({
-        applied: true,
-      });
+      const at = new Date(`2027-01-0${run}T08:00:00Z`);
+      expect(
+        await writeCheckResult(app, a.tenantId, checked, "indeterminate", "daily", undefined, at),
+      ).toEqual({ applied: true });
       expect(await account(a.tenantId)).toMatchObject({
         verified_at: verifiedAt,
+        last_check_at: at,
         last_check_result: "indeterminate",
         indeterminate_run: run,
       });
     }
-    await writeCheckResult(app, a.tenantId, checked, "ok", "daily");
+    const okAt = new Date("2027-01-03T08:00:00Z");
+    await writeCheckResult(app, a.tenantId, checked, "ok", "daily", undefined, okAt);
     expect(await account(a.tenantId)).toMatchObject({
       verified_at: verifiedAt,
+      last_check_at: okAt,
       indeterminate_run: 0,
     });
     expect(await audit(a.tenantId)).toHaveLength(2);
+  });
+
+  test("E12: on an account that is not verified, indeterminate writes its time, its result and its count, and leaves it unverified with no audit row and no notice; rejected then sets the count back; ok verifies as of its own time", async () => {
+    const checked = await stored();
+    const times = [1, 2, 3, 4].map((day) => new Date(`2027-02-0${day}T08:00:00Z`));
+    await writeCheckResult(app, a.tenantId, checked, "rejected", "daily", undefined, times[0]);
+    expect(await account(a.tenantId)).toMatchObject({ verified_at: null, last_check_at: times[0] });
+    await administrator.query("DELETE FROM audit_log WHERE action LIKE 'channel.%'");
+    await administrator.query("DELETE FROM jobs WHERE type LIKE 'channel-%'");
+
+    expect(
+      await writeCheckResult(
+        app,
+        a.tenantId,
+        checked,
+        "indeterminate",
+        "daily",
+        undefined,
+        times[1],
+      ),
+    ).toEqual({ applied: true });
+    expect(await account(a.tenantId)).toMatchObject({
+      verified_at: null,
+      last_check_at: times[1],
+      last_check_result: "indeterminate",
+      indeterminate_run: 1,
+    });
+    expect(
+      await writeCheckResult(app, a.tenantId, checked, "rejected", "daily", undefined, times[2]),
+    ).toEqual({ applied: true });
+    expect(await account(a.tenantId)).toMatchObject({
+      verified_at: null,
+      last_check_at: times[2],
+      last_check_result: "rejected",
+      indeterminate_run: 0,
+    });
+    expect(await audit(a.tenantId)).toEqual([]);
+    expect(await notices()).toEqual([]);
+
+    expect(
+      await writeCheckResult(app, a.tenantId, checked, "ok", "asked", owner, times[3]),
+    ).toEqual({ applied: true, changed: "verified" });
+    expect(await account(a.tenantId)).toMatchObject({
+      verified_at: times[3],
+      last_check_at: times[3],
+      last_check_result: "ok",
+    });
+  });
+
+  test("a store over an account whose checks could not tell starts the count again", async () => {
+    const checked = await stored();
+    await writeCheckResult(app, a.tenantId, checked, "indeterminate", "daily");
+    expect((await account(a.tenantId)).indeterminate_run).toBe(1);
+    const at = new Date("2027-03-01T08:00:00Z");
+    await storeCredentials(
+      app,
+      keys,
+      a.tenantId,
+      owner,
+      given(a.receivingNumberId, OTHER_TOKEN),
+      at,
+    );
+    expect(await account(a.tenantId)).toMatchObject({
+      indeterminate_run: 0,
+      verified_at: at,
+      last_check_at: at,
+    });
   });
 
   test("E13: a result for credentials that have since been replaced writes nothing and tells nobody (D10)", async () => {
@@ -467,6 +583,12 @@ describe("the limit (K12)", () => {
         ])
       ).rows,
     ).toEqual([{ calls: 1 }]);
+  });
+
+  test("a tenant that does not exist is the caller's fault, said plainly", async () => {
+    await expect(countCheck(app, "00000000-0000-4000-8000-000000000000")).rejects.toThrow(
+      "countCheck: no such tenant",
+    );
   });
 
   test("E14: twelve at once, as two processes would send them: ten are allowed", async () => {
@@ -591,6 +713,16 @@ describe("who may read and change what (section 5; E20)", () => {
       "23514",
     ],
     [
+      "verified credentials last found rejected",
+      "UPDATE channel_accounts SET credentials_encrypted = repeat('x', 40), credentials_id = gen_random_uuid(), verified_at = now(), last_check_at = now(), last_check_result = 'rejected' WHERE tenant_id = $1",
+      "23514",
+    ],
+    [
+      "a count of checks without credentials",
+      "UPDATE channel_accounts SET indeterminate_run = 1 WHERE tenant_id = $1",
+      "23514",
+    ],
+    [
       "an eleventh call in a count",
       "INSERT INTO channel_check_counts (tenant_id, window_started_at, calls) VALUES ($1, now(), 11)",
       "23514",
@@ -637,6 +769,24 @@ describe("migration 0024, with rows (E23)", () => {
         "tenant_id",
       ]);
       expect((await other.query("SELECT * FROM channel_accounts")).rowCount).toBe(1);
+      // Every right is as migration 0001 left it: none by column, and by table these.
+      const byColumn = await admin.query(
+        `SELECT 1 FROM pg_attribute WHERE attrelid = 'channel_accounts'::regclass AND attacl IS NOT NULL`,
+      );
+      expect(byColumn.rowCount).toBe(0);
+      const byTable = await admin.query(
+        `SELECT grantee, string_agg(privilege_type, ',' ORDER BY privilege_type) AS held
+         FROM information_schema.role_table_grants
+         WHERE table_name = 'channel_accounts' AND grantee IN ($1, $2) GROUP BY 1 ORDER BY 1`,
+        [APP_ROLE, CROSS_ROLE],
+      );
+      expect(byTable.rows).toEqual([
+        { grantee: APP_ROLE, held: "SELECT" },
+        { grantee: CROSS_ROLE, held: "INSERT,SELECT" },
+      ]);
+      expect(
+        (await admin.query("SELECT to_regclass('channel_check_counts') AS t")).rows[0]?.t,
+      ).toBeNull();
       await migrateUp(client, all);
       expect(
         (

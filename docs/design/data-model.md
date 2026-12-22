@@ -97,7 +97,10 @@ constraints and again in the API.
 **The credentials are built in M4 unit U9** (migration 0024; design
 note `notes/m4-u9-channel-credentials.md`). **A tenant has at most one
 account** (the note's D3); its number is changed by entering
-credentials again. The application role inserts an account and changes
+credentials again; migration 0024 refuses a database in which a tenant
+has two, changing nothing, until the second is removed. A number's form
+is not held by the table (fixtures use other forms): the API and the
+command check it (K5). The application role inserts an account and changes
 its number and credentials inside its tenant; it changes neither whose
 the account is nor its channel. The cross-tenant role reads `id`,
 `tenant_id`, `created_at`, `channel` and `receiving_number_id` only.
@@ -111,6 +114,9 @@ for a check in the current hour (the note's K12). One row for a tenant.
 | --- | --- |
 | `window_started_at` | The first counted call of the hour |
 | `calls` | 1 to 10 |
+
+The limit is the code's: the application role, inside the tenant, may
+change the tenant's own count.
 
 ### `users` — tenant-owned
 

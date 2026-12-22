@@ -7,6 +7,11 @@
 -- every store, so that a result of a check or a send can say which
 -- credentials it is about (the note's D10). An account that exists when
 -- this runs has no credentials and is not verified.
+--
+-- **A database in which a tenant has two accounts is refused** by the
+-- unique constraint below ("could not create unique index"), and nothing
+-- is changed: the tenant's second account must be removed first. No
+-- command ever made a second one on purpose; only the code kept it so.
 ALTER TABLE channel_accounts
   ADD COLUMN business_account_id text
     CONSTRAINT channel_accounts_business_account CHECK (business_account_id ~ '^[0-9]{5,20}$'),
@@ -35,7 +40,11 @@ ALTER TABLE channel_accounts
   ADD CONSTRAINT channel_accounts_nothing_without_credentials
     CHECK (credentials_encrypted IS NOT NULL
            OR (verified_at IS NULL AND token_hint IS NULL AND last_check_at IS NULL
-               AND last_check_result IS NULL AND business_account_id IS NULL)),
+               AND last_check_result IS NULL AND business_account_id IS NULL
+               AND indeterminate_run = 0)),
+  -- Verified credentials were last found good, or could not be asked about.
+  ADD CONSTRAINT channel_accounts_verified_not_rejected
+    CHECK (verified_at IS NULL OR last_check_result IN ('ok', 'indeterminate')),
   ADD CONSTRAINT channel_accounts_check_whole
     CHECK ((last_check_at IS NULL) = (last_check_result IS NULL));
 
@@ -74,6 +83,7 @@ CREATE TABLE channel_check_counts (
   tenant_id uuid NOT NULL UNIQUE REFERENCES tenants (id),
   created_at timestamptz NOT NULL DEFAULT now(),
   window_started_at timestamptz NOT NULL,
+  -- The 10 is `CHANNEL_CHECKS_PER_HOUR` of the core: the two change together.
   calls integer NOT NULL CHECK (calls BETWEEN 1 AND 10)
 );
 ALTER TABLE channel_check_counts ENABLE ROW LEVEL SECURITY;

@@ -1385,7 +1385,7 @@ M0 Inception met its exit criteria on 2026-11-16; see
   note's section 2), not tried.
 - **M4 unit U9, part one, third slice: the table and what is written
   to it** (#415; migration 0024; the note's K4 and K10 to K15 as far
-  as the database goes, the database's part of cases E7, E8, E10 to
+  as the database goes, the database's part of cases E7, E10 to
   E14, E17, E18, E20 and E23). An account gains its business account,
   its encrypted token, an identifier of those credentials that is new
   at every store, a hint, and what the last check found; a tenant has

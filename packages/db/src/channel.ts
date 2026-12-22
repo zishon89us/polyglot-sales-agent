@@ -3,6 +3,11 @@
 // the comments use). Everything here runs as the application role inside
 // one tenant's scope. No query reads another tenant's row: that a number
 // is another tenant's is learnt only from the unique index's refusal.
+// **That reading holds among callers that take the tenant's row lock.**
+// While the cross-tenant role keeps its interim right to insert a bare
+// account (migration 0024) without that lock, such an insert of the
+// tenant's own number during a store could be read as "held" (Gate 4 of
+// this slice, G3). It goes with that right.
 //
 // Nothing here writes a log line, and nothing it returns, stores in the
 // audit log or puts in a job holds a token or its encrypted form, except
@@ -79,11 +84,12 @@ export function storeCredentials(
     if (tenant.rowCount !== 1) {
       return { kind: "no-tenant" };
     }
-    const at = await stamp(tx, now);
     const own = await tx.query<{ id: string; receiving_number_id: string }>(
       "SELECT id, receiving_number_id FROM channel_accounts WHERE tenant_id = $1 FOR NO KEY UPDATE",
       [tenantId],
     );
+    // Read once the account is held, so no result written meanwhile is later than this store.
+    const at = await stamp(tx, now);
     const existing = own.rows[0];
     const accountId = existing?.id ?? randomUUID();
     const sealed = sealToken(keys, { tenantId, accountId }, given.token);
@@ -358,7 +364,13 @@ const HOUR_MS = 60 * 60 * 1000;
  */
 export function countCheck(app: Database, tenantId: string, now?: Date): Promise<CheckAllowance> {
   return withTenant(poolOf(app), tenantId, async (tx): Promise<CheckAllowance> => {
-    await tx.query("SELECT 1 FROM tenants WHERE id = $1 FOR NO KEY UPDATE", [tenantId]);
+    const tenant = await tx.query("SELECT 1 FROM tenants WHERE id = $1 FOR NO KEY UPDATE", [
+      tenantId,
+    ]);
+    if (tenant.rowCount !== 1) {
+      // A session's tenant exists: this is a caller's fault, said plainly.
+      throw new Error("countCheck: no such tenant");
+    }
     const at = new Date(await stamp(tx, now));
     const found = await tx.query<{ window_started_at: Date; calls: number }>(
       "SELECT window_started_at, calls FROM channel_check_counts WHERE tenant_id = $1",
