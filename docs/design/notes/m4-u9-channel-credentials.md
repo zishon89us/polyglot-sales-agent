@@ -180,10 +180,10 @@ token again: said here and in the threat model.
 ## 8. The stand-in
 
 `mock-whatsapp` answers `GET /<version>/<number id>` as K7 and K8
-assume: 200 with the `id` for its one token and a number it knows; 401
-with code 190 for any other token; 404 for a number it does not know;
+assume: 200 with the `id` for its one token and any number (it knows
+every number, as its sends do); 401 with code 190 for any other token;
 and whatever a test has told it to answer next (`/mock/fail-next`, as
-for sends). The in-process mock channel does the same. Their sends
+for sends), which is how a test gets a 404 for a number. The in-process mock channel does the same. Their sends
 answer 401 with code 190 for a wrong token, as K9 expects.
 
 ## 9. Cases, part one

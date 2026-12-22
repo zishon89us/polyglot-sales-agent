@@ -108,8 +108,33 @@ describe("the WhatsApp channel sending to mock-whatsapp over HTTP", () => {
       accepted: false,
       retryable: false,
       mayHaveArrived: false,
-      code: "not-authorised",
+      code: "token-rejected",
     });
+    expect(await sent()).toEqual([]);
+  });
+
+  test("a check of credentials over HTTP: the token is ok for a number, a wrong one is rejected as the token's, and what a test injects is classed as the note says (m4-u9, K7 and K8)", async () => {
+    const { channel, sent, call } = await mock();
+    expect(await channel.checkCredentials(FROM)).toEqual({ result: "ok" });
+    expect(await channel.checkCredentials({ ...FROM, accessToken: "wrong" })).toEqual({
+      result: "rejected",
+      code: "token-rejected",
+    });
+    const inject = (status: number, code: number) => call("/mock/fail-next", { status, code });
+    await inject(404, 100);
+    expect(await channel.checkCredentials(FROM)).toEqual({ result: "rejected", code: "refused" });
+    await inject(503, 2);
+    expect(await channel.checkCredentials(FROM)).toEqual({
+      result: "indeterminate",
+      code: "server-error",
+    });
+    await inject(429, 4);
+    expect(await channel.checkCredentials(FROM)).toEqual({
+      result: "indeterminate",
+      code: "rate-limited",
+    });
+    // Each was used once, and a check sends nothing to anybody.
+    expect(await channel.checkCredentials(FROM)).toEqual({ result: "ok" });
     expect(await sent()).toEqual([]);
   });
 

@@ -239,6 +239,25 @@ export type SendResult =
       readonly code: string;
     };
 
+/**
+ * The code of a send the channel refused because of the token itself: it
+ * is not valid, has expired or was revoked. No other refusal says
+ * anything about the credentials (design note m4-u9, K9).
+ */
+export const TOKEN_REJECTED = "token-rejected";
+
+/**
+ * What a check of credentials found (design note m4-u9, K6 to K8). `ok`:
+ * the channel answered for this number with this token. `rejected`: the
+ * channel answered, and the answer is no. `indeterminate`: it could not
+ * be told, and nothing may be concluded. The code is one of a fixed list,
+ * never the channel's own words.
+ */
+export type CredentialCheck =
+  | { readonly result: "ok" }
+  | { readonly result: "rejected"; readonly code: string }
+  | { readonly result: "indeterminate"; readonly code: string };
+
 export interface Channel {
   /** A short name, as stored in `channel_accounts.channel`. */
   readonly name: string;
@@ -269,6 +288,12 @@ export interface Channel {
     body: string,
     buttons: readonly SendButton[],
   ): Promise<SendResult>;
+  /**
+   * Asks the channel whether these credentials work for this number,
+   * without sending anything to anybody. Never throws, and never follows
+   * a redirect: the token must not travel to another address.
+   */
+  checkCredentials(from: SendFrom): Promise<CredentialCheck>;
 }
 
 /** The value of a header by lower-case name, if it was sent exactly once. */

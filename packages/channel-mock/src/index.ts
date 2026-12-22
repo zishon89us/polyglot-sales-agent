@@ -13,6 +13,7 @@ import type {
   ChannelEvent,
   ChannelLimits,
   ChannelUser,
+  CredentialCheck,
   EventBatch,
   Headers,
   ParsedWebhook,
@@ -28,6 +29,7 @@ import {
   DELIVERY_STATUSES,
   refusedUnsent,
   singleHeader,
+  TOKEN_REJECTED,
 } from "@polyglot-sales-agent/channel";
 
 /**
@@ -57,6 +59,10 @@ export interface MockChannel extends Channel {
   readonly sent: readonly SentMessage[];
   /** Makes the next send fail with this result, once. */
   failNextSend(code: string, retryable: boolean, mayHaveArrived?: boolean): void;
+  /** Makes the next check of credentials answer this, once. */
+  answerNextCheck(answer: CredentialCheck): void;
+  /** Every check of credentials made so far, oldest first. */
+  readonly checks: readonly SendFrom[];
   /** A webhook body and its headers, signed, carrying these batches. */
   webhook(batches: readonly EventBatch[]): { rawBody: Buffer; headers: Headers };
 }
@@ -188,7 +194,25 @@ function parseWebhook(rawBody: Buffer): ParsedWebhook {
 export function createMockChannel(): MockChannel {
   const sent: SentMessage[] = [];
   let failure: SendResult | undefined;
+  let nextCheck: CredentialCheck | undefined;
+  const checks: SendFrom[] = [];
   const channel: MockChannel = {
+    checks,
+    answerNextCheck(answer) {
+      nextCheck = answer;
+    },
+    async checkCredentials(from) {
+      checks.push(from);
+      if (nextCheck !== undefined) {
+        const answer = nextCheck;
+        nextCheck = undefined;
+        return answer;
+      }
+      // Its one token works for any number, as its sends do.
+      return from.accessToken === MOCK_ACCESS_TOKEN
+        ? { result: "ok" }
+        : { result: "rejected", code: TOKEN_REJECTED };
+    },
     name: "mock",
     maxWebhookBytes: 1024 * 1024,
     sent,
@@ -240,7 +264,8 @@ export function createMockChannel(): MockChannel {
       return result;
     }
     if (from.accessToken !== MOCK_ACCESS_TOKEN) {
-      return refusedUnsent("not-authorised");
+      // As the real channel's adapter says it for a token that is not valid.
+      return refusedUnsent(TOKEN_REJECTED);
     }
     if (to.phone === null && to.userId === null) {
       return refusedUnsent("no-recipient");
