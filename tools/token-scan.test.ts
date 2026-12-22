@@ -9,6 +9,16 @@
 // answered, recorded or queued is then searched for every token used, in
 // the forms a token could travel in, and for the ciphertext of every
 // value that was stored. A control plants a token and sees it found.
+//
+// What it is not (Gate 4 of this test). It runs the three programs' code
+// in one process, with a stand-in for the channel: nothing here builds
+// the bearer header (`packages/channel-whatsapp`, whose own tests hold
+// that), reads the operator's token from the environment
+// (`connectingFrom`, tested in `apps/ops`), or runs a `main.ts`. An
+// error thrown inside a route of the API is answered 503 and written
+// nowhere, so of thrown errors it sees the operator's command's and a
+// failed job's recorded code. Whatever this process writes to its
+// standard streams or the console during the run is collected too.
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -58,8 +68,8 @@ const NUMBER = "100000000000031";
 const OPS_NUMBER = "100000000000032";
 /**
  * The tokens of the run. Each has characters that are written otherwise
- * in a URL (`|`, `~`, `=`), so that its percent-encoded form differs from
- * it, and each is long enough to have a hint.
+ * in a URL (`|` and `=` always; `~` by a form's encoding), so that its
+ * encoded forms differ from it, and each is long enough to have a hint.
  */
 const TOKENS = {
   entered: `local-only|entered~=${"a".repeat(30)}AAAA`,
@@ -68,10 +78,20 @@ const TOKENS = {
   sending: `local-only|sending~=${"d".repeat(30)}DDDD`,
   operator: `local-only|operator~=${"e".repeat(30)}EEEE`,
   operatorRefused: `local-only|oprefused~=${"f".repeat(30)}FFFF`,
+  thrown: `local-only|thrown~=${"g".repeat(30)}GGGG`,
 } as const;
 const keys = readCredentialKeys({
   [CREDENTIAL_KEYS_SETTING]: "scan:local-only-credential-key-of-the-scan-00000",
 });
+
+/** A text of base64 that appears inside the base64 of any longer text holding these bytes, at each of the three alignments. */
+function base64Inside(bytes: Buffer): string[] {
+  return [0, 1, 2].map((before) => {
+    const whole = Buffer.concat([Buffer.alloc(before, 0x20), bytes]).toString("base64");
+    // Without the first four characters, which the bytes before decide, and the last four, which the bytes after do.
+    return whole.replace(/=+$/, "").slice(4, -4);
+  });
+}
 
 /** Every form a token could be written in. The hint, its last four characters, is not one: it is shown on purpose (K14). */
 function formsOf(token: string): string[] {
@@ -80,14 +100,34 @@ function formsOf(token: string): string[] {
     token,
     token.slice(0, 20),
     token.slice(8, 36),
+    token.slice(21, 45),
     `Bearer ${token}`,
     bytes.toString("base64"),
     bytes.toString("base64").replace(/=+$/, ""),
     bytes.toString("base64url"),
+    ...base64Inside(bytes),
     bytes.toString("hex"),
+    bytes.toString("hex").toUpperCase(),
     encodeURIComponent(token),
     encodeURIComponent(token).toLowerCase(),
-    JSON.stringify(token).slice(1, -1),
+    // As a form's body writes it: `~` too.
+    new URLSearchParams({ a: token }).toString().slice(2),
+  ];
+}
+
+/** A stored value, and what of it must not be anywhere else: the whole, its nonce, its ciphertext, and pieces of the ciphertext. */
+function formsOfSealed(value: string): string[] {
+  const parts = value.split(".");
+  const nonce = parts[2] as string;
+  const ciphertext = parts[3] as string;
+  const middle = Math.floor(ciphertext.length / 2) - 12;
+  return [
+    value,
+    nonce,
+    ciphertext,
+    ciphertext.slice(0, 24),
+    ciphertext.slice(middle, middle + 24),
+    ciphertext.slice(-24),
   ];
 }
 
@@ -112,6 +152,39 @@ const written: { where: string; text: string }[] = [];
 const sealed = new Set<string>();
 
 const PROMPTS = fileURLToPath(new URL("../prompts/", import.meta.url));
+
+/** While the run lasts, whatever this process writes to its standard streams or the console is kept too, and still written. */
+const restore: (() => void)[] = [];
+function collectOutput(): void {
+  for (const [name, stream] of [
+    ["standard output", process.stdout],
+    ["standard error", process.stderr],
+  ] as const) {
+    const write = stream.write;
+    stream.write = ((chunk: unknown, ...rest: unknown[]) => {
+      written.push({ where: `this process's ${name}`, text: String(chunk) });
+      return (write as (...args: unknown[]) => boolean).call(stream, chunk, ...rest);
+    }) as typeof stream.write;
+    restore.push(() => {
+      stream.write = write;
+    });
+  }
+  for (const method of ["log", "info", "warn", "error", "debug"] as const) {
+    const original = console[method];
+    console[method] = (...values: unknown[]) => {
+      written.push({
+        where: `this process's console.${method}`,
+        text: values
+          .map((value) => (typeof value === "string" ? value : JSON.stringify(value)))
+          .join(" "),
+      });
+      original.apply(console, values);
+    };
+    restore.push(() => {
+      console[method] = original;
+    });
+  }
+}
 
 beforeAll(async () => {
   database = await createTestDatabase({ migrate: true });
@@ -161,11 +234,17 @@ beforeAll(async () => {
 }, 30_000);
 
 afterAll(async () => {
+  for (const undo of restore) {
+    undo();
+  }
   await api.close();
   await closeDatabase(app);
   await closeDatabase(cross);
   await database.drop();
 });
+
+/** Set by the run: the next send throws, with a token in everything an error can carry. A channel must never throw; this one is at fault. */
+let throwNext = false;
 
 /** A channel that accepts the tokens in `good` and refuses every other for the token, as the real one's 401. */
 function channel(): Channel {
@@ -174,12 +253,23 @@ function channel(): Channel {
     ...inner,
     checkCredentials: async (from) =>
       good.has(from.accessToken) ? { result: "ok" } : { result: "rejected", code: TOKEN_REJECTED },
-    sendText: (from, to, body) =>
-      inner.sendText(
+    sendText: (from, to, body) => {
+      if (throwNext) {
+        throwNext = false;
+        throw Object.assign(
+          new Error(`the call failed: Bearer ${from.accessToken} ${TOKENS.thrown}`),
+          {
+            code: TOKENS.thrown,
+            cause: new Error(from.accessToken),
+          },
+        );
+      }
+      return inner.sendText(
         { ...from, accessToken: good.has(from.accessToken) ? MOCK_ACCESS_TOKEN : "refused" },
         to,
         body,
-      ),
+      );
+    },
   };
 }
 
@@ -224,13 +314,21 @@ const entering = (token: string, numberId = NUMBER) => ({
   business_account_id: "200000000000001",
   access_token: token,
 });
-/** Keeps the jobs that wait at this moment: a job that was run is no longer a row. */
-let jobsKept = 0;
+/** Keeps the jobs that wait at this moment: a job that was run is no longer a row. Each state of a job is kept once. */
+const jobsKept = new Map<string, { type: string; last_error: string | null }>();
 async function keepJobs(): Promise<void> {
-  const rows = await administrator.query("SELECT * FROM jobs");
+  const rows = await administrator.query<{
+    id: string;
+    type: string;
+    attempts: number;
+    last_error: string | null;
+  }>("SELECT * FROM jobs");
   for (const row of rows.rows) {
-    jobsKept += 1;
-    written.push({ where: "a job as it waited", text: JSON.stringify(row) });
+    const key = `${row.id} ${row.attempts} ${row.last_error}`;
+    if (!jobsKept.has(key)) {
+      jobsKept.set(key, { type: row.type, last_error: row.last_error });
+      written.push({ where: "a job as it waited", text: JSON.stringify(row) });
+    }
   }
 }
 /** Keeps the stored value of the tenants' accounts as they now are. */
@@ -285,7 +383,7 @@ function worker() {
         const outcome = await workOnce(cross, handlers, {
           clock: () => new Date(Date.now() + 120_000),
         });
-        if (outcome === undefined) {
+        if (!(outcome as { ran: boolean }).ran) {
           return;
         }
         written.push({ where: "the worker's job outcome", text: JSON.stringify(outcome) });
@@ -315,37 +413,44 @@ async function arrives(body: string): Promise<void> {
   );
 }
 
-/** Every table a token must not be in, row by row as JSON. `channel_accounts` without the stored value itself, which is where it belongs. */
+/**
+ * Every row of every table, as JSON, but one column: the stored value of
+ * `channel_accounts`, which is where a token belongs. The hint beside it
+ * is searched like the rest and holds no form the search looks for.
+ */
 async function tables(): Promise<{ where: string; text: string }[]> {
+  const names = await administrator.query<{ tablename: string }>(
+    "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1",
+  );
+  expect(names.rows.length).toBeGreaterThan(20);
   const rows: { where: string; text: string }[] = [];
-  for (const [where, sql] of [
-    ["audit_log", "SELECT * FROM audit_log"],
-    ["jobs", "SELECT * FROM jobs"],
-    ["operator_log", "SELECT * FROM operator_log"],
-    ["messages", "SELECT * FROM messages"],
-    ["ai_traces", "SELECT * FROM ai_traces"],
-    [
-      "channel_accounts but its stored value",
-      `SELECT id, tenant_id, channel, receiving_number_id, business_account_id, credentials_id,
-              verified_at, last_check_at, last_check_result, indeterminate_run
-       FROM channel_accounts`,
-    ],
-    ["channel_check_counts", "SELECT * FROM channel_check_counts"],
-  ] as const) {
-    const found = await administrator.query(sql);
+  for (const { tablename } of names.rows) {
+    const found = await administrator.query<{ row: unknown }>(
+      `SELECT to_jsonb(t) - 'credentials_encrypted' AS row FROM "${tablename}" t`,
+    );
     for (const row of found.rows) {
-      rows.push({ where: `a row of ${where}`, text: JSON.stringify(row) });
+      rows.push({ where: `a row of ${tablename}`, text: JSON.stringify(row.row) });
     }
-    // A table the run left empty would be searched for nothing. (A job that ran is gone: `keepJobs` kept them as they waited.)
-    if (where !== "ai_traces" && where !== "jobs") {
-      expect(found.rowCount, where).toBeGreaterThan(0);
-    }
+  }
+  // The tables the case names, and the ones a token is nearest to, are not empty (but `jobs`: `keepJobs` kept those).
+  for (const table of [
+    "audit_log",
+    "operator_log",
+    "messages",
+    "channel_accounts",
+    "channel_check_counts",
+  ]) {
+    expect(
+      rows.some((row) => row.where === `a row of ${table}`),
+      table,
+    ).toBe(true);
   }
   return rows;
 }
 
 describe("E22: the scan", () => {
   test("across a run that enters, checks, is rejected, sends and is refused, nothing written, answered, recorded or queued holds a token in any form, or the ciphertext of a stored value; a planted token is found", async () => {
+    collectOutput();
     const owner = await signIn("owner-a@example.com");
     const stranger = await signIn("owner-b@example.com");
 
@@ -460,38 +565,96 @@ describe("E22: the scan", () => {
       },
     );
 
+    // 5. A fault: the channel's code throws at a send, with a token in the error's message, code and cause.
+    good.add(TOKENS.entered);
+    expect((await call(owner, "PUT", "channel", entering(TOKENS.entered))).status).toBe(200);
+    await keepSealed();
+    await arrives("One more question");
+    throwNext = true;
+    await work();
+    expect(throwNext).toBe(false);
+
     // What is searched, and for what.
     const everything = [...written, ...(await tables())];
     const tokens = Object.values(TOKENS);
-    const needles = [
-      ...tokens.flatMap(formsOf),
-      // The whole stored value, and its ciphertext alone: the part after the last dot.
-      ...[...sealed].flatMap((value) => [value, value.slice(value.lastIndexOf(".") + 1)]),
-    ];
-    expect(sealed.size).toBe(4);
-    expect(jobsKept).toBeGreaterThan(3);
+    const needles = [...tokens.flatMap(formsOf), ...[...sealed].flatMap(formsOfSealed)];
+    expect(sealed.size).toBe(5);
+    // Each kind of job the run queues was seen while it waited, and one after it had failed.
+    const kept = [...jobsKept.values()];
+    for (const type of [
+      "process-conversation",
+      "send-messages",
+      "channel-unverified",
+      "channel-number-held",
+      "operator-alert",
+    ]) {
+      expect(
+        kept.some((job) => job.type === type),
+        type,
+      ).toBe(true);
+    }
+    expect(kept.filter((job) => job.last_error !== null).map((job) => job.type)).toContain(
+      "send-messages",
+    );
+    // Each source gave something to search.
+    for (const where of [
+      "the API's log",
+      "the API's answer",
+      "the worker's report",
+      "the worker's job outcome",
+      "an email the worker sent",
+      "what the operator's command printed",
+      "the error the operator's command ended with",
+      "a job as it waited",
+    ]) {
+      expect(
+        everything.some((piece) => piece.where.startsWith(where)),
+        where,
+      ).toBe(true);
+    }
     expect(everything.length).toBeGreaterThan(40);
     const holding = everything
       .map((piece) => ({ where: piece.where, found: found(piece.text, needles) }))
       .filter((piece) => piece.found.length > 0);
     expect(holding).toEqual([]);
 
-    // The control: the same search finds a token planted in a log line, in each form, and a stored value planted in a job.
-    for (const [index, form] of formsOf(TOKENS.sending).entries()) {
+    // The control. A token of its own, with each form written out here by hand and not by `formsOf`:
+    // the search's own list holds each, and each is found where it is planted, by its own entry.
+    const control = "local-only|control~=0123456789abcdefghij";
+    const byHand = [
+      control,
+      "bG9jYWwtb25seXxjb250cm9sfj0wMTIzNDU2Nzg5YWJjZGVmZ2hpag==",
+      "6c6f63616c2d6f6e6c797c636f6e74726f6c7e3d303132333435363738396162636465666768696a",
+      "6C6F63616C2D6F6E6C797C636F6E74726F6C7E3D303132333435363738396162636465666768696A",
+      "local-only%7Ccontrol~%3D0123456789abcdefghij",
+      "local-only%7Ccontrol%7E%3D0123456789abcdefghij",
+    ];
+    const controlNeedles = formsOf(control);
+    for (const form of byHand) {
+      const at = controlNeedles.indexOf(form);
+      expect(at, form.slice(0, 12)).toBeGreaterThanOrEqual(0);
       const planted = logLine({ service: "worker", level: "error", event: "send-failed" }).replace(
         '"send-failed"',
         JSON.stringify(`send-failed ${form}`),
       );
-      expect(found(planted, needles), `form ${index}`).not.toEqual([]);
+      expect(found(planted, controlNeedles), form.slice(0, 12)).toContain(at);
     }
+    // The token inside a longer text that is then written in base64, each worked out by hand: a bearer header, a JSON body.
+    for (const longer of [
+      "QmVhcmVyIGxvY2FsLW9ubHl8Y29udHJvbH49MDEyMzQ1Njc4OWFiY2RlZmdoaWo=",
+      "eyJhY2Nlc3NfdG9rZW4iOiJsb2NhbC1vbmx5fGNvbnRyb2x+PTAxMjM0NTY3ODlhYmNkZWZnaGlqIn0=",
+    ]) {
+      expect(found(longer, controlNeedles), longer.slice(0, 12)).not.toEqual([]);
+    }
+    // A stored value: its nonce and a piece of its ciphertext are found, each by its own entry.
     const value = [...sealed][0] as string;
+    const sealedNeedles = formsOfSealed(value);
+    const [, , nonce, ciphertext] = value.split(".") as [string, string, string, string];
+    expect(found(JSON.stringify({ note: nonce }), sealedNeedles)).toContain(1);
+    expect(found(JSON.stringify({ note: ciphertext.slice(0, 30) }), sealedNeedles)).toContain(3);
+    // Nothing is found where nothing is: a search that found everything would fail here, and above.
     expect(
-      found(
-        JSON.stringify({ payload: { note: value.slice(value.lastIndexOf(".") + 1) } }),
-        needles,
-      ),
-    ).not.toEqual([]);
-    // And what the run legitimately shows of a token, its last four characters, is not what the search looks for.
-    expect(found("AAAA BBBB CCCC DDDD EEEE FFFF", needles)).toEqual([]);
+      found("AAAA BBBB CCCC DDDD EEEE FFFF GGGG local-only", [...needles, ...controlNeedles]),
+    ).toEqual([]);
   }, 60_000);
 });

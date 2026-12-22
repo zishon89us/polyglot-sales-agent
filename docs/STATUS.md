@@ -1492,18 +1492,27 @@ M0 Inception met its exit criteria on 2026-11-16; see
 - **M4 unit U9, part one, last slice: the scan** (#415; case E22;
   K14). One test runs the API's, the worker's and the operator's own
   code through entering, a rejected entering, a held number, checks, a
-  revoked token, a send and a refused send, the notices and a refused
-  `channel connect`, with six tokens. Every answer and header, every
-  log and report line, every email, what the command printed and the
-  error it ended with, and every row of `audit_log`, `jobs`,
-  `operator_log`, `messages` and `channel_accounts` (but the stored
-  value itself) are searched for each token whole and in part, as a
-  bearer header, in base64, hex and percent-encoded, and for each
-  stored value and its ciphertext. A control plants each form and
-  sees it found. **It runs the three programs' code in one process,
-  not the programs:** what `main.ts` of each writes around that code
-  is held by the end-to-end run, which does not enter credentials at
-  the API.
+  revoked token, a send, a refused send, a send whose channel code
+  throws with a token in the error, the notices and a refused
+  `channel connect`, with seven tokens. It searches every answer and
+  header; what the code writes through the log, report and output it
+  is given, and whatever the process writes to its standard streams
+  or the console meanwhile; every email; the error the command ended
+  with; every job as it waited, one of them after it failed, with its
+  recorded error; and at the end every row of every table, but the
+  one column a token belongs in. It looks for each token whole and in
+  three pieces, in base64 (alone or inside a longer text), hex in
+  either case and both URL encodings, and for each stored value, its
+  nonce, its ciphertext and three pieces of that. A control plants
+  forms written out by hand and sees each found by its own entry.
+  **What it is not:** it runs the three programs' code in one
+  process with a stand-in for the channel. It does not build the
+  bearer header (the adapter's own tests), read the operator's token
+  from the environment, or run a `main.ts`; an error thrown inside a
+  route of the API is answered 503 and written nowhere, so there is
+  nothing of it to search. A piece of a token shorter than the ones
+  searched for, or a token transformed some other way, would not be
+  found.
 - **Part one of U9 is built.** Part two, the daily check, waits for
   decisions row 74 (g); rows 74 (h) to (j) are open too.
 - **M4 unit U18, first part: the setup page, design only** (US-D6's
