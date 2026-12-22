@@ -10,8 +10,10 @@ export {
   type ResultWritten,
   readChannelStatus,
   readCredentials,
+  readUnverifiedNotice,
   type StoreResult,
   storeCredentials,
+  type UnverifiedNotice,
   writeCheckResult,
   writeCheckResultIn,
 } from "./channel.ts";
@@ -80,6 +82,7 @@ export {
   type Queryable,
   type RunOptions,
   type RunOutcome,
+  raiseChannelAlert,
   replaceJob,
   runNextJob,
 } from "./jobs.ts";

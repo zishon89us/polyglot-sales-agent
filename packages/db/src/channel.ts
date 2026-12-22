@@ -349,6 +349,42 @@ export function writeCheckResult(
   );
 }
 
+/** What the handler of a `channel-unverified` notice finds (K19). */
+export type UnverifiedNotice =
+  /** The credentials have been replaced since, or are verified again, or the account is gone. */
+  | { readonly kind: "nothing" }
+  | {
+      readonly kind: "tell";
+      readonly tenantName: string;
+      /** The tenant's notification address, if it has one. */
+      readonly notificationEmail: string | null;
+    };
+
+/**
+ * K19: read by the notice's handler before it tells anybody. The account
+ * must still hold the credentials the notice is about and still be
+ * unverified: an owner who has entered credentials since is not told
+ * that the old ones were refused.
+ */
+export function readUnverifiedNotice(
+  app: Database,
+  tenantId: string,
+  about: { readonly accountId: string; readonly credentialsId: string },
+): Promise<UnverifiedNotice> {
+  return withTenant(poolOf(app), tenantId, async (tx): Promise<UnverifiedNotice> => {
+    const found = await tx.query<{ name: string; notification_email: string | null }>(
+      `SELECT t.name, t.notification_email
+       FROM channel_accounts c JOIN tenants t ON t.id = c.tenant_id
+       WHERE c.id = $1 AND c.tenant_id = $2 AND c.credentials_id = $3 AND c.verified_at IS NULL`,
+      [about.accountId, tenantId, about.credentialsId],
+    );
+    const row = found.rows[0];
+    return row === undefined
+      ? { kind: "nothing" }
+      : { kind: "tell", tenantName: row.name, notificationEmail: row.notification_email };
+  });
+}
+
 export type CheckAllowance =
   | { readonly allowed: true }
   /** Over the limit: when the hour that is being counted ends. */
