@@ -1654,11 +1654,13 @@ describe("a send the channel refuses for the token unverifies the credentials (d
     ["not-authorised", false],
     ["server-error", true],
     ["rate-limited", true],
+    // As the real channel's adapter gives a server's error: the message may have arrived, so the outcome is not known.
+    ["server-error", true, true],
   ] as const)(
     "E18: a send refused as `%s` changes nothing of the credentials",
-    async (code, retryable) => {
+    async (code, retryable, mayHaveArrived?: boolean) => {
       const before = await account();
-      mock.failNextSend(code, retryable);
+      mock.failNextSend(code, retryable, mayHaveArrived ?? false);
       await arrives("Are you open?");
       await work();
       expect(await account()).toEqual(before);

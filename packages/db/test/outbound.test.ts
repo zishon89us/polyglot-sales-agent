@@ -243,6 +243,149 @@ describe("a turn", () => {
   });
 });
 
+describe("a send the channel refused for the token (design note m4-u9, K18)", () => {
+  const TOKEN_REFUSED = { kind: "refused", retryable: false, code: "token-rejected" } as const;
+  const state = async () => ({
+    account: (
+      await administrator.query(
+        "SELECT verified_at IS NOT NULL AS verified, last_check_result FROM channel_accounts WHERE tenant_id = $1",
+        [tenant.a],
+      )
+    ).rows[0],
+    audit: await count("audit_log WHERE action = 'channel.unverified'"),
+    notices: await count("jobs WHERE type = 'channel-unverified'"),
+  });
+  const VERIFIED = { account: { verified: true, last_check_result: "ok" }, audit: 0, notices: 0 };
+  /** A customer of their own, with one reply waiting to be sent; returns what a claim of it gave. */
+  async function waitingFor(phone: string) {
+    serial += 1;
+    await storeInbound(
+      app,
+      tenant.a,
+      NUMBER.a,
+      [
+        {
+          channelMessageId: `wamid.K18-${serial}`,
+          phone,
+          userId: null,
+          kind: "text",
+          body: "hello",
+          sentAt: new Date(),
+        },
+      ],
+      [],
+    );
+    const found = await withTenant(pool, tenant.a, (tx) =>
+      tx.query<{ id: string }>(
+        "SELECT c.id FROM conversations c JOIN contacts p ON p.id = c.contact_id WHERE p.phone = $1",
+        [phone],
+      ),
+    );
+    const conversation = found.rows[0]?.id as string;
+    await answered(conversation, "the reply");
+    const next = await claimNextSend(app, tenant.a, conversation);
+    if (next.kind !== "send" || next.message.sender.credentialsId === null) {
+      throw new Error("nothing to send, or no credentials");
+    }
+    return {
+      message: next.message,
+      credentials: {
+        accountId: next.message.sender.accountId,
+        credentialsId: next.message.sender.credentialsId,
+      },
+    };
+  }
+  beforeEach(async () => {
+    await administrator.query("DELETE FROM audit_log WHERE action LIKE 'channel.%'");
+    await mockCredentials(pool, tenant.a, NUMBER.a);
+    await administrator.query("DELETE FROM audit_log WHERE action LIKE 'channel.%'");
+  });
+  afterAll(async () => {
+    // As the other tests of this file have it: a bare account.
+    await administrator.query(
+      `UPDATE channel_accounts
+       SET business_account_id = NULL, credentials_encrypted = NULL, credentials_id = NULL,
+           token_hint = NULL, verified_at = NULL, last_check_at = NULL, last_check_result = NULL
+       WHERE tenant_id = $1`,
+      [tenant.a],
+    );
+  });
+
+  test("recorded with the credentials it was made with: the message fails and the credentials are unverified, in one transaction", async () => {
+    const { message, credentials } = await waitingFor("+15550150");
+    expect(
+      await recordSend(
+        app,
+        tenant.a,
+        message,
+        TOKEN_REFUSED,
+        undefined,
+        false,
+        undefined,
+        credentials,
+      ),
+    ).toMatchObject({ next: "failed", code: "token-rejected" });
+    expect(await state()).toEqual({
+      account: { verified: false, last_check_result: "rejected" },
+      audit: 1,
+      notices: 1,
+    });
+  });
+
+  test("a call this worker no longer holds unverifies nothing: the result is superseded, and so is what it says of the token", async () => {
+    const { message, credentials } = await waitingFor("+15550151");
+    // The record names a call that is not the one under way: as when the call was taken as lost and made again.
+    expect(
+      await recordSend(
+        app,
+        tenant.a,
+        { id: message.id, attempt: message.attempt + 1 },
+        TOKEN_REFUSED,
+        undefined,
+        false,
+        undefined,
+        credentials,
+      ),
+    ).toBe("superseded");
+    expect(await state()).toEqual(VERIFIED);
+  });
+
+  test.each([
+    ["accepted", { kind: "accepted", channelMessageId: "wamid.K18-accepted" }],
+    ["of an outcome nobody knows", { kind: "unknown" }],
+  ] as const)(
+    "a result that is %s writes nothing of the credentials, whatever the caller passed",
+    async (_what, result) => {
+      const { message, credentials } = await waitingFor("+15550152");
+      await recordSend(app, tenant.a, message, result, undefined, false, undefined, credentials);
+      expect(await state()).toEqual(VERIFIED);
+    },
+  );
+
+  test("E18: five sends of five conversations refused together, each recorded in its own transaction: five messages failed, the credentials unverified once, one audit row, one notice", async () => {
+    const waiting = [];
+    for (const phone of ["+15550160", "+15550161", "+15550162", "+15550163", "+15550164"]) {
+      waiting.push(await waitingFor(phone));
+    }
+    const decided = await Promise.all(
+      waiting.map(({ message, credentials }) =>
+        recordSend(app, tenant.a, message, TOKEN_REFUSED, undefined, false, undefined, credentials),
+      ),
+    );
+    expect(decided.map((one) => (one === "superseded" ? one : one.next))).toEqual(
+      Array.from({ length: 5 }, () => "failed"),
+    );
+    expect(await count("messages WHERE status = 'failed' AND error_code = 'token-rejected'")).toBe(
+      5,
+    );
+    expect(await state()).toEqual({
+      account: { verified: false, last_check_result: "rejected" },
+      audit: 1,
+      notices: 1,
+    });
+  });
+});
+
 describe("a send", () => {
   test("K17: the message is claimed with its tenant's credentials as they are stored: the account, the credentials' identifier, whether verified, and the token still encrypted", async () => {
     const stored = await mockCredentials(pool, tenant.a, NUMBER.a);
