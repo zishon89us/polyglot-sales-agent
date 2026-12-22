@@ -250,6 +250,15 @@ answer 401 with code 190 for a wrong token, as K9 expects.
 | H7 | A tenant enters a number that is another tenant's | D4 | The holder of a working token learns the number is in use here. Each such attempt is a notice to the operator, up to K12's ten an hour |
 | H8 | Code that runs as the application role for a tenant repoints its number or empties its credentials | Column rights keep it from the account's identity and channel; the table keeps one account; the change is not possible for another tenant's row | The role is the API's and the worker's alike: a fault in a pack's tool could do what only an owner should (section 5). **The same code could set the tenant's own count of checks back** (K12): the limit is the code's, not the database's (Gate 4 of the table, G7) |
 | H9 | A channel error that is not about the token stops a healthy tenant answering and emails people | At a send only 401 or code 190 counts (K9); at a check, only a definite 4xx (K8); a stale result is dropped (D10) | A channel that answers 4xx for a passing fault would unverify at a check. The unverifying emails the tenant and the operator; an owner's check or re-entry verifies again, and nobody is emailed for that |
+| H10 | Code that runs as the application role queues notices of its own tenant, many times over | The alert names the job's own tenant, never the payload's; an account of another tenant is not found; a notice about credentials that are verified or replaced says nothing; the name in the email is one line of 60 characters at most | **Not bounded** (Gate 4 of the notices, G1): each `channel-number-held` job is one email to the operator, and each `channel-unverified` job that names the tenant's unverified credentials is one email to the tenant's notification address, which the same role can change and nobody confirms, and one alert. The same role can delete its own queued notice, so that nobody is emailed; the audit row stays. Accepted for now as H8 is: the role is the product's own code. To be decided with the daily check, which adds alerts of its own |
+
+**As built, the notices (Gate 4, G4, G5, G7):** an email is sent at
+least once and at most six times for one notice (a job's runs), not
+"two at most" as E19 has it; an email that failed for good raises the
+alert before the notice's job ends dead, so the operator then gets two
+emails for it; the tenant's email says what must be entered and by
+whom but names no page, because the dashboard has none for credentials
+yet, and it is sent whether or not the dashboard's address is set.
 
 ## 12. What this unit does not do
 

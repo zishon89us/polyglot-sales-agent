@@ -3,13 +3,16 @@
 // worker is the only process that sends; whatever causes an email queues
 // a job.
 //
-// Here too: the owner's invitation. Not here yet: the reset (U4), and the
+// Here too: the owner's invitation, the reset, and the two notices about a
+// tenant's channel credentials (M4 unit U9). Not here yet: the
 // notices to staff (U15), which are still written to the log by
 // `loggingNoticeWriter`.
 
 import { createHash, randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import {
+  CHANNEL_NUMBER_HELD_JOB,
+  CHANNEL_UNVERIFIED_JOB,
   dashboardOrigin,
   INVITATION_EMAIL_JOB,
   type LinkKind,
@@ -23,6 +26,8 @@ import {
   issueLink,
   type Job,
   type JobHandler,
+  raiseChannelAlert,
+  readUnverifiedNotice,
 } from "@polyglot-sales-agent/db";
 import { type EmailSender, emailProblem, logSender } from "@polyglot-sales-agent/email";
 import { type SmtpSettings, smtpSender } from "@polyglot-sales-agent/email/smtp";
@@ -212,6 +217,28 @@ export function alertEmail(about: AlertSubject, job: Job): { subject: string; te
       ].join("\n"),
     };
   }
+  // The two about a tenant's channel (design note m4-u9, K20): the tenant's
+  // identifier and nothing else of it. No name, no number, no token.
+  if (about.kind === "channel-unverified") {
+    return {
+      subject: "Operator alert: the channel refused a tenant's credentials",
+      text: [
+        "The channel refused this tenant's credentials. The assistant cannot send or receive for it until credentials are entered again.",
+        "",
+        `Tenant: ${about.tenantId}`,
+      ].join("\n"),
+    };
+  }
+  if (about.kind === "number-held") {
+    return {
+      subject: "Operator alert: a tenant entered a number another tenant holds",
+      text: [
+        "This tenant entered working credentials for a number another tenant holds. Nothing was stored.",
+        "",
+        `Tenant: ${about.tenantId}`,
+      ].join("\n"),
+    };
+  }
   // An alert this program does not know how to describe is still an alert.
   return {
     subject: "Operator alert",
@@ -350,6 +377,117 @@ export function linkHandler(kind: LinkKind, options: InvitationOptions): JobHand
   };
 }
 
+/**
+ * The tenant's email when its channel credentials stop being verified
+ * (design note m4-u9, K20 and D9): fixed English text. It holds the
+ * business's name and nothing of the credentials, the number or a
+ * customer.
+ */
+export function channelUnverifiedEmail(
+  to: string,
+  tenantName: string,
+  dashboardUrl: string | undefined,
+): { to: string; subject: string; text: string } {
+  const name = inSubject(tenantName);
+  const business = name === "" ? "your business" : name;
+  return {
+    to,
+    subject: `The assistant cannot send or receive for ${business}`,
+    text: [
+      `The messaging channel refused the credentials stored for ${business} on Polyglot Sales Agent.`,
+      "",
+      "The assistant cannot send or receive for it until its channel credentials are entered again.",
+      "An owner of the business can enter them again: the access token, the number's identifier and the business account's identifier. Whoever runs this deployment can do it too.",
+      ...(dashboardUrl === undefined ? [] : ["", `Dashboard: ${dashboardUrl}`]),
+    ].join("\n"),
+  };
+}
+
+export interface ChannelNoticeOptions {
+  /** The application role's: the notice and the account are a tenant's. */
+  readonly app: Database;
+  /** The cross-tenant role's, which alone may queue an alert. */
+  readonly cross: Database;
+  readonly sender: EmailSender;
+  readonly dashboardUrl?: string;
+}
+
+/**
+ * The handler of `channel-unverified` (K19). It first reads the account
+ * in the tenant's scope: credentials replaced or verified since mean
+ * nothing is said. Else the tenant's email, if the tenant has an address
+ * the sender takes, and then the alert.
+ *
+ * **At least once, and at most as often as a job runs:** a run that
+ * stops between the email and the alert, or whose alert the database did
+ * not take, is run again and sends the email again: six emails at most
+ * for one notice. An email that fails for now fails the run, and the
+ * queue tries again; one that failed for good (refused, or its third
+ * try) still raises the alert before the job ends dead, so that somebody
+ * is told. Then the operator gets two emails for the one event: this
+ * alert, and the one every dead job raises. If that failed run is itself
+ * not recorded, the job is taken again and both happen again. A job's
+ * tries count runs that failed before the sender was reached, too
+ * (`sendOnce`).
+ *
+ * **Nothing here bounds how many notices are handled:** the application
+ * role may queue jobs of these two types for its own tenant, and each
+ * one that names the tenant's unverified credentials is an email and an
+ * alert (the note's H10; Gate 4 of this slice, G1).
+ */
+export function channelUnverifiedHandler(options: ChannelNoticeOptions): JobHandler {
+  return async (job) => {
+    const payload = (job.payload ?? {}) as { accountId?: unknown; credentialsId?: unknown };
+    const { accountId, credentialsId } = payload;
+    if (
+      job.tenantId === null ||
+      typeof accountId !== "string" ||
+      !TOKEN_ID.test(accountId) ||
+      typeof credentialsId !== "string" ||
+      !TOKEN_ID.test(credentialsId)
+    ) {
+      throw failure("notice-not-named", true);
+    }
+    const found = await readUnverifiedNotice(options.app, job.tenantId, {
+      accountId,
+      credentialsId,
+    });
+    if (found.kind === "nothing") {
+      return;
+    }
+    const email =
+      found.notificationEmail === null
+        ? undefined
+        : channelUnverifiedEmail(found.notificationEmail, found.tenantName, options.dashboardUrl);
+    // An address the sender would not take is no address: the alert alone.
+    if (email !== undefined && emailProblem(email) === undefined) {
+      try {
+        await sendOnce(options.sender, job, email);
+      } catch (error) {
+        if ((error as { final?: unknown }).final === true) {
+          // If the alert cannot be queued either, the email's failure is still the one recorded, and it is still final.
+          await raiseChannelAlert(options.cross, "channel-unverified", job.tenantId).catch(
+            () => undefined,
+          );
+        }
+        throw error;
+      }
+    }
+    await raiseChannelAlert(options.cross, "channel-unverified", job.tenantId);
+  };
+}
+
+/** The handler of `channel-number-held` (K19): the alert, and no email to anybody. */
+export function channelNumberHeldHandler(options: ChannelNoticeOptions): JobHandler {
+  return async (job) => {
+    if (job.tenantId === null) {
+      throw failure("notice-not-named", true);
+    }
+    // The tenant is the job's own, which the database holds to the queuing tenant; the payload's is not read.
+    await raiseChannelAlert(options.cross, "number-held", job.tenantId);
+  };
+}
+
 /** The email jobs the worker runs, by type. */
 export function emailHandlers(
   options: OperatorAlertOptions & InvitationOptions,
@@ -358,5 +496,7 @@ export function emailHandlers(
     [OPERATOR_ALERT_JOB]: operatorAlertHandler(options),
     [INVITATION_EMAIL_JOB]: linkHandler("invitation", options),
     [RESET_EMAIL_JOB]: linkHandler("reset", options),
+    [CHANNEL_UNVERIFIED_JOB]: channelUnverifiedHandler(options),
+    [CHANNEL_NUMBER_HELD_JOB]: channelNumberHeldHandler(options),
   };
 }

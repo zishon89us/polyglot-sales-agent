@@ -346,13 +346,22 @@ export type AlertSubject =
       readonly channel?: string;
       readonly errorCode?: string;
     }
+  /** The channel refused a tenant's credentials (design note m4-u9, K20). */
+  | { readonly kind: "channel-unverified"; readonly tenantId: string }
+  /** A tenant entered working credentials for a number another tenant holds. */
+  | { readonly kind: "number-held"; readonly tenantId: string }
   | { readonly kind: "unknown" };
 
 const ALERT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Reads what an alert's job points at. Run as the cross-tenant role: an alert belongs to no tenant. */
 export async function alertSubject(db: Database, job: Job): Promise<AlertSubject> {
-  const payload = (job.payload ?? {}) as { jobId?: unknown; unparsedEventId?: unknown };
+  const payload = (job.payload ?? {}) as {
+    jobId?: unknown;
+    unparsedEventId?: unknown;
+    unverifiedTenantId?: unknown;
+    numberHeldTenantId?: unknown;
+  };
   if (typeof payload.jobId === "string" && ALERT_ID.test(payload.jobId)) {
     const found = await poolOf(db).query<{ type: string; last_error: string | null }>(
       "SELECT type, last_error FROM jobs WHERE id = $1",
@@ -378,7 +387,42 @@ export async function alertSubject(db: Database, job: Job): Promise<AlertSubject
       ...(row === undefined ? {} : { channel: row.channel, errorCode: row.error_code }),
     };
   }
+  // The two about a tenant's channel are described from the payload alone:
+  // nothing of an account is read here, and this role could read no credentials.
+  if (typeof payload.unverifiedTenantId === "string" && ALERT_ID.test(payload.unverifiedTenantId)) {
+    return { kind: "channel-unverified", tenantId: payload.unverifiedTenantId };
+  }
+  if (typeof payload.numberHeldTenantId === "string" && ALERT_ID.test(payload.numberHeldTenantId)) {
+    return { kind: "number-held", tenantId: payload.numberHeldTenantId };
+  }
   return { kind: "unknown" };
+}
+
+/** The key of an alert's payload for each thing about a tenant's channel an alert is raised for. */
+const CHANNEL_ALERT_KEY = {
+  "channel-unverified": "unverifiedTenantId",
+  "number-held": "numberHeldTenantId",
+} as const;
+
+/**
+ * Queues an alert about a tenant's channel (design note m4-u9, K19 and
+ * K20). Run as the cross-tenant role, which alone may queue an alert:
+ * the handler of the tenant's own notice calls it. The alert names the
+ * tenant by its identifier and holds nothing else.
+ */
+export async function raiseChannelAlert(
+  db: Database,
+  kind: keyof typeof CHANNEL_ALERT_KEY,
+  tenantId: string,
+): Promise<void> {
+  if (!ALERT_ID.test(tenantId)) {
+    throw new Error("raiseChannelAlert: the tenant is not named by an identifier");
+  }
+  await poolOf(db).query(
+    `INSERT INTO jobs (type, payload, run_at)
+     VALUES ($1, jsonb_build_object($2::text, $3::text), clock_timestamp())`,
+    [OPERATOR_ALERT_JOB, CHANNEL_ALERT_KEY[kind], tenantId],
+  );
 }
 
 /** How many jobs are dead, and how many of those are alerts nobody received. */

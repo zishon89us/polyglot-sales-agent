@@ -1399,6 +1399,21 @@ M0 Inception met its exit criteria on 2026-11-16; see
   account without verified credentials still answers (D7 comes with
   the worker's send). The cross-tenant role keeps, for now, its right
   to insert a bare account, which the operator's command still uses.
+- **M4 unit U9, part one, fourth slice: the two notices, handled**
+  (#415; the note's K19 and K20, D9, case E19). The worker handles
+  `channel-unverified`: it reads the account in the tenant's scope and
+  says nothing if its credentials were replaced or verified since;
+  else it emails the tenant's notification address, if there is one
+  the sender takes, and queues the operator's alert. It handles
+  `channel-number-held` with the alert alone. The alert has two new
+  kinds, each with its own subject and the tenant's identifier, and
+  nothing else of the tenant. An email that failed for good still
+  raises the alert before the notice ends dead. An email is sent
+  at least once and at most six times for one notice. **Nothing
+  queues either notice yet outside tests, and nothing bounds how many
+  the application's own role could queue** (the note's H10; to be
+  decided with the daily check). The tenant's email cannot name a
+  page: the dashboard has none for credentials yet.
 
 ## Next
 
