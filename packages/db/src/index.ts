@@ -17,6 +17,17 @@ export {
   type ConsentTold,
 } from "./consent.ts";
 export {
+  CREDENTIAL_KEYS_SETTING,
+  CREDENTIAL_SECRET_MIN_BYTES,
+  CredentialKeys,
+  type CredentialOwner,
+  type OpenedToken,
+  openToken,
+  readCredentialKeys,
+  sealToken,
+  TOKEN_MAX_BYTES,
+} from "./credentials.ts";
+export {
   EMERGENCY_TEXT_MINUTES,
   HANDOVER_DETACHED_DAYS,
   HANDOVER_SILENCE_HOURS,
