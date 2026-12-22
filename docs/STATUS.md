@@ -1506,6 +1506,15 @@ M0 Inception met its exit criteria on 2026-11-16; see
   the API.
 - **Part one of U9 is built.** Part two, the daily check, waits for
   decisions row 74 (g); rows 74 (h) to (j) are open too.
+- **M4 unit U18, first part: the setup page, design only** (US-D6's
+  screen; `design/notes/m4-u18a-setup-page.md`; decisions row 76).
+  One page, `/setup`: the tenant's state and what is missing, the
+  eight settings, the channel's status, entering credentials and
+  "Check now". An agent sees the facts and no form. The access token
+  is never in the page's state and its field is emptied at every
+  submit; replacing a number is asked for twice. **No code yet:** the
+  note waits for its review's answers and the maintainer's reading.
+  The users screen, the rest of U18, waits for U10.
 
 ## Next
 
