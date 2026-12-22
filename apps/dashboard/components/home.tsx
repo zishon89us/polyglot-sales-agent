@@ -9,7 +9,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { signOut } from "../lib/api.ts";
 import { memory } from "../lib/memory.ts";
-import { messageFor, SIGN_OUT_UNSURE, TOO_MANY } from "../lib/messages.ts";
+import { messageFor, SIGN_OUT_UNSURE } from "../lib/messages.ts";
 import { Notice, useNotice } from "./notice.tsx";
 import { Unknown } from "./unknown.tsx";
 import { UntrustedText } from "./untrusted-text.tsx";
@@ -52,7 +52,7 @@ export function Home() {
     }
     // Too many requests, or the service busy: it did not act, and says when to try.
     if (answer.status === 429 || (answer.status === 503 && answer.code === "busy")) {
-      notice.show(answer.status === 429 ? { text: TOO_MANY, links: [] } : message);
+      notice.show(message);
       return;
     }
     // Anything else, no answer included: the page cannot know whether the API acted.

@@ -541,6 +541,8 @@ describe("what a page does when things are not as it knew them", () => {
     await page.waitForURL(`${origin}/sign-in`);
     await notice(page).waitFor();
     expect(await notice(page).textContent()).toBe(SIGNED_OUT);
+    // The sentence, not the heading the move also focused, is where focus ends.
+    await page.waitForFunction(() => document.activeElement?.id === "notice");
     // Said once: a fresh load of the page does not say it.
     await page.reload();
     await ready(page);
@@ -971,9 +973,18 @@ describe("over the whole run", () => {
     expect(await field(page, "password").getAttribute("type")).toBe("password");
     await page.check('p.show input[type="checkbox"]');
     expect(await field(page, "password").getAttribute("type")).toBe("text");
-    let atSending: string | null = "not asked";
+    // Read inside the page, in the call that makes the request: by the time
+    // the test could ask from outside, the page would have drawn again anyway.
+    await page.evaluate(() => {
+      const send = window.fetch;
+      window.fetch = (...given) => {
+        document.body.dataset["typeAtSend"] =
+          document.getElementById("field-password")?.getAttribute("type") ?? "none";
+        window.fetch = send;
+        return send(...given);
+      };
+    });
     const refused = async (route: Route) => {
-      atSending = await field(page, "password").getAttribute("type");
       await route.fulfill({
         status: 401,
         contentType: "application/problem+json",
@@ -984,7 +995,7 @@ describe("over the whole run", () => {
     await submit(page).click();
     await notice(page).waitFor();
     await page.unroute("**/api/v1/auth/sign-in", refused);
-    expect(atSending).toBe("password");
+    expect(await page.evaluate(() => document.body.dataset["typeAtSend"])).toBe("password");
     expect(await page.isChecked('p.show input[type="checkbox"]')).toBe(false);
 
     // The API says nothing twice: the second time the sentence takes focus.
@@ -998,10 +1009,24 @@ describe("over the whole run", () => {
     await page.goto(`${origin}/`);
     await page.waitForSelector('[data-state="unknown"]');
     expect(await page.evaluate(() => document.activeElement?.className)).not.toContain("notice");
+    await page.unroute("**/api/v1/session", silent);
+    // While the question is out the page says so and offers no button to press again.
+    let answer: () => void = () => undefined;
+    const waited = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const slow = async (route: Route) => {
+      await waited;
+      await silent(route);
+    };
+    await page.route("**/api/v1/session", slow);
     await page.click('button:has-text("Try again")');
+    await page.waitForSelector('[data-state="asking"]');
+    expect(await page.locator('button:has-text("Try again")').count()).toBe(0);
+    answer();
     await page.waitForFunction(() => document.activeElement?.classList.contains("notice") === true);
     expect(await page.textContent('[data-state="unknown"] p')).toBe(GENERIC);
-    await page.unroute("**/api/v1/session", silent);
+    await page.unroute("**/api/v1/session", slow);
 
     // Somebody signed in, by the test's word; signing out gets no answer, then a busy service.
     const somebody = async (route: Route) =>
@@ -1032,6 +1057,18 @@ describe("over the whole run", () => {
     );
     expect(page.url()).toBe(`${origin}/`);
     await page.unroute("**/api/v1/auth/sign-out", busy);
+    const many = async (route: Route) =>
+      route.fulfill({
+        status: 429,
+        contentType: "application/problem+json",
+        body: JSON.stringify({ status: 429, code: "rate-limited" }),
+      });
+    await page.route("**/api/v1/auth/sign-out", many);
+    await page.click('button:has-text("Sign out")');
+    await page.waitForFunction(
+      () => document.getElementById("notice")?.textContent?.startsWith("Too many") === true,
+    );
+    await page.unroute("**/api/v1/auth/sign-out", many);
     await page.unroute("**/api/v1/session", somebody);
   });
 

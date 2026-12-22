@@ -11,14 +11,15 @@ export function Unknown({
   asks,
   onAgain,
 }: {
-  /** How many answers this showing of the page has had: more than one means "Try again" failed again. */
+  /** How many answers this page has had since it was mounted: more than one means this is not its first. */
   readonly asks: number;
   readonly onAgain: () => Promise<void>;
 }) {
   const ref = useRef<HTMLParagraphElement | null>(null);
   useEffect(() => {
-    // After "Try again" the button was gone while the question was out, and
-    // focus with it: it goes to the sentence, which says it failed again.
+    // Not the page's first answer: "Try again" failed again, or a page shown
+    // again or told its session was out of date could not learn who is signed
+    // in. Whatever had focus is gone, so focus goes to the sentence.
     if (asks > 1) {
       ref.current?.focus();
     }
