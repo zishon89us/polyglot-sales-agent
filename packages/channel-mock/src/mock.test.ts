@@ -185,8 +185,25 @@ describe("the mock channel", () => {
     });
     expect(await channel.sendText({ ...FROM, accessToken: "" }, CUSTOMER, "x")).toMatchObject({
       accepted: false,
-      code: "not-authorised",
+      code: "token-rejected",
     });
+    expect(channel.sent).toEqual([]);
+  });
+
+  test("a check of credentials: its one token is ok, any other is rejected as the token's, and a test can say what the next one answers, once", async () => {
+    const channel = createMockChannel();
+    expect(await channel.checkCredentials(FROM)).toEqual({ result: "ok" });
+    expect(await channel.checkCredentials({ ...FROM, accessToken: "another" })).toEqual({
+      result: "rejected",
+      code: "token-rejected",
+    });
+    channel.answerNextCheck({ result: "indeterminate", code: "timeout" });
+    expect(await channel.checkCredentials(FROM)).toEqual({
+      result: "indeterminate",
+      code: "timeout",
+    });
+    expect(await channel.checkCredentials(FROM)).toEqual({ result: "ok" });
+    expect(channel.checks).toHaveLength(4);
     expect(channel.sent).toEqual([]);
   });
 

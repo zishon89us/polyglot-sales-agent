@@ -15,6 +15,7 @@ import {
   type SendButton,
   type SendFrom,
   type SendResult,
+  TOKEN_REJECTED,
 } from "@polyglot-sales-agent/channel";
 
 /**
@@ -57,8 +58,11 @@ function failure(code: string, retryable: boolean): SendResult {
   return { accepted: false, retryable, mayHaveArrived: MAY_HAVE_ARRIVED.has(code), code };
 }
 
+/** Meta's code for an access token that is not valid (design note m4-u9, section 2; read 2026-12-22). */
+export const INVALID_TOKEN_CODE = 190;
+
 /** The answer as JSON, or undefined if it is not JSON or is larger than any real answer. */
-async function answerOf(response: Response): Promise<unknown> {
+export async function answerOf(response: Response): Promise<unknown> {
   try {
     const reader = response.body?.getReader();
     if (reader === undefined) {
@@ -190,10 +194,16 @@ async function post(
   if (response.status >= 500 || response.status === 408) {
     return failure("server-error", true);
   }
-  if (response.status === 401 || response.status === 403) {
+  // After the two above, as before: an answer of those kinds that names
+  // code 190 says nothing certain about the token.
+  const code = (answer as { error?: { code?: unknown } } | undefined)?.error?.code;
+  if (response.status === 401 || code === INVALID_TOKEN_CODE) {
+    // The token itself was refused, and only this says so (design note m4-u9, K9).
+    return failure(TOKEN_REJECTED, false);
+  }
+  if (response.status === 403) {
     return failure("not-authorised", false);
   }
-  const code = (answer as { error?: { code?: unknown } } | undefined)?.error?.code;
   return failure(
     typeof code === "number" && Number.isSafeInteger(code) && code >= 0
       ? `meta-${code}`

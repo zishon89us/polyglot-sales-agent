@@ -1,9 +1,11 @@
 import type { Channel } from "@polyglot-sales-agent/channel";
 import { singleHeader } from "@polyglot-sales-agent/channel";
+import { checkCredentials } from "./check.ts";
 import { parseWebhook } from "./parse.ts";
 import { type SendOptions, sendButtons, sendText, WHATSAPP_LIMITS } from "./send.ts";
 import { SIGNATURE_HEADER, verifySignature } from "./signature.ts";
 
+export { CHECK_TIMEOUT_MS, checkCredentials } from "./check.ts";
 export { parseWebhook } from "./parse.ts";
 export {
   DEFAULT_SEND_TIMEOUT_MS,
@@ -61,5 +63,6 @@ export function createWhatsAppChannel(options: WhatsAppOptions): Channel {
     limits: WHATSAPP_LIMITS,
     sendText: (from, to, body) => sendText(options, from, to, body),
     sendButtons: (from, to, body, buttons) => sendButtons(options, from, to, body, buttons),
+    checkCredentials: (from) => checkCredentials(options, from),
   };
 }

@@ -5,8 +5,10 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { channelContract } from "@polyglot-sales-agent/channel/contract";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
+  CHECK_TIMEOUT_MS,
+  checkCredentials,
   createWhatsAppChannel,
   parseWebhook,
   registrationChallenge,
@@ -801,15 +803,55 @@ describe("sendText", () => {
   });
 
   test.each([
+    // Design note m4-u9, K9 and case E6: only 401, or an error of code 190,
+    // says the token itself was refused.
     [
       401,
       { error: { code: 190 } },
-      { retryable: false, mayHaveArrived: false, code: "not-authorised" },
+      { retryable: false, mayHaveArrived: false, code: "token-rejected" },
+    ],
+    [401, "not json", { retryable: false, mayHaveArrived: false, code: "token-rejected" }],
+    [
+      401,
+      { error: { code: 10 } },
+      { retryable: false, mayHaveArrived: false, code: "token-rejected" },
+    ],
+    [
+      400,
+      { error: { code: 190 } },
+      { retryable: false, mayHaveArrived: false, code: "token-rejected" },
+    ],
+    [
+      403,
+      { error: { code: 190 } },
+      { retryable: false, mayHaveArrived: false, code: "token-rejected" },
     ],
     [
       403,
       { error: { code: 10 } },
       { retryable: false, mayHaveArrived: false, code: "not-authorised" },
+    ],
+    [403, "not json", { retryable: false, mayHaveArrived: false, code: "not-authorised" }],
+    [
+      400,
+      { error: { code: "190" } },
+      { retryable: false, mayHaveArrived: false, code: "rejected" },
+    ],
+    // An answer classed before that: code 190 under it changes nothing.
+    [
+      429,
+      { error: { code: 190 } },
+      { retryable: true, mayHaveArrived: false, code: "rate-limited" },
+    ],
+    [
+      500,
+      { error: { code: 190 } },
+      { retryable: true, mayHaveArrived: true, code: "server-error" },
+    ],
+    [
+      408,
+      { error: { code: 190 } },
+      { retryable: true, mayHaveArrived: true, code: "server-error" },
     ],
     [
       400,
@@ -1025,12 +1067,18 @@ describe("sendText", () => {
 });
 
 channelContract("whatsapp", async () => {
-  const stub = (async (_url: string, init: RequestInit) => {
+  const stub = (async (url: string, init: RequestInit) => {
     const good =
       (init.headers as Record<string, string>)["authorization"] === "Bearer synthetic-token";
-    return good
-      ? new Response(JSON.stringify({ messages: [{ id: "wamid.SYNTHETIC0301" }] }), { status: 200 })
-      : new Response(JSON.stringify({ error: { code: 190 } }), { status: 401 });
+    if (!good) {
+      return new Response(JSON.stringify({ error: { code: 190 } }), { status: 401 });
+    }
+    // A check reads the number by its identifier; a send posts a message.
+    return init.method === "GET"
+      ? new Response(JSON.stringify({ id: new URL(url).pathname.split("/")[2] }), { status: 200 })
+      : new Response(JSON.stringify({ messages: [{ id: "wamid.SYNTHETIC0301" }] }), {
+          status: 200,
+        });
   }) as unknown as typeof fetch;
   const channel = createWhatsAppChannel({
     appSecrets: [SECRET],
@@ -1068,4 +1116,140 @@ channelContract("whatsapp", async () => {
       return { rawBody: raw, headers: { [SIGNATURE_HEADER]: sign(raw, SECRET) } };
     },
   };
+});
+
+describe("checkCredentials (design note m4-u9, K6 to K8; case E5)", () => {
+  const from = { receivingNumberId: "100000000000002", accessToken: "synthetic-local-only-token" };
+  const options = { baseUrl: "https://channel.invalid", apiVersion: "v27.0" };
+  function answering(status: number, body: unknown, headers: Record<string, string> = {}) {
+    const calls: { url: string; init: RequestInit }[] = [];
+    const stub = (async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return new Response(typeof body === "string" ? body : JSON.stringify(body), {
+        status,
+        headers,
+      });
+    }) as unknown as typeof fetch;
+    return { calls, stub };
+  }
+
+  test("one GET of the number by its identifier, with the token as a bearer, never following a redirect; a 200 that names the number is ok", async () => {
+    const { calls, stub } = answering(200, { id: "100000000000002" });
+    expect(await checkCredentials({ ...options, fetch: stub }, from)).toEqual({ result: "ok" });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe("https://channel.invalid/v27.0/100000000000002?fields=id");
+    expect(calls[0]?.init.method).toBe("GET");
+    expect(calls[0]?.init.headers).toEqual({ authorization: "Bearer synthetic-local-only-token" });
+    expect(calls[0]?.init.redirect).toBe("manual");
+    expect(calls[0]?.init.body).toBeUndefined();
+    expect(calls[0]?.init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  test.each([
+    [401, { error: { code: 190 } }, { result: "rejected", code: "token-rejected" }],
+    [401, "not json", { result: "rejected", code: "token-rejected" }],
+    [400, { error: { code: 100 } }, { result: "rejected", code: "refused" }],
+    [400, { error: { code: 190 } }, { result: "rejected", code: "refused" }],
+    [403, { error: { code: 10 } }, { result: "rejected", code: "refused" }],
+    [404, { error: { code: 100, error_subcode: 33 } }, { result: "rejected", code: "refused" }],
+    [410, "", { result: "rejected", code: "refused" }],
+    [408, "", { result: "indeterminate", code: "server-error" }],
+    [429, { error: { code: 4 } }, { result: "indeterminate", code: "rate-limited" }],
+    [500, { error: { code: 190 } }, { result: "indeterminate", code: "server-error" }],
+    [503, "", { result: "indeterminate", code: "server-error" }],
+    [200, "not json", { result: "indeterminate", code: "bad-response" }],
+    [200, {}, { result: "indeterminate", code: "bad-response" }],
+    [200, { id: "100000000000003" }, { result: "indeterminate", code: "bad-response" }],
+    [200, { id: 100000000000002 }, { result: "indeterminate", code: "bad-response" }],
+    [200, { id: ["100000000000002"] }, { result: "indeterminate", code: "bad-response" }],
+    [201, { id: "100000000000002" }, { result: "indeterminate", code: "bad-response" }],
+    [204, "", { result: "indeterminate", code: "bad-response" }],
+  ])("an answer of %s %j is %j", async (status, body, expected) => {
+    const { stub } = answering(status, status === 204 ? null : body);
+    const stubbed =
+      status === 204
+        ? ((async () => new Response(null, { status: 204 })) as unknown as typeof fetch)
+        : stub;
+    expect(await checkCredentials({ ...options, fetch: stubbed }, from)).toEqual(expected);
+  });
+
+  test.each([301, 302, 307, 308])(
+    "a redirect (%s) is not followed and is indeterminate: the token goes to no other address",
+    async (status) => {
+      const { calls, stub } = answering(status, "", { location: "https://elsewhere.invalid/x" });
+      expect(await checkCredentials({ ...options, fetch: stub }, from)).toEqual({
+        result: "indeterminate",
+        code: "redirected",
+      });
+      expect(calls).toHaveLength(1);
+    },
+  );
+
+  test("no answer in time, and a connection that fails, are indeterminate; the error's own words, which can hold the address and the token, are not given", async () => {
+    const failing = (error: Error) =>
+      (async () => {
+        throw error;
+      }) as unknown as typeof fetch;
+    const timedOut = Object.assign(new Error("Bearer synthetic-local-only-token timed out"), {
+      name: "TimeoutError",
+    });
+    const first = await checkCredentials({ ...options, fetch: failing(timedOut) }, from);
+    expect(first).toEqual({ result: "indeterminate", code: "timeout" });
+    const second = await checkCredentials(
+      { ...options, fetch: failing(new TypeError("fetch failed: synthetic-local-only-token")) },
+      from,
+    );
+    expect(second).toEqual({ result: "indeterminate", code: "network" });
+    expect(JSON.stringify([first, second])).not.toContain("synthetic");
+  });
+
+  test("the wait is five seconds, whatever a send's is, and it is the wait the call is given", async () => {
+    expect(CHECK_TIMEOUT_MS).toBe(5_000);
+    const asked = vi.spyOn(AbortSignal, "timeout");
+    try {
+      const { calls, stub } = answering(200, { id: from.receivingNumberId });
+      await checkCredentials({ ...options, fetch: stub }, from);
+      expect(asked.mock.calls).toEqual([[5_000]]);
+      expect(calls[0]?.init.signal).toBe(asked.mock.results[0]?.value);
+    } finally {
+      asked.mockRestore();
+    }
+  });
+
+  test.each([
+    ["", "bad-sender"],
+    ["12a", "bad-sender"],
+    ["123/../456", "bad-sender"],
+    ["1".repeat(33), "bad-sender"],
+  ])("a number's identifier of %j makes no call", async (receivingNumberId, code) => {
+    const { calls, stub } = answering(200, { id: receivingNumberId });
+    expect(
+      await checkCredentials({ ...options, fetch: stub }, { ...from, receivingNumberId }),
+    ).toEqual({ result: "rejected", code });
+    expect(calls).toHaveLength(0);
+  });
+
+  test.each(["", "two words", "line\nbreak", `caf${String.fromCodePoint(0xe9)}`])(
+    "a token of %j, which cannot be put in a header, makes no call",
+    async (accessToken) => {
+      const { calls, stub } = answering(200, { id: from.receivingNumberId });
+      expect(await checkCredentials({ ...options, fetch: stub }, { ...from, accessToken })).toEqual(
+        { result: "rejected", code: "bad-credentials" },
+      );
+      expect(calls).toHaveLength(0);
+    },
+  );
+
+  test("the channel made by createWhatsAppChannel checks with its own address and version", async () => {
+    const { calls, stub } = answering(200, { id: "100000000000002" });
+    const channel = createWhatsAppChannel({
+      appSecrets: ["synthetic-app-secret"],
+      baseUrl: "https://channel.invalid",
+      apiVersion: "v27.0",
+      timeoutMs: 1_000,
+      fetch: stub,
+    });
+    expect(await channel.checkCredentials(from)).toEqual({ result: "ok" });
+    expect(calls[0]?.url).toBe("https://channel.invalid/v27.0/100000000000002?fields=id");
+  });
 });

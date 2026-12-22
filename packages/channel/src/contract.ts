@@ -10,6 +10,7 @@ import {
   type Headers,
   type SendButton,
   type SendFrom,
+  TOKEN_REJECTED,
 } from "./index.ts";
 
 export interface SignedWebhook {
@@ -327,11 +328,21 @@ export function channelContract(name: string, subject: () => Promise<ContractSub
         { phone: "+15550142", userId: null },
         "hello",
       );
+      // The one refusal that says the token itself was refused (design note m4-u9, K9).
       expect(refused).toEqual({
         accepted: false,
         retryable: false,
         mayHaveArrived: false,
-        code: expect.any(String),
+        code: TOKEN_REJECTED,
+      });
+    });
+
+    test("a check of credentials says ok for what a send would be accepted with, and rejects another token as the token's", async () => {
+      const { channel, from } = await subject();
+      expect(await channel.checkCredentials(from)).toEqual({ result: "ok" });
+      expect(await channel.checkCredentials({ ...from, accessToken: "not-the-token" })).toEqual({
+        result: "rejected",
+        code: TOKEN_REJECTED,
       });
     });
   });

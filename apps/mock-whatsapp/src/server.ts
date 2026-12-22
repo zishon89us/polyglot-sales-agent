@@ -385,6 +385,35 @@ export function createMockWhatsApp(options: MockOptions): FastifyInstance {
     },
   );
 
+  // Reading a number by its identifier, which is how credentials are checked
+  // (design note m4-u9, K6 to K8, and its section 2 for what is assumed of
+  // the real channel). This stand-in knows every number, as its sends do:
+  // any identifier of digits is answered for its one token.
+  //
+  // What a test injects with /mock/fail-next is one queue for sends and
+  // checks alike: whichever comes next uses it. No HEAD route is made for
+  // this path, which would use one up unasked.
+  app.get<{ Params: { version: string; phoneNumberId: string } }>(
+    "/:version/:phoneNumberId",
+    { exposeHeadRoute: false },
+    async (request, reply) => {
+      if (
+        !/^v[0-9]{1,3}\.[0-9]{1,2}$/.test(request.params.version) ||
+        !/^[0-9]{1,32}$/.test(request.params.phoneNumberId)
+      ) {
+        return reply.code(404).send(graphError(2500, "Unknown path components"));
+      }
+      if (request.headers.authorization !== `Bearer ${options.accessToken}`) {
+        return reply.code(401).send(graphError(190, "Invalid OAuth access token"));
+      }
+      const failure = failures.shift();
+      if (failure !== undefined) {
+        return reply.code(failure.status).send(graphError(failure.code, "Injected by the test"));
+      }
+      return reply.code(200).send({ id: request.params.phoneNumberId });
+    },
+  );
+
   // Everything under /mock is this tool's own, not an imitation of anything.
   app.get("/mock/sent", async () => ({ sent }));
 

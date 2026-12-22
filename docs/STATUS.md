@@ -1372,6 +1372,17 @@ M0 Inception met its exit criteria on 2026-11-16; see
   yet:** no process reads the setting, no table holds such a value.
   The rest of part one (the table, the check, the routes, the worker's
   send, the operator's command) follows.
+- **M4 unit U9, part one, second slice: the check, and the send's
+  refusal of a token** (#415; the note's K6 to K9, cases E5 and E6).
+  The channel's interface gains `checkCredentials`: one GET of the
+  number by its identifier, five seconds, never following a redirect,
+  answered `ok`, `rejected` or `indeterminate` with a fixed code. A
+  send now says `token-rejected` only for HTTP 401 or an error of code
+  190; a 403 without it stays `not-authorised`. The mock channel and
+  `mock-whatsapp` do the same, and the channels' contract holds both.
+  **Nothing calls the check yet,** and nothing acts on
+  `token-rejected`. What the real channel answers is assumed (the
+  note's section 2), not tried.
 
 ## Next
 
