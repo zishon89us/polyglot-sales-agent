@@ -2,11 +2,13 @@
 
 // The page a link in an email opens: a reset, or an invitation (design
 // note m4-u7, sections 4 and 5). The token is the address's fragment. It
-// is read once, taken out of the address bar as soon as the script runs, held in this
-// component's state and sent only in the body of this page's one call.
+// is read once, taken out of the address bar as soon as the script runs,
+// held in a variable of this component, sent only in the body of this
+// page's one call, and let go once it has been spent.
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { acceptInvitation, confirmReset } from "../lib/api.ts";
 import { DONE, messageFor, NOT_COMPLETE, PASSWORD_RULE, tokenOf } from "../lib/messages.ts";
 import { describedBy, Notice, useNotice } from "./notice.tsx";
@@ -17,15 +19,17 @@ export function LinkForm({ kind }: { readonly kind: "reset" | "invitation" }) {
   const form = useForm();
   const notice = useNotice();
   const [shown, setShown] = useState(false);
-  // "waiting": the script has not read the address yet. Then the token, or none.
-  const [token, setToken] = useState<string | "waiting" | undefined>("waiting");
+  // "waiting": the script has not read the address yet. Then whether it held a token.
+  const [link, setLink] = useState<"waiting" | "held" | "none">("waiting");
+  const token = useRef<string | undefined>(undefined);
   const [done, setDone] = useState(false);
   const [dead, setDead] = useState(false);
 
   const { clear } = notice;
   useEffect(() => {
     const read = (): void => {
-      setToken(tokenOf(window.location.hash));
+      token.current = tokenOf(window.location.hash);
+      setLink(token.current === undefined ? "none" : "held");
       // K3: out of the tab's history entry, to a path written out here.
       // The entry's state is the framework's and stays: without it Back
       // changes the address and not the page.
@@ -51,28 +55,33 @@ export function LinkForm({ kind }: { readonly kind: "reset" | "invitation" }) {
   }, [kind, clear]);
 
   const send = async (fields: HTMLFormElement): Promise<void> => {
-    if (token === undefined || token === "waiting") {
+    const held = token.current;
+    if (held === undefined) {
       return;
     }
-    setShown(false);
+    // R12: the field is a password field again before anything is sent.
+    flushSync(() => setShown(false));
     const password = typed(fields, "password");
     const answer =
       kind === "reset"
-        ? await confirmReset(token, password)
-        : await acceptInvitation(token, password);
+        ? await confirmReset(held, password)
+        : await acceptInvitation(held, password);
     if (answer.status === 204) {
+      // Spent: nothing of it is kept.
+      token.current = undefined;
       setDone(true);
       notice.show({ text: DONE[kind], links: ["sign-in"] }, "done");
       return;
     }
     const message = messageFor(kind, answer);
     if (message.noForm === true) {
+      token.current = undefined;
       setDead(true);
     }
     notice.show(message);
   };
 
-  if (token === undefined) {
+  if (link === "none") {
     return (
       <p className="notice notice-refused" data-kind="refused">
         {NOT_COMPLETE}
@@ -103,7 +112,7 @@ export function LinkForm({ kind }: { readonly kind: "reset" | "invitation" }) {
       <ShowPassword shown={shown} onShown={setShown} />
       <button
         type="submit"
-        disabled={!form.ready || token === "waiting"}
+        disabled={!form.ready || link === "waiting"}
         aria-disabled={form.sending ? true : undefined}
       >
         {form.sending ? "Saving…" : "Set the password"}

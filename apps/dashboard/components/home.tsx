@@ -9,14 +9,15 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { signOut } from "../lib/api.ts";
 import { memory } from "../lib/memory.ts";
-import { GENERIC, messageFor, STILL_SIGNED_IN } from "../lib/messages.ts";
+import { messageFor, SIGN_OUT_UNSURE, TOO_MANY } from "../lib/messages.ts";
 import { Notice, useNotice } from "./notice.tsx";
+import { Unknown } from "./unknown.tsx";
 import { UntrustedText } from "./untrusted-text.tsx";
 import { useSession } from "./use-session.ts";
 
 export function Home() {
   const router = useRouter();
-  const { who, ask, ended } = useSession();
+  const { who, asks, ask, ended } = useSession();
   const notice = useNotice();
   const [leaving, setLeaving] = useState(false);
 
@@ -24,16 +25,7 @@ export function Home() {
     return <p data-state="asking">Loading.</p>;
   }
   if (who.state === "unknown") {
-    return (
-      <div data-state="unknown">
-        <p className="notice notice-refused" data-kind="refused">
-          {GENERIC}
-        </p>
-        <button type="button" onClick={() => void ask()}>
-          Try again
-        </button>
-      </div>
-    );
+    return <Unknown asks={asks} onAgain={ask} />;
   }
 
   const leave = async (): Promise<void> => {
@@ -45,7 +37,6 @@ export function Home() {
     setLeaving(false);
     if (answer.status === 204) {
       memory.forget();
-      memory.moving();
       router.replace("/sign-in");
       return;
     }
@@ -59,7 +50,13 @@ export function Home() {
       notice.show(message);
       return;
     }
-    notice.show({ text: STILL_SIGNED_IN, links: [] });
+    // Too many requests, or the service busy: it did not act, and says when to try.
+    if (answer.status === 429 || (answer.status === 503 && answer.code === "busy")) {
+      notice.show(answer.status === 429 ? { text: TOO_MANY, links: [] } : message);
+      return;
+    }
+    // Anything else, no answer included: the page cannot know whether the API acted.
+    notice.show({ text: SIGN_OUT_UNSURE, links: [] });
   };
 
   return (

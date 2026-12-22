@@ -172,7 +172,8 @@ framework's prefetch of a link sends none.
   message:** its element can take focus (`tabIndex={-1}`) and is
   focused. No live role in either case: focus is what makes a screen
   reader say it, once. After a move to another page, focus goes to
-  that page's `<h1>`.
+  that page's `<h1>`: a move the code makes or a link of the dashboard
+  alike (the heading of the page a load opens is left alone).
 - Each page has its own `<title>` and one `<h1>`.
 - At 360 pixels wide no page scrolls sideways, with the longest
   message showing.
@@ -285,3 +286,33 @@ not claim); `README.md` (how to get a first owner signed in on the
 local stack); the traceability table's rows for US-D1 and US-D10; ADR
 0008's confirmation that a sign-in through the dashboard is counted
 against the browser's address.
+
+## 10. Changed after the Gate 4 review (#411)
+
+- **Signing out that gets no answer, or an answer that says nothing of
+  what the API did,** now says "Signing out may not have worked. Try
+  again.": the page cannot know. A busy service and too many requests
+  get their own sentences, as on every page. The sentence "You are
+  still signed in" is gone: it claimed what the page could not know.
+- **"Try again"** shows "Loading." while the question is out, so it
+  cannot be pressed twice; an answer to an older question is dropped;
+  a second failure puts focus on the sentence.
+- **A link's token is held in a variable of the component, not in its
+  state, and is let go once it is spent** (a 204, or a link that can no
+  longer be used).
+- **A shown password is a password field again before the request
+  leaves** (R12): the change is flushed to the page first. J21 reads
+  the field's type at the moment the request is made.
+- **An empty password with an address is a counted attempt** and
+  answers as a wrong one does: R11 leaves every check to the API, and
+  the API does not refuse an empty password as a body. The sentence
+  "Enter your email address and your password." of section 4 is reached
+  only for a password the API cannot read at all.
+- **What NFR-P4's three seconds bound** in J10 is the largest paint,
+  which on both pages is text the server sends. What a signed-in person
+  can use on `/` comes after the script and one call, at about 3.3
+  seconds on the slowed line; nothing asserts that.
+- **The browser cases run the operator's commands through a script of
+  `tools/`** (`journey-setup.sh`), as `dev-setup.sh` does. ADR 0011's
+  rule is that no route can run them; a test that sets a tenant up as
+  an operator would is not a route.

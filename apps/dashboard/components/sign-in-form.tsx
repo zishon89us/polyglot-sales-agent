@@ -4,6 +4,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { signIn } from "../lib/api.ts";
 import { memory } from "../lib/memory.ts";
 import { messageFor, SIGNED_OUT } from "../lib/messages.ts";
@@ -25,11 +26,11 @@ export function SignInForm() {
   }, [show]);
 
   const send = async (fields: HTMLFormElement): Promise<void> => {
-    setShown(false);
+    // R12: the field is a password field again before anything is sent.
+    flushSync(() => setShown(false));
     const { answer, session } = await signIn(typed(fields, "email"), typed(fields, "password"));
     if (session !== undefined) {
       memory.keep(session);
-      memory.moving();
       router.replace("/");
       return;
     }

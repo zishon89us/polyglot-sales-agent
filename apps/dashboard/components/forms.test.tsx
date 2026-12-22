@@ -1,6 +1,9 @@
-// Each form as the server sends it, before any script has run (design note
+// Each form's markup before any of its effects has run (design note
 // m4-u7, rules R9 to R12): it cannot be submitted by the browser itself,
 // it asks the browser for no check of its own, and no field holds a value.
+// For the three forms anybody may open, this is what the server sends. The
+// two that need somebody signed in are rendered here as they are once the
+// API has answered; the server sends "Loading." for those.
 
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
@@ -10,12 +13,14 @@ vi.mock("next/navigation", () => ({
 }));
 // The two pages that need somebody signed in show no form until the API
 // has answered; here it has, so that their form's markup can be read.
+const answered = vi.hoisted(() => ({ state: "in" as "in" | "unknown" | "asking" }));
 vi.mock("./use-session.ts", () => ({
   useSession: () => ({
-    who: {
-      state: "in",
-      session: { email: "owner@example.com", role: "owner", csrfToken: "t" },
-    },
+    who:
+      answered.state === "in"
+        ? { state: "in", session: { email: "owner@example.com", role: "owner", csrfToken: "t" } }
+        : { state: answered.state },
+    asks: 1,
     ask: async () => undefined,
     ended: () => false,
   }),
@@ -39,7 +44,7 @@ const tags = (markup: string, tag: string): string[] =>
 const attribute = (tag: string, name: string): string | undefined =>
   new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
 
-describe.each(Object.entries(FORMS))("the %s form, as the server sends it", (name, render) => {
+describe.each(Object.entries(FORMS))("the %s form, before any effect has run", (name, render) => {
   const markup = renderToStaticMarkup(render());
 
   test("R10: it posts, has one submit button, which is disabled, and no button without a type", () => {
@@ -114,6 +119,28 @@ describe("the rule of a new password is under its field from the start", () => {
     const field = name === "password" ? "new_password" : "password";
     expect(markup).toContain(`<p id="hint-${field}" class="hint">At least 12 characters.</p>`);
     expect(markup).toMatch(new RegExp(`id="field-${field}"[^>]*aria-describedby="hint-${field}"`));
+  });
+});
+
+describe.each([
+  ["the page that says who is signed in", () => <Home />],
+  ["the change of password", () => <PasswordForm />],
+])("%s, when the API has not said who is signed in", (_name, render) => {
+  test("R7: before the answer, nothing of a person; without one, the generic sentence and a button that is no form's", () => {
+    try {
+      answered.state = "asking";
+      const waiting = renderToStaticMarkup(render());
+      expect(waiting).toBe('<p data-state="asking">Loading.</p>');
+      answered.state = "unknown";
+      const markup = renderToStaticMarkup(render());
+      expect(markup).toContain("The service could not answer. Try again.");
+      expect(markup).not.toContain("owner@example.com");
+      expect(tags(markup, "form")).toEqual([]);
+      expect(tags(markup, "input")).toEqual([]);
+      expect(tags(markup, "button").map((button) => attribute(button, "type"))).toEqual(["button"]);
+    } finally {
+      answered.state = "in";
+    }
   });
 });
 
