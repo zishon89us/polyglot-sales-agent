@@ -70,7 +70,7 @@ client components. `/` gains a link to it.
 | `notification_email` | "Give the email address that is told when a customer needs a person." |
 | `business_hours` | "Say when your staff are there to answer." |
 | `channel` | "Connect your WhatsApp number." |
-| `channel-credentials` | "WhatsApp did not accept the stored credentials. Enter them again." |
+| `channel-credentials` | "The WhatsApp number's credentials are not verified. Enter them." (the code says a number is connected and not verified, and no more: not that any were stored or refused) |
 
 **The settings** (an owner's form; U8's S3 to S6 are the API's rules)
 
@@ -100,23 +100,23 @@ client components. `/` gains a link to it.
 
 **The channel** (anybody signed in)
 
-The main sentence is chosen by `connected` and `verified` alone, and a
-second sentence by the last result alone, so that every status the API
-can answer has both decided: one, plus two times five.
+The main sentence is chosen by `connected`, `verified` and the last
+result, by the first row that fits, and a second sentence by the last
+result alone, so that every status the API can answer has both decided:
+one, plus two times five.
 
-| `connected`, `verified` | Main sentence |
+| The first that fits | Main sentence |
 | --- | --- |
 | not connected | "No WhatsApp number is connected." Nothing else |
-| connected, verified | "Connected." |
-| connected, not verified | "A number is connected, and its credentials are not verified. The assistant does not answer until they are. Enter them below." |
+| a result of `unreadable`, verified or not (only a check's own answer says it, and the stored `verified` is not changed by it) | "A number is connected, but this service cannot read its stored credentials. Tell whoever runs it; entering them again also works." |
+| verified, and a result that is not `rejected` | "Connected." |
+| otherwise: not verified, or verified with `rejected` (which the database's own rule keeps from being stored; were it answered, the page would not say "Connected.") | "A number is connected, and its credentials are not verified. The assistant does not answer until they are." and, to an owner only, "Enter them below." |
 
 | `last_check_result` | Second sentence |
 | --- | --- |
-| none | Nothing |
-| `ok` | Nothing |
-| `rejected` | "WhatsApp did not accept them when they were last checked or used." |
+| none, `ok`, `unreadable` | Nothing |
+| `rejected` | "WhatsApp did not accept the credentials when they were last checked or used." |
 | `indeterminate` | "The last check could not reach WhatsApp." |
-| `unreadable` | "This service cannot read the stored credentials. Tell whoever runs it; entering them again also works." |
 
 With either connected sentence come the facts the answer holds, each
 only if it is there: the number's identifier; the business account's
@@ -135,10 +135,10 @@ identifier, the access token; and, apart from it, a form of one button,
 
 | # | Rule |
 | --- | --- |
-| T1 | **The token is never in React state, a ref's value, storage, an address or a log.** Its field is an uncontrolled `<input type="password">` that the form's handler reads once, at the submit (U7's R10, e), and empties in the same handler before anything is awaited, **at every submit without exception**, whatever is then done or answered. A second try means pasting it again, also after a refusal for another field |
+| T1 | **The token is never in React state, a ref's value, storage, an address or a log.** Its field is an uncontrolled `<input type="password">` that the form's handler reads once, at the submit (U7's R10, e), and empties in the same handler before anything is awaited, **at every submit of the credentials form without exception**, whatever is then done or answered. The reading and emptying come before the lock of U7's R4 is looked at: a submit met while another is in flight empties the field and sends nothing. A second try means pasting it again, also after a refusal for another field. "Check now" is another form and does not touch the field |
 | T2 | The field is named `channel-access-token` and has `autocomplete="off"`, `spellCheck={false}`, `autoCapitalize="none"`, `autoCorrect="off"`, the attributes by which three password managers are asked to leave a field alone (`data-1p-ignore`, `data-lpignore="true"`, `data-bwignore`), and no "show" control: a token is pasted, not composed, and is never shown on a screen by this page. **A browser or a manager may still offer to save it, or fill the field with a saved password of this site;** all of these attributes are requests. A filled password of 20 characters or more would be sent to WhatsApp as a token and refused there. That is said in section 8, not solved (section 9, f) |
 | T3 | The two identifiers are text fields with `autocomplete="off"`, `inputMode="numeric"` and `spellCheck={false}`, filled with what is connected when something is (the business account's is empty when it is null). The page draws the token's field empty; what a browser then puts in it is T2's limit |
-| T4 | **Replacing a number is asked for, and the token is pasted again.** If a number is connected and the identifier submitted is another, that submit sends nothing: the token's field is emptied as at every submit (T1), and the page says "This replaces the connected number. Messages to the old number will then reach nobody here, and a reply still waiting will go out from the new number. To go on, paste the token again and press Replace the number." The button becomes "Replace the number", for that identifier only: a submit with any other identifier asks again or, with the connected one, is an ordinary entering. No dialog of the browser is used |
+| T4 | **Replacing a number is asked for, and the token is pasted again.** If a number is connected and the identifier submitted is another **and is 5 to 20 digits** (a copy of the API's rule, held to the core by a test; anything else is sent as an ordinary entering, which the API refuses with a 422 before any check, so that T5a empties it: a token pasted as the identifier never meets the question), that submit sends nothing: the token's field is emptied as at every submit (T1), and the page says "This replaces the connected number. Messages to the old number will then reach nobody here, and a reply still waiting will go out from the new number. To go on, paste the token again and press Replace the number." The button becomes "Replace the number", for that identifier and for the next submit only: a submit with any other identifier asks again or, with the connected one, is an ordinary entering; and after the confirmed submit is answered, whatever the answer, or the status is read again, the question is asked anew. No dialog of the browser is used |
 | T5 | The answers: 200, "Connected. WhatsApp accepted these credentials." and the status as answered; 409 `credentials-rejected`, "WhatsApp did not accept these credentials for this number. Nothing was changed."; 409 `channel-unavailable`, "WhatsApp could not be reached. Nothing was changed. Try again in a moment."; 409 `number-held`, "This number is connected to another business on this service. Nothing was changed. If that is a mistake, ask whoever runs this service."; 422 by field (identifiers: "An identifier is 5 to 20 digits, as WhatsApp shows it."; token: "That does not look like an access token: it has no spaces and is at least 20 characters."); 429, "Too many requests. Try again in N minutes." from `Retry-After`, a sentence true of both limits that answer so, the session's and the tenant's ten checks an hour |
 | T5a | **A refused identifier is emptied, not kept:** on a 422 naming `phone_number_id` or `business_account_id` that field is emptied, since the likeliest wrong value there is a token pasted into the wrong field, and it would otherwise stay on the screen in clear |
 | T6 | "Check now", shown when the status has a last result: 200 shows the status answered by section 4's sentences, with for `ok` "WhatsApp accepted the stored credentials."; 409 `not-connected`, "There are no stored credentials to check."; 429 as T5 |
@@ -172,7 +172,9 @@ with `dir="auto"`.
   - an agent's view has no `<form>` and no `<input>` (P5); a 403
     `forbidden-role` followed by a session that says agent takes the
     forms away (P5);
-  - each of the eleven statuses of section 4 shows its two sentences,
+  - each of the eleven statuses of section 4 shows its two sentences
+    ("Connected." never with `unreadable` or `rejected`; "Enter them
+    below." never to an agent),
     and a null business account and a missing hint show what is said
     there;
   - only changed settings are sent; an unset setting left empty is not
@@ -182,7 +184,10 @@ with `dir="auto"`.
     not otherwise; a save of another setting sends no hours (P6a);
   - the token's field is empty when drawn and after every submit, the
     one that only asks T4's question included; the question is asked
-    again for a third identifier; a refused identifier is emptied (T5a);
+    again for a third identifier and after the confirmed submit is
+    answered; a token as the identifier is sent, refused and emptied
+    without the question (T4, T5a); a submit during another empties the
+    token and sends nothing (T1); a refused identifier is emptied (T5a);
   - the token's field carries each attribute of T2, and the identifiers'
     each of T3;
   - two answers for the state arriving out of order: the older is
@@ -311,3 +316,16 @@ The other answers are checked by the author only.
 | D22 | Fixed: section 9 gains (f) to (j), and (b) and (c) say more; decisions row 76 follows |
 | D23 | Fixed: section 7 names a test for each |
 | D24 | Fixed: section 1's bullet reworded; T4's sentence gains the waiting reply; section 6 says what the paint is of |
+
+**The narrow review's findings** (the second report in the same file),
+answered. N1 was High; a second narrow review checked its answer, and
+its report is the third in that file. The rest are checked by the
+author only.
+
+| Finding | Answer |
+| --- | --- |
+| N1 | Fixed: the sentence for `channel-credentials` says "not verified" and no more |
+| N2 | Fixed: a result of `unreadable` has a main sentence of its own, before "Connected." Read to check it: `unreadable` is said by a check's answer only and the stored `verified` is not changed by it |
+| N3 | Fixed: T4's question is asked only of an identifier of 5 to 20 digits; anything else is sent, refused by the API and emptied (T5a), with a component test |
+| N4 | Fixed: T1 says the emptying comes before the lock, and that "Check now" does not touch the field |
+| N5 | Fixed: "Enter them below." is an owner's only; the second sentences name "the credentials"; "Connected." is never shown with `rejected`; T4 says the button is armed for one submit |

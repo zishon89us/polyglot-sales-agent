@@ -76,3 +76,34 @@ Reviewer: independent, read-only, in `/tmp/review-d`. Nothing was changed, run o
 - U7 sections 4 and 5, the prose of U8 and U9 outside the rule rows, `apps/api/src/guard.ts` outside the lines named, `forms.test.tsx`, `pages.browser.test.ts`, the `Settings` and `ChannelCredentials` schemas of `openapi.yaml`, NFR-U2, U3 and P4's text, ADR 0008 and 0011, `threat-model.md`, decisions rows 74 and 75.
 - 360 px with the hours editor, and the paint time: nothing exists to measure.
 - No test, build or network call was run.
+
+---
+
+# Narrow review: D1 to D4 in `docs/design/notes/m4-u18a-setup-page.md`
+
+Read-only, in `/tmp/review-d2`; nothing changed, nothing run.
+
+## Verdict per finding
+
+- **D1: fixed.** Line 84 now says "a phone number in international form (a plus and 8 to 15 digits) or an email address", which matches `isSupportContact` (`packages/core/src/profile.ts:290-292`) and the 422 at `packages/core/src/settings.ts:200-207`.
+- **D2: fixed with a remark.** Lines 103-119 decide a main sentence by `connected` and `verified` and a second by the last result, so all eleven combinations have sentences and line 175 tests each. Two combinations read badly (N2, N5).
+- **D3: fixed in the channel region, not in the list of what is missing.** Lines 121-128 no longer claim "not entered" and say nothing about a token without a hint. The same kind of claim survives at line 73 (N1).
+- **D4: fixed with remarks.** T1 (line 138) has no exception, and T4 (line 141) empties the token at the submit that only asks. Row 76 (c) and (d) and `docs/STATUS.md:1518-1529` say the same as the note. T4 works as steps: submit, question, paste again, press "Replace the number". Two gaps remain (N3, N4).
+
+## New or remaining problems
+
+| # | Severity | Line | Problem |
+| --- | --- | --- | --- |
+| N1 | High | 73 | The sentence for `channel-credentials` is "WhatsApp did not accept the stored credentials. Enter them again." The code only means a number is connected and its credentials are not verified (`openapi.yaml:2480-2481`, `packages/db/src/settings.ts:37`). So it is false when none were ever stored, or when the last check was `indeterminate`. It also sits on the same page as line 111, which was reworded to avoid exactly this claim. Suggested: "The WhatsApp number's credentials are not verified. Enter them." |
+| N2 | Medium | 110, 119 | "Connected." can be followed by "This service cannot read the stored credentials." `statusBody` (`apps/api/src/channel.ts:61-72`) overrides only the result with `unreadable` and takes `verified` from the stored row. A check on a verified number whose value cannot be read would therefore show both sentences, the first of which misleads. I did not check whether such a check empties `verified_at`; if it does, this combination cannot occur. |
+| N3 | Medium | 141, 143 | T4's question bypasses T5a. With a number connected, a token pasted into the identifier's field is "another identifier", so the submit sends nothing and asks the question. No 422 arrives, so T5a never empties the field and the token stays on screen in clear. Browser case S7 (lines 214-217) would meet the question instead of the refusal if its tenant has a number connected. Suggested: check the identifier's shape (5 to 20 digits) before asking, and empty it on failure. |
+| N4 | Low | 138 | T1's "at every submit without exception" is not what the existing hook does. `useForm` returns before calling `send` while a request is in flight (`apps/dashboard/components/use-form.ts:38-40`), so a token pasted and submitted during that time stays in the field. The note should say the emptying happens before the lock, or that no submit is possible while sending. "Check now" is a separate form, so pressing it also leaves a typed token in place. |
+| N5 | Low | 111, 117, 141 | Wording and small gaps: (a) "Enter them below." is also shown to an agent, who has no form (P5), and to an owner whose last result is `indeterminate`, where "Check now" may be enough. (b) "Connected." followed by "WhatsApp did not accept them…" has no antecedent for "them", and contradicts the main sentence if that combination can occur. (c) T4 does not say whether "Replace the number" stays armed after the confirmed submit is refused or after the status is read again. |
+
+## Not checked
+
+- The `PHONE` pattern itself; I relied on the 422 message's "8 to 15 digits".
+- U9's rules K13 and K15, `storeCredentials` and `checkChannel`: which combinations of `verified` and last result can really be stored, and what an unreadable check does to `verified_at`.
+- `readTenantSetup`: I took the meaning of `channel-credentials` from its doc comment and the OpenAPI description.
+- Whether the submit button is disabled while sending (bears on N4).
+- Any browser behaviour, and everything in the note outside D1 to D4, including decisions row 74.
