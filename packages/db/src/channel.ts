@@ -3,9 +3,11 @@
 // the comments use). Everything here runs as the application role inside
 // one tenant's scope. No query reads another tenant's row: that a number
 // is another tenant's is learnt only from the unique index's refusal.
-// **That reading holds among callers that take the tenant's row lock,**
-// which `storeCredentials` does and is the only thing of the product
-// that makes an account: the cross-tenant role may not (migration 0025).
+// **That reading holds among callers that take the tenant's row lock.**
+// `storeCredentials` does, and by convention it is the only thing of the
+// product that makes an account: the cross-tenant role may not (migration
+// 0025); the application role could, outside the lock, and a test holds
+// that no other statement of the product's source does.
 //
 // Nothing here writes a log line, and nothing it returns, stores in the
 // audit log or puts in a job holds a token or its encrypted form, except

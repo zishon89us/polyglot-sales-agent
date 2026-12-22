@@ -1454,7 +1454,9 @@ M0 Inception met its exit criteria on 2026-11-16; see
   own function, for the tests of the worker's send. **As built
   otherwise than the note's section 6:** `seedTenant`'s account stays
   bare, and a test asks for credentials; nothing calls the new helper
-  yet but its own test.
+  yet but its own test. About fifteen older fixtures, and the evals'
+  runner, still make their account as the server's administrator;
+  they move to the helpers when the worker needs verified credentials.
 - **Still to come in part one:** the worker sends with the tenant's
   token and `PSA_WHATSAPP_ACCESS_TOKEN` goes (K17, K18, K21); a tenant
   whose credentials are not verified is not answering, in the worker

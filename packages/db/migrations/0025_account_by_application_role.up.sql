@@ -8,5 +8,7 @@
 -- under the tenant's row lock, like the API. Nothing of the product
 -- inserts an account as the cross-tenant role any more, so the right
 -- goes: an account made outside that lock could make a store read its
--- own tenant's number as another's.
+-- own tenant's number as another's. The application role keeps its
+-- right, and the database does not make it take the lock: that only the
+-- store inserts is the code's rule, held by a test.
 REVOKE INSERT (tenant_id, channel, receiving_number_id) ON channel_accounts FROM psa_cross;
