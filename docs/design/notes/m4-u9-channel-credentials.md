@@ -5,7 +5,10 @@ section 9. Decisions question 4 (the key). Carries #178, #220, #95, #197,
 #191 and #293 as far as they concern credentials.
 
 Written before the code and reviewed before it
-(`docs/reviews/2026-12-22-design-m4-u9-channel-credentials.md`).
+(`docs/reviews/2026-12-22-design-m4-u9-channel-credentials.md`: four
+High findings, all answered here; a narrow second review checked those
+four). Finding numbers of that review are given as "review D1" and so
+on, to keep them apart from this note's own decisions D1 to D10.
 
 ## 1. What changes
 
@@ -18,14 +21,16 @@ its number. After this unit:
   they are stored, stored encrypted, and never given back;
 - the worker sends with the tenant's own token;
 - a tenant answers only while its credentials are verified;
-- the credentials are checked once a day, and a send that the channel
-  refuses as unauthorised makes them unverified at once;
-- when a tenant stops answering for that reason, its notification
-  address and the operator are each emailed, once.
+- a send that the channel refuses because of the token makes them
+  unverified at once, and the credentials are checked once a day;
+- when credentials stop being verified, the tenant's notification
+  address and the operator are each told, once.
 
-The code is built in two parts, each its own pull request: **part one**
-stores and checks (sections 3 to 7); **part two** is the daily check,
-the refused send and the emails (sections 8 and 9).
+The code is built in two parts, each its own pull request. **Part one**
+is everything but the daily check: storing, checking, sending, the
+refused send, the notice (sections 3 to 9). **Part two** is the daily
+check (section 10). Part one alone is safe to run: a token that dies
+is caught at the next send.
 
 ## 2. What was read, and what is assumed
 
@@ -42,135 +47,205 @@ Read on 2026-12-22:
 
 | # | Assumption | If it is wrong |
 | --- | --- | --- |
-| C1 | Reading a number by its identifier with a token succeeds only when that token may act for that number | A token for another business's number would pass the check and fail at the first send, which then makes it unverified (rule K14) |
-| C2 | A token that is not valid, has expired or was revoked is answered with HTTP 401, or with an error whose `code` is 190 | The check would call such a token "cannot tell" for ever and the tenant would keep answering with sends that fail; K14 still catches it at a send |
-| C3 | A number the token cannot see is answered 400 or 404 with an error of code 100 or with `error_subcode` 33 | Treated as "cannot tell", not as rejected: see K8 |
+| C1 | Reading a number by its identifier with a token succeeds only when that token may act for that number | A token for another business's number would pass the check and fail at the first send. If the send's refusal is not one K17 knows as the token's, nothing unverifies it: sends fail, each with its code in the log, and nobody is told |
+| C2 | A token that is not valid, has expired or was revoked is answered with HTTP 401, or with an error whose `code` is 190, on a check and on a send alike | The check would call it a refusal of another kind (still "rejected", K8); a send would not unverify (K17), until the daily check does |
+| C3 | Reading a number the token cannot see is answered with a 4xx | It is then "rejected" at a check (K8). If the channel answered 5xx for it instead, an owner who mistyped an id would be told the channel is unavailable |
 | C4 | Reading a number has no effect on it and is not charged | None known |
 | C5 | One app, the deployment's own, receives every tenant's webhooks, so one signing secret covers all of them (#220). The tenant's token is a token of the business's system user that the app may use | A deployment with an app per tenant would need the secret found by the number before the signature is checked, which the order of checks forbids. Not built |
 
 None of this was tried against the real channel: v1.0 runs against the
 stand-in, which is made to behave as assumed.
 
+**Figures.** Every figure in this note that no requirement gives is the
+agent's proposal, for the maintainer (decisions row 74): 5 seconds for a
+check; 10 checks an hour for a tenant; 30 minutes before a check that
+could not complete is tried again; a token of 20 to 4,096 characters; a
+key's id of 1 to 16 characters and secret of at least 32 bytes; a hint
+only for a token of 40 characters or more.
+
 ## 3. Decisions
 
 | # | Decision | Why |
 | --- | --- | --- |
-| D1 | **The API makes the check itself when credentials are entered and when an owner asks for a check** (#178). It is the one outbound call the API makes, bounded by a 5-second limit and by a limit of 10 an hour for a tenant | An owner who has just typed a token must be told whether it works before the page lets them go on. A job would need the token stored before it is known to be good, which criterion 3 forbids ("verified … stored") |
-| D2 | **The key** (question 4): `PSA_CREDENTIAL_KEYS`, a list of `id:secret` pairs, read by the API, the worker and `ops`. The first encrypts; any decrypts. Never in the database, a log or an error. Rotation is written in section 6 and not built | As proposed in the plan |
-| D3 | **A tenant has at most one channel account, and its number may be changed by entering other credentials.** Conversations keep pointing at the account, so history stays with the tenant | The table already has one account per tenant in every code path; a second number is not in v1.0's scope |
-| D4 | **A number another tenant holds is refused only after the channel has accepted the credentials for it,** with its own code, `number-held`, and an alert to the operator (#95, #197) | Whoever holds a working token for a number controls that number: telling them it is in use here tells them nothing they could not learn by sending it a message. Anybody else gets `credentials-rejected`, the same as for a wrong token |
+| D1 | **The API makes the check itself when credentials are entered and when an owner asks for a check** (#178). It is the one outbound call the API makes, bounded by a 5-second limit and by K12's limit | An owner who has just typed a token must be told whether it works before the page lets them go on. A job would need the token stored before it is known to be good, which criterion 3 forbids ("verified … stored") |
+| D2 | **The key** (question 4): `PSA_CREDENTIAL_KEYS`, read by the API, the worker and `ops`. The first key encrypts; any decrypts. Never in the database, a log or an error. Rotation is written in section 7 and not built | As proposed in the plan |
+| D3 | **A tenant has at most one channel account** (the table gains `UNIQUE (tenant_id)`), **and its number may be changed by entering other credentials.** Conversations keep pointing at the account, so history stays with the tenant; a message waiting to be sent goes out from the new number | The table already has one account per tenant in every code path; a second number is not in v1.0's scope |
+| D4 | **A number another tenant holds is refused only after the channel has accepted the credentials for it,** with its own code, `number-held`, and a notice to the operator (#95, #197) | Whoever holds a working token for a number controls that number: telling them it is in use here tells them nothing they could not learn by sending it a message. Anybody else gets `credentials-rejected` |
 | D5 | **The business account identifier is stored and not checked.** Nothing uses it before templates (M5) | Checking it needs a second call and permission the token may not have. Said as a limit |
-| D6 | **The operator's command connects a number with its credentials** (#293): `ops channel connect` takes the token from an environment variable it is told the name of, never from an argument, and stores it by the same function as the API. Without a token it is refused | An argument is recorded and is visible to other processes. The demo and the end-to-end run need a tenant that answers without a browser |
-| D7 | **A tenant whose account has no verified credentials is not answering,** in the worker's own test as well as in what the API shows. Accounts that exist when the migration runs have none | Section 9 of the state machines, as written since M1. No deployment has real tenants: the demo and the tests are connected again by their own scripts |
-| D8 | **On entering, a check that cannot complete stores nothing** and answers 503 `channel-unavailable`. Criterion 6 ("the state does not change") is about credentials already stored | Storing a token nobody has verified would make "stored" mean less than "verified" |
+| D6 | **The operator's command connects a number with its credentials** (#293): `ops channel connect` takes the token from an environment variable it is told the name of, never from an argument, and stores it by the same function as the API, **as the application role inside the tenant** (as `ops profile load` works). Without a token it is refused | An argument is recorded and is visible to other processes. The demo and the end-to-end run need a tenant that answers without a browser |
+| D7 | **A tenant whose account has no verified credentials is not answering,** in the worker's own test as well as in what the API shows. Accounts that exist when the migration runs have none. Section 6 says what each thing that connects a number today becomes | Section 9 of the state machines, as written since M1. No deployment has real tenants |
+| D8 | **On entering, a check that cannot complete stores nothing** and answers 409 `channel-unavailable`, as the API's design has it. Criterion 6 ("the state does not change") is about credentials already stored | Storing a token nobody has verified would make "stored" mean less than "verified" |
+| D9 | **Whoever is told is told when credentials stop being verified, whether or not the tenant was answering until then** (review D14). Section 9 says "on entering `not-answering` for this reason"; a tenant that also lacks a setting was not answering already, and its owner still has to learn that the token died. The text says what is true in both cases: "cannot send or receive" | A deviation from the letter of section 9, recorded in its "As built" row |
+| D10 | **A result is written only if the credentials are still the ones it is about** (review D1). The account has a `credentials_version`, a number that every store raises. Whatever checks or sends reads the version with the token, and every write of a result names it: a result for an older version writes nothing and tells nobody | A send or a check is an HTTP call made with no transaction open; without this an old token's failure would unverify new, good credentials |
 
-## 4. Rules, part one
+## 4. Rules
+
+### The key and the stored value
 
 | # | Rule |
 | --- | --- |
-| K1 | **What is encrypted:** the access token alone. AES-256-GCM, a fresh 96-bit nonce from the system's random source for each encryption, the key derived from the secret with HKDF-SHA-256 (salt: the key's id; info: a fixed label). The tenant's id and the account's id are authenticated with it, so a value copied to another row does not decrypt |
-| K2 | **What is stored:** `v1.<key id>.<nonce>.<ciphertext and tag>`, the last two in base64url. A value that does not parse, names a key that is not configured, or fails authentication is "cannot be read": the account is treated as unverified, nothing is sent with it, and the error says which of the three without any part of the value |
-| K3 | **A key:** an id of 1 to 16 lower-case letters and digits, and a secret of at least 32 bytes. Fewer, a repeated id or an empty list stops the process at start, naming the variable and never the secret. A secret that holds the words `local-only` is refused when `NODE_ENV` is `production` |
-| K4 | **The token as entered:** 20 to 4,096 characters of printable ASCII without spaces. Anything else is 422, and the token is not repeated |
-| K5 | **`phone_number_id` and `business_account_id`:** 1 to 32 digits, as `ops channel connect` takes a number's id today |
-| K6 | **The check:** `GET <base>/<version>/<phone number id>?fields=id` with the token as a bearer, 5 seconds. Made by the channel's adapter (`Channel.checkCredentials`), which gives one of three answers and a fixed code, never the channel's own words |
-| K7 | **`ok`:** HTTP 200 and a body whose `id` is the number's id |
-| K8 | **`rejected`:** HTTP 401; or HTTP 400 or 403 with an error of code 190. **Everything else is `indeterminate`:** no answer in time, a connection that fails, 429, any 5xx, a body that is not what was expected, and a number the token cannot see (C3). Only what the channel itself says is an authentication failure counts as one |
-| K9 | **Entering (`setChannelCredentials`):** the body is checked (K4, K5); then the limit (K12); then the check. `ok`: K10. `rejected`: 409 `credentials-rejected`, nothing stored, what was stored before is untouched. `indeterminate`: 503 `channel-unavailable`, the same |
-| K10 | **Storing,** in one transaction whose first statement locks the tenant's row (`FOR NO KEY UPDATE`): if another tenant's account has the number, 409 `number-held` and an operator's alert is queued; else the tenant's account is made or changed: number, business account, the encrypted token, the token's last four characters, `verified_at` and `last_check_at` now, `last_check_result` `ok`; one audit row |
-| K11 | **Asking for a check (`checkChannel`):** the limit, then the stored token is decrypted and checked. `ok` or `rejected` is written as in K15; `indeterminate` changes nothing (criterion 6). The answer is the channel's status as it then is. With no credentials stored: 409 `not-connected` |
-| K12 | **The limit:** entering and asking for a check together, 10 in an hour for a tenant, counted before the call is made; over it, 429 with `Retry-After`. It is in the database, so two API processes share it |
-| K13 | **Reading (`getChannel`),** for anybody signed in: whether a number is connected, its id, the business account's id, the token's last four characters, whether the credentials are verified, when they were last checked and the last result. **No answer of any route, no log line, no audit row and no error holds the token or its encrypted form** |
-| K14 | **Sending:** the worker decrypts the tenant's token for each send. If it cannot be read (K2), or the account is not verified, nothing is sent and the send fails as `not-authorised` does today. (What a refused send does to the credentials is K17, part two) |
-| K15 | **`verified` is one fact:** `verified_at` is not null. A check that says `ok` sets it if it was null; `rejected` empties it. Each of the two changes writes one audit row; a check that changes nothing writes none |
-| K16 | **What is missing** (`getTenant`, a save's answer, `ops tenant list`): `channel` when no number is connected, `channel-credentials` when one is and its credentials are not verified. The worker's own test of "answering" is the same query |
+| K1 | **What is encrypted:** the access token alone. AES-256-GCM, a fresh 96-bit nonce from the system's random source for each encryption. The key is derived from the secret with HKDF-SHA-256 (salt: the key's id; info: the fixed label `psa channel credentials v1`) and kept in the process, by key id; a decrypted token is never kept. **Authenticated with it:** the text `v1`, the key's id, the tenant's id and the account's id, each UUID as its 16 bytes, the two texts each preceded by its length in one byte. So a value copied to another row, or relabelled with another key or version, does not decrypt. The number is not part of it: an account keeps its id when its number changes |
+| K2 | **What is stored:** `v1.<key id>.<nonce>.<ciphertext and tag>`, the last two in base64url with no padding. Read strictly: exactly four parts; `v1`; a key id of K3's form; a nonce of exactly 12 bytes; 17 to 4,112 bytes of ciphertext and tag; any other spelling, padding included, "does not parse". A value that does not parse, names a key that is not configured, or fails authentication is **unreadable**; the error says which of the three and holds no part of the value |
+| K3 | **`PSA_CREDENTIAL_KEYS`:** pairs `id:secret` separated by commas. An id is 1 to 16 lower-case letters and digits. A secret is text of at least 32 bytes with no comma and no white space; it should be 32 random bytes in base64, and the process can check its length, not its randomness. An empty list, a short secret, a repeated id or a bad id stops the process at start, naming the variable and never a secret. In production (`PSA_ENV`, as every other such refusal) a secret that holds `local-only` stops it too. **The API, the worker and `ops` must be given the same list;** each says at start which key ids it holds, never a secret |
+| K4 | **The account's id is made by the application** when it stores credentials for a tenant that has no account, so that it can be authenticated (K1) before the row exists |
 
-**Privileges.** The application role, inside its tenant, may insert and
-update its own account's row (today it may only read it). The
-cross-tenant role keeps what it has and gains no column of the
-credentials: it cannot read `credentials_encrypted`. The check that a
-number is another tenant's is the unique index's own refusal, not a
-read of the other tenant's row.
+### What is entered, and the check
 
-## 5. The stand-in
+| # | Rule |
+| --- | --- |
+| K5 | **The token as entered:** 20 to 4,096 characters of printable ASCII without spaces. **`phone_number_id` and `business_account_id`:** 5 to 20 digits, as `ops channel connect` takes a number's id today. Anything else is 422 naming the field; the token is never repeated |
+| K6 | **The check:** `GET <base>/<version>/<phone number id>?fields=id` with the token as a bearer, 5 seconds, **redirects never followed** (as a send). Base and version are the deployment's; only the digits of the number's id come from a request. Made by the channel's adapter (`Channel.checkCredentials`), which gives one of three answers and a fixed code, never the channel's own words |
+| K7 | **`ok`:** HTTP 200 and a JSON body whose `id` is the number's id as a string |
+| K8 | **`rejected`:** HTTP 401; or any other 4xx but 408 and 429. The channel has answered, and the answer is no: a token that is not valid, a number the token cannot see, a permission it lacks. **`indeterminate`:** no answer in 5 seconds, a connection that fails, a redirect, 408, 429, any 5xx, and a 200 whose body is not as K7 says |
+| K9 | **A send** tells one refusal apart from all others: HTTP 401, or an error whose `code` is 190, is `token-rejected`. Every other refusal keeps the code it has today (`not-authorised` for a 403 without 190, `meta-<code>` and so on) and says nothing about the credentials. The adapter for the real channel and the mock channel both change; the contract test holds both |
 
-`mock-whatsapp` answers `GET /<version>/<number id>` as K7 and K8
-assume: 200 with the `id` for its one token and a number it knows; 401
-with code 190 for any other token; and whatever a test has told it to
-answer next (`/mock/fail-next`, as for sends). The in-process mock
-channel does the same. The demo's token stays the one in
-`.env.example`.
+### Entering, checking, reading
 
-## 6. The key, and replacing it (written, not built)
+| # | Rule |
+| --- | --- |
+| K10 | **Entering (`setChannelCredentials`):** the body is checked (K5: 422 does not count against the limit); then the limit (K12); then the check, with no transaction open. `ok`: K11. `rejected`: 409 `credentials-rejected`. `indeterminate`: 409 `channel-unavailable`. In both refusals nothing is stored and what was stored before is untouched |
+| K11 | **Storing,** in one transaction whose first statement locks the tenant's row (`FOR NO KEY UPDATE`), so two owners saving at once go one after the other and the later wins. The tenant's account is changed, or made (K4), under a savepoint: number, business account, the encrypted token, the hint (K14), `credentials_version` one higher, `verified_at` and `last_check_at` now, `last_check_result` `ok`. **If the unique index on the number refuses it** (the only way another tenant's number is met: no query reads another tenant's row), the savepoint is rolled back, a notice for the operator is queued (K19, reason `number-held`), and the answer is 409 `number-held`. Else one audit row (`channel.credentials-set`: the user, the number's id, whether the number changed; no token, no hint) |
+| K12 | **The limit:** entering and asking for a check together, 10 in an hour for a tenant, counted in a row of a small table of the tenant's own, under the tenant's row lock, before the call is made. Over it: 429 with `Retry-After`, and no call. `ops` and the daily check are not counted. **One owner can use up the hour for another;** accepted, since both are owners of the one tenant |
+| K13 | **Asking for a check (`checkChannel`):** the limit; the stored token and its version are read and decrypted; the check is made with no transaction open; the result is written as K15. The answer is 200 with the channel's status as it then is, whose last result says `ok`, `rejected` or `indeterminate`. With no credentials stored: 409 `not-connected`. With a stored value that is unreadable: the status with last result `unreadable`, and nothing changed |
+| K14 | **Reading (`getChannel`),** for anybody signed in: whether a number is connected, its id, the business account's id, whether the credentials are verified, when they were last checked and the last result, and a hint: the token's last four characters **if the token is 40 characters or longer, else none**. **No answer of any route, no log line, no audit row, no job and no error holds the token or its encrypted form** |
+| K15 | **Writing a result** (from a check, K13 and part two): one statement, `WHERE credentials_version` is the one that was checked (D10). Every completed check writes `last_check_at` and `last_check_result`, `indeterminate` included. **`verified_at` is the state, and only `ok` and `rejected` touch it:** `ok` sets it if it was null; `rejected` empties it. A change of `verified_at` writes one audit row (`channel.verified`, `channel.unverified`, with what found it) and, when it was emptied, queues the notice (K19) in the same transaction. A result that changes nothing of `verified_at` writes no audit row |
+| K16 | **What is missing** (`getTenant`, a save's answer, `ops tenant list`): `channel` when no number is connected, `channel-credentials` when one is and `verified_at` is null |
 
-To replace a key: add the new pair at the front of the list and start
-the processes again; from then on every save encrypts with it, and the
-old one still decrypts. Values written before stay under the old key
-until their owner enters credentials again or a command rewrites them.
-**That command is not built.** Until it is, an old key cannot be taken
-out of the list without making the tenants still under it stop
-answering (K2), which the daily check would then report as it reports
-any credentials that cannot be used. A key that leaks therefore cannot
+### Sending
+
+| # | Rule |
+| --- | --- |
+| K17 | **The worker sends with the tenant's token,** read and decrypted for each send, as the application role in the tenant's scope. An account that is not verified sends nothing: the send fails as `credentials-unverified`. A value that is unreadable sends nothing: `credentials-unreadable`. **Neither changes the credentials or tells anybody** (review D7): an unreadable value is the deployment's fault, a key missing from a list |
+| K18 | **`token-rejected` from a send** (K9, and nothing else) empties `verified_at`, in the transaction that records the failed send, by K15's statement with the version the send read: one audit row, one notice |
+| K19 | **The notice** is a job of the tenant's own (`channel-notice`), which the application role may queue, carrying the account's id, the version and the reason and nothing else. It is queued only by the statement that changes `verified_at` from a time to null, or by K11's refusal. **So "once" is the database's:** five sends failing together empty `verified_at` once. The worker's handler sends the tenant's email if the tenant has a notification address the sender takes, and queues the operator's alert, which the application role may not queue, as the cross-tenant role. Email is sent at least once: a handler that stops between the two is run again |
+| K20 | **The emails** are fixed English text. The tenant's: the business's name, that the assistant cannot send or receive for it until its channel credentials are entered again, and where. The operator's: the tenant's id and the reason, no name (as every operator's alert). Neither holds a token, a number, or anything a customer wrote |
+| K21 | **Messages while not verified:** the worker's test of "answering" is K16's query, so an inbound message is marked `received-while-not-answering` as since M3 and no model is called. **The fixed texts that are sent today even when a tenant is not answering (the emergency text, an opt-out's confirmation) are not sent either:** there is no token to send them with. They fail as `credentials-unverified` |
+| K22 | **Verified again:** a later `ok` (an owner entering credentials, or a check) sets `verified_at`; nobody is emailed. Messages that arrived meanwhile are not answered |
+
+**When a key is missing from one process's list,** the API and the
+worker disagree for as long as that lasts: `verified_at` says answering,
+the worker runs the turn, and the send fails as `credentials-unreadable`.
+K3's start-up line and the failed sends' codes are how an operator sees
+it. Nothing is unverified by it and no tenant is emailed.
+
+## 5. Privileges, by role and column
+
+`channel_accounts` after this unit's migration:
+
+| Role | May |
+| --- | --- |
+| The application role, inside its tenant | Read every column of its own account. Insert its own account. Update `receiving_number_id`, `business_account_id`, `credentials_encrypted`, `token_hint`, `credentials_version`, `verified_at`, `last_check_at`, `last_check_result`, and no other column (never `id`, `tenant_id`, `channel`, `created_at`) |
+| The cross-tenant role | Read `id`, `tenant_id`, `channel`, `receiving_number_id`, `created_at`: what routing a webhook needs. **Its table-wide right to read is taken away and given back by column,** so it cannot read `credentials_encrypted`, the hint or the version. It no longer inserts an account: `ops channel connect` works as the application role (D6) |
+
+The table itself keeps: one account for a tenant; a number unique across
+tenants (as now); `verified_at` null unless credentials are stored; the
+version never lower than before.
+
+**What this widens** (review D5): everything that runs as the
+application role in a tenant's scope (the worker's turn, a pack's tools,
+every route) could now repoint that tenant's number or empty its
+credentials. The role is shared by the API and the worker, so column
+rights cannot tell them apart. The owner check is the API's. It is in
+the threat table (H8).
+
+Which role reads the encrypted value: always the application role in
+the tenant's scope, for a send, a check and the daily job.
+
+## 6. What connects a number today, and what it becomes
+
+| Today | After part one |
+| --- | --- |
+| `PSA_WHATSAPP_ACCESS_TOKEN` in the worker's environment, `docker-compose.yml`, `.env.example`, the worker's config and `HandlerOptions.accessToken` | Gone from the worker. `.env.example` and Compose keep one demo token under a name that says so (`PSA_DEMO_ACCESS_TOKEN`), which only `tools/dev-setup.sh` reads, and gain `PSA_CREDENTIAL_KEYS` with a `local-only` key for the API, the worker and `ops` |
+| `ops channel connect --tenant --channel --number-id`, as the cross-tenant role, no call to the channel | Also `--business-account-id` and `--token-env <name>`. Needs the application role's address, the keys, and the channel's base address and version, which `ops` now reads; it gains the channel's adapter. It makes the check (K6 to K8), stores as K11 and prints `verified`, or says which of `rejected`, `unavailable`, `number-held` and stores nothing. The record holds the number's id, never the token or the variable's value |
+| `tools/dev-setup.sh` connects the demo number when it is not connected | Runs after the stand-in is up (Compose already orders it so), passes `--token-env PSA_DEMO_ACCESS_TOKEN`, and treats "this tenant already has this number, verified" as done. **The quickstart stays five commands:** nothing is added to what a person types |
+| `seedTenant` (the tests' helper) inserts a `mock` account as the cross-tenant role | Inserts it with verified credentials for the mock channel's token, encrypted under a key the harness exports, as the application role. Tests that pass `accessToken` to the worker's handlers pass the harness's keys instead |
+| `evals/src/run.ts` inserts a tenant and its account directly and sends with the one token | Stores credentials through the same database function as everything else |
+| `tools/e2e.test.ts` uses the one token | Uses what `dev-setup` stored |
+
+## 7. The key, and replacing it (written, not built)
+
+To replace a key: add the new pair at the front of the list **of all
+three processes** and start them again; from then on every save
+encrypts with it, and the old one still decrypts. Values written before
+stay under the old key until their owner enters credentials again or a
+command rewrites them. **That command is not built.** Until it is, an
+old key cannot be taken out of the list without making the accounts
+still under it unreadable (K17): their sends fail, and nobody but the
+operator, reading the logs, is told. A key that leaks therefore cannot
 be fully retired in v1.0 without each affected owner entering their
 token again: said here and in the threat model.
 
-## 7. Cases, part one
+## 8. The stand-in
+
+`mock-whatsapp` answers `GET /<version>/<number id>` as K7 and K8
+assume: 200 with the `id` for its one token and a number it knows; 401
+with code 190 for any other token; 404 for a number it does not know;
+and whatever a test has told it to answer next (`/mock/fail-next`, as
+for sends). The in-process mock channel does the same. Their sends
+answer 401 with code 190 for a wrong token, as K9 expects.
+
+## 9. Cases, part one
 
 | Case | What it shows |
 | --- | --- |
-| E1 | A value encrypted for one account decrypts for it and for no other tenant or account; a changed byte anywhere, a key that is not configured and a value that does not parse are each "cannot be read", with no part of the value in the error |
-| E2 | Two encryptions of one token differ; the second key in the list decrypts what it encrypted when it was first |
-| E3 | A key list: empty, a short secret, a repeated id, a bad id, `local-only` in production: each stops the start, and the message holds no secret |
-| E4 | The adapter's check: each row of K7 and K8 against a stand-in server, the timeout included; the token is in no error and no log line |
-| E5 | Entering good credentials: stored encrypted (the column does not hold the token), verified, the audit row has no token, `getChannel` shows the last four and never more, the tenant with every setting is answering |
-| E6 | Entering a token the channel rejects: 409, nothing stored, and credentials stored before still work |
-| E7 | Entering while the channel does not answer: 503, nothing stored |
-| E8 | A number another tenant holds, with a working token: 409 `number-held`, the other tenant's account untouched, one alert queued. With a token the channel rejects: 409 `credentials-rejected`, no alert |
-| E9 | Changing to another number: the route follows it (`channel_routes`, #191), a message to the old number is unroutable, conversations stay |
-| E10 | `checkChannel`: `ok` on unverified sets it verified with an audit row; `rejected` empties it; `indeterminate` changes nothing; twice `ok` writes one row |
-| E11 | The limit: the eleventh in an hour is 429 before any call is made |
-| E12 | An agent reads the status and can neither enter nor check; another tenant's owner reaches only their own |
-| E13 | The worker sends with the tenant's token: two tenants with different tokens, each send carries its own; an account that is not verified, or whose value cannot be read, sends nothing |
-| E14 | `ops channel connect` with the token in a named variable: checked, stored, the record and the output hold no token; without one: refused |
-| E15 | The log scan: across a run that enters, checks, rejects and sends, no line of the API or the worker holds a token or an encrypted value |
-| E16 | The migration: its way back and forward with rows; an account that existed is not verified afterwards |
+| E1 | **A fixed vector:** a given secret, key id, tenant id, account id, nonce and token give exactly one stored text, written in the test. A changed label, salt or order of the authenticated fields fails it |
+| E2 | A value encrypted for one account decrypts for it and for no other tenant or account; a changed byte anywhere, the version or key id relabelled, a key that is not configured, padding, five parts, a short nonce: each is unreadable, the error says which kind and holds no part of the value |
+| E3 | Two encryptions of one token differ; the second key in the list decrypts what it encrypted when it was first |
+| E4 | A key list: empty, a short secret, a repeated id, a bad id, a comma-free secret with a space, `local-only` in production: each stops the start, and the message holds no secret |
+| E5 | The adapter's check against a stand-in server: each row of K7 and K8, with a redirect (not followed, the token not sent on), a 403 without 190, a 404, a 408, a 429, a 500, a body that is not JSON, another id, and no answer in time. The token is in no error |
+| E6 | The adapter's send: 401 and a 400 with code 190 are `token-rejected`; a 403 without 190 is `not-authorised`; the mock channel agrees |
+| E7 | Entering good credentials: the column does not hold the token, the account is verified at version 1, the audit row has the number's id and no token, `getChannel` shows the last four for a long token and no hint for one of 39 characters, the tenant with every setting is answering |
+| E8 | Entering a token the channel rejects, and a number it answers 404 for: 409 `credentials-rejected`, nothing stored, credentials stored before still verified and still sending |
+| E9 | Entering while the channel does not answer: 409 `channel-unavailable`, nothing stored |
+| E10 | A number another tenant holds, with a working token: 409 `number-held`, the other tenant's account untouched, one notice queued, no audit row. With a token the channel rejects: 409 `credentials-rejected`, no notice |
+| E11 | Changing to another number: the route follows it (`channel_routes`, #191), a message to the old number is unroutable, conversations stay, the version is 2, a message that was waiting is sent from the new number |
+| E12 | `checkChannel`: `ok` on unverified sets it verified with one audit row; `rejected` empties it, one audit row, one notice; `indeterminate` writes the time and the result and nothing else; `ok` twice writes one audit row; none stored: 409 `not-connected` |
+| E13 | **A stale result** (D10), three ways: a check held open while new credentials are stored then answers `rejected`; a send held open likewise then answers 401; each leaves the new credentials verified and queues no notice. (The daily job's is F3) |
+| E14 | The limit: the eleventh in an hour is 429 and the stand-in saw ten calls; a 422 was not counted; a second API process shares the count |
+| E15 | `channel-credentials` is in what is missing, in `getTenant`, in a save's answer and in `ops tenant list`, for an account that is not verified |
+| E16 | An agent reads the status and can neither enter nor check; another tenant's owner reaches only their own; no session, no forgery token |
+| E17 | The worker sends with the tenant's token: two tenants with different tokens, each send carries its own. An account that is not verified: `credentials-unverified`, nothing reaches the stand-in, nothing changes. A value under a key the worker lacks: `credentials-unreadable`, the account still verified, no notice |
+| E18 | A send answered 401: the account is unverified, one audit row, one notice; the tenant is not answering; the next inbound message is marked and no model is called. Five such sends racing in five transactions: one notice. A send answered 403 without 190, or 500: nothing changes |
+| E19 | The notice's handler: the tenant's email and an operator's alert; a tenant with no notification address, or one the sender refuses: the operator's alone; run twice: two tenant emails at most, and that is said. The texts hold no token, no number, no customer's text. A tenant that already lacked a setting gets the same notice (D9) |
+| E20 | Privileges: the cross-tenant role's `SELECT credentials_encrypted`, `token_hint` and `credentials_version` are refused, and its insert; the application role cannot change `channel`, `id` or `tenant_id`, nor another tenant's row; a second account for a tenant, `verified_at` without credentials and a lowered version are refused by the table |
+| E21 | `ops channel connect` with the token in a named variable: checked, stored, verified; the record and the output hold no token. Rejected, unavailable and held: each said, nothing stored. Without a token: refused |
+| E22 | **The scan.** Across one run that enters, checks, is rejected, sends and is refused: the output of the API, the worker and `ops`, every problem body, every row of `audit_log`, `jobs` (payload and last error) and `operator_log` are searched for each token used, its base64 and its percent-encoded form, the bearer header's value, and the ciphertext part of each stored value. **A control:** a token planted in a log line on purpose is found by the same search |
+| E23 | The migration: forward and back with rows; an account that existed is not verified afterwards; the way back destroys every stored token, and says so |
 
-## 8. Rules, part two
+## 10. Part two: the daily check
 
 | # | Rule |
 | --- | --- |
-| K17 | **A send the channel refuses as unauthorised** (`not-authorised` from the adapter) empties `verified_at`, in the transaction that records the failed send, with `last_check_result` `rejected` |
-| K18 | **Entering not-answering for this reason:** only the statement that changes `verified_at` from a time to null queues the two emails, in its own transaction: one to the tenant's notification address, if it has one, and one operator's alert. A tenant already unverified queues none. So "once" is the database's, however many sends or checks fail together |
-| K19 | **The emails** are fixed English text with the tenant's name and id (the operator's) or name (the tenant's), and what to do. No token, no number, no customer's text |
-| K20 | **The daily check** is one job for an account, queued when credentials are stored (replacing any that waits) for 24 hours later. When it runs: `ok` or `rejected` is written as K15 (and K18), and the next is queued for 24 hours later; `indeterminate` changes nothing and the next is queued for 30 minutes later (criterion 6: "within the hour"). An account with no credentials has no job |
-| K21 | A job that fails for another reason (the database, a value that cannot be read) is retried as any job is, and a dead one alerts the operator as any dead job does |
-| K22 | **Verified again:** a later `ok` (an owner entering credentials, or asking for a check) sets `verified_at`; nobody is emailed. Messages that arrived meanwhile are marked as they have been since M3 and are not answered |
-
-## 9. Cases, part two
+| K23 | **One job for an account's current credentials** (`channel-check`), carrying the account's id and the version. It is queued for 24 hours later whenever credentials are stored. A job whose version is not the account's ends and queues nothing: storing again starts a new chain, and the old one dies at its next run |
+| K24 | When it runs, the check is made with no transaction open and the result written as K15. `ok` or `rejected`: the next is queued for 24 hours later. `indeterminate`: for 30 minutes later (criterion 6, "within the hour"); **after six of those in a row, for 24 hours later, with an operator's alert,** so a channel that never answers is not asked every half hour for ever (review D6) |
+| K25 | A value that is unreadable: nothing changes, an operator's alert, and the next is queued for 24 hours later. The chain does not end on it |
+| K26 | **Accounts that have no job** when part two is first run (credentials stored under part one) are given one at the worker's start: for each verified account with no waiting `channel-check`, one is queued |
+| K27 | A job that fails for another reason (the database) is retried as any job is; a dead one alerts the operator as any dead job does, and K26 gives the account a job again at the next start |
 
 | Case | What it shows |
 | --- | --- |
-| F1 | A send refused as unauthorised: the account is unverified, the tenant is not answering, two emails are queued, the next inbound message is marked `received-while-not-answering` |
-| F2 | Five sends refused at once for one tenant: two emails, not ten |
-| F3 | A send that fails for another reason (a 500, a timeout) changes nothing |
-| F4 | The daily job: `ok` queues the next for 24 hours; `rejected` unverifies and emails once; `indeterminate` changes nothing and queues for 30 minutes |
-| F5 | Entering credentials replaces the waiting job: one job for an account at any time |
-| F6 | A tenant with no notification address: the operator alone is emailed |
-| F7 | Neither email holds the token, the number or anything a customer wrote |
+| F1 | `ok` queues the next for 24 hours and writes the time; `rejected` unverifies, one notice, and queues for 24 hours; `indeterminate` changes only the time and result and queues for 30 minutes |
+| F2 | Six `indeterminate` in a row: the seventh wait is 24 hours and one alert is queued; an `ok` resets the count |
+| F3 | A job for version 1 runs after version 2 was stored: it writes nothing and queues nothing; version 2's own job is there |
+| F4 | An unreadable value: nothing changes, one alert, the next in 24 hours |
+| F5 | The start-up sweep: a verified account with no job gets one; one with a job gets no second; an unverified one gets none |
+| F6 | Storing twice in a row leaves, after both old jobs have run, one chain |
 
-## 10. Threats
+## 11. Threats
 
 | # | Threat | Answer | Left |
 | --- | --- | --- | --- |
-| H1 | The database is read by somebody who should not (a backup, an injection) | The token is encrypted with a key that is not in the database, bound to its row | The last four characters are stored in the clear |
-| H2 | The key leaks | Keys are listed, so a new one can be put first | An old key cannot be retired in v1.0 without owners entering tokens again (section 6) |
-| H3 | A token is written to a log, an error or the operator's record | Nothing takes the token but the function that encrypts and the adapter's call; errors carry fixed codes; the command takes it from the environment; a scan (E15) | A proxy between the service and the channel sees it, as it sees every send |
-| H4 | An owner's session is used to point the tenant at an attacker's number | Entering needs the owner's role and the forgery checks; it is in the audit log | Nothing tells the other owners. The audit log cannot be read through the API yet |
-| H5 | Somebody uses the check as a way to try tokens, or to make the service call the channel in a loop | Only an owner, only for their own tenant, 10 an hour; the address called is the deployment's, never from the request | — |
+| H1 | The database is read by somebody who should not (a backup, an injection) | The token is encrypted with a key that is not in the database, bound to its row | The last four characters of a long token are stored in the clear; the stored value's length gives the token's |
+| H2 | The key leaks | Keys are listed, so a new one can be put first | An old key cannot be retired in v1.0 without owners entering tokens again (section 7) |
+| H3 | A token is written to a log, an error or the operator's record | The route's parser, the function that encrypts, the adapter's two calls, `ops`' environment and the worker's send are the only code that holds a token, and none writes it; errors carry fixed codes; the command takes it from the environment; the scan (E22) | A proxy between the service and the channel sees it, as it sees every send |
+| H4 | An owner's session is used to point the tenant at an attacker's number | Entering needs the owner's role and the forgery checks; it is in the audit log with the number's id | Nothing tells the other owners. The audit log cannot be read through the API yet |
+| H5 | Somebody uses the check to try tokens, or to make the service call the channel in a loop | Only an owner, only for their own tenant, 10 an hour; only the digits of a number's id reach the address called | — |
 | H6 | The one signing secret leaks (#220, C5): its holder can forge inbound messages for every tenant | Named as the model; the list of secrets lets it be replaced without a gap | One secret for all tenants is the design of a deployment with one app |
-| H7 | A tenant enters a number that is another tenant's | D4 | The holder of a working token learns the number is in use here |
+| H7 | A tenant enters a number that is another tenant's | D4 | The holder of a working token learns the number is in use here. Each such attempt is a notice to the operator, up to K12's ten an hour |
+| H8 | Code that runs as the application role for a tenant repoints its number or empties its credentials | Column rights keep it from the account's identity and channel; the table keeps one account and a rising version; the change is not possible for another tenant's row | The role is the API's and the worker's alike: a fault in a pack's tool could do what only an owner should (section 5) |
+| H9 | A channel error that is not about the token stops a healthy tenant answering and emails people | At a send only 401 or code 190 counts (K9); at a check, only a definite 4xx (K8); a stale result is dropped (D10) | A channel that answers 4xx for a passing fault would unverify at a check. An owner's check or re-entry verifies again, and nobody is emailed for that |
 
-## 11. What this unit does not do
+## 12. What this unit does not do
 
 - No screen (U18).
 - Nothing with templates or the business account's identifier (M5).
@@ -179,3 +254,20 @@ token again: said here and in the threat model.
   assumption until somebody runs it with a real number.
 - Unanswered conversations are not listed on re-entering answering
   (U13).
+- Notices for `number-held` are not gathered into one.
+
+## 13. Other documents this unit changes
+
+`api.md` (the error table gains `number-held` and `not-connected`;
+`channel-unavailable` says nothing was stored when entering; "Channel
+credentials"; what is missing); `openapi.yaml` (`ChannelStatus` gains
+`verified`, `business_account_id` and `last_check_result` in place of
+`last_error`; `ChannelCredentials` gains K5's lengths and patterns; the
+enum of what is missing); `data-model.md` (`channel_accounts`: the new
+columns, `UNIQUE (tenant_id)`, the checks, section 5's grants; the
+limit's table); `state-machines.md`, section 9 (an "As built" row, with
+D9); the threat model (T10, T11, and H8 and H9 as rows); the glossary's
+fixed values (the figures, once the maintainer has agreed them);
+`.env.example`, `docker-compose.yml` and the README where they name the
+token; ADR 0011 (`channel connect` uses the tenant's role);
+`decisions-needed.md` (row 74: the figures, D3, D4, D8 and D9).
