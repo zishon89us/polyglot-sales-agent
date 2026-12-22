@@ -1,0 +1,14 @@
+-- Only the application role makes a tenant's channel account (M4 unit
+-- U9; design note docs/design/notes/m4-u9-channel-credentials.md,
+-- section 5 and D6).
+--
+-- Migration 0024 left the cross-tenant role its right to insert a bare
+-- account, because the operator's command still made one that way. It
+-- now stores credentials as the application role, inside the tenant and
+-- under the tenant's row lock, like the API. Nothing of the product
+-- inserts an account as the cross-tenant role any more, so the right
+-- goes: an account made outside that lock could make a store read its
+-- own tenant's number as another's. The application role keeps its
+-- right, and the database does not make it take the lock: that only the
+-- store inserts is the code's rule, held by a test.
+REVOKE INSERT (tenant_id, channel, receiving_number_id) ON channel_accounts FROM psa_cross;

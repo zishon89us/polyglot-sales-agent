@@ -28,6 +28,7 @@ import {
 } from "../src/index.ts";
 import {
   adopt,
+  bareAccount,
   createTestDatabase,
   MIGRATIONS_DIRECTORY,
   poolOf,
@@ -59,10 +60,7 @@ beforeAll(async () => {
       [`Tenant ${key}`],
     );
     tenant[key] = made.rows[0]?.id as string;
-    await cross.query(
-      "INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id) VALUES ($1, 'whatsapp', $2)",
-      [tenant[key], NUMBER[key]],
-    );
+    await bareAccount(app, tenant[key], "whatsapp", NUMBER[key]);
   }
 }, 30_000);
 

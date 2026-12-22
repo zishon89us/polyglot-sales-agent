@@ -3,6 +3,7 @@
 // K20, D9; case E19). Against PostgreSQL and the sender that keeps
 // messages in memory: nothing is sent.
 
+import { MOCK_ACCESS_TOKEN } from "@polyglot-sales-agent/channel-mock";
 import {
   CHANNEL_NUMBER_HELD_JOB,
   CHANNEL_UNVERIFIED_JOB,
@@ -23,6 +24,7 @@ import {
 import {
   adopt,
   createTestDatabase,
+  MOCK_CHANNEL_TOKEN,
   type SeededTenant,
   seedTenant,
   type TestDatabase,
@@ -449,6 +451,10 @@ describe("a tenant's channel notices, handled (K19, K20; E19)", () => {
       /not named by an identifier/,
     );
     expect(await jobs(OPERATOR_ALERT_JOB)).toEqual([]);
+  });
+
+  test("the token the harness stores for the mock channel is the one that channel accepts", () => {
+    expect(MOCK_CHANNEL_TOKEN).toBe(MOCK_ACCESS_TOKEN);
   });
 
   test("an alert whose payload this version does not know is still the alert it was", () => {

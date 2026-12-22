@@ -2,6 +2,8 @@
 // 0024; design note docs/design/notes/m4-u9-channel-credentials.md: the
 // database's part of cases E7, E10 to E14, E17, E18, E20 and E23).
 
+import { readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import {
@@ -24,10 +26,14 @@ import {
 } from "../src/index.ts";
 import {
   adopt,
+  bareAccount,
   createTestDatabase,
   MIGRATIONS_DIRECTORY,
+  MOCK_CHANNEL_TOKEN,
+  mockCredentials,
   type SeededTenant,
   seedTenant,
+  TEST_CREDENTIAL_KEYS,
   type TestDatabase,
 } from "./harness.ts";
 
@@ -304,9 +310,10 @@ describe("storing credentials (K11)", () => {
   });
 
   test("a refusal by another unique rule is an error, not a held number: an account made for the tenant meanwhile, outside the lock", async () => {
-    // The cross-tenant role's interim insert takes no tenant lock. Held open, it makes the store wait on the one-account rule.
-    const meanwhile = await database.client(CROSS_ROLE);
+    // An insert as the application role that takes no tenant lock, as only a test makes one. Held open, it makes the store wait on the one-account rule.
+    const meanwhile = await database.client(APP_ROLE);
     await meanwhile.query("BEGIN");
+    await meanwhile.query("SELECT set_config('app.tenant_id', $1, true)", [bare]);
     await meanwhile.query(
       "INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id) VALUES ($1, 'mock', '300000000000006')",
       [bare],
@@ -322,6 +329,31 @@ describe("storing credentials (K11)", () => {
     expect(await notices()).toEqual([]);
     expect(await audit(bare)).toEqual([]);
     expect((await account(bare)).receiving_number_id).toBe("300000000000006");
+  });
+});
+
+describe("the tests' own helpers (the note's section 6)", () => {
+  test("`bareAccount` makes an account with no credentials, as the application role; `mockCredentials` gives the tenant verified ones for the mock channel's token, by the product's own function", async () => {
+    const id = await bareAccount(pool, bare, "mock", "300000000000010");
+    expect(await account(bare)).toMatchObject({
+      id,
+      credentials_encrypted: null,
+      credentials_id: null,
+      verified_at: null,
+    });
+    const given = await mockCredentials(pool, bare, "300000000000010");
+    expect(given.accountId).toBe(id);
+    expect(await readCredentials(app, TEST_CREDENTIAL_KEYS, bare)).toMatchObject({
+      accountId: id,
+      credentialsId: given.credentialsId,
+      channel: "mock",
+      verified: true,
+      token: { ok: true, token: MOCK_CHANNEL_TOKEN },
+    });
+    // A number another tenant holds is the helper's error, not a silent nothing.
+    await expect(mockCredentials(pool, bare, a.receivingNumberId)).rejects.toThrow(
+      "mockCredentials: number-held",
+    );
   });
 });
 
@@ -729,6 +761,64 @@ describe("who may read and change what (section 5; E20)", () => {
     ],
   ])("the table refuses %s", async (_what, statement, code) => {
     await expect(administrator.query(statement, [a.tenantId])).rejects.toMatchObject({ code });
+  });
+});
+
+describe("migration 0025: the cross-tenant role makes no account", () => {
+  const MAY =
+    "SELECT has_column_privilege('psa_cross', 'channel_accounts', 'tenant_id', 'INSERT') AS may";
+
+  test("forward it takes the right away, the way back gives it back as migration 0024 left it, and forward again takes it away", async () => {
+    const scratch = await createTestDatabase({ migrate: true });
+    try {
+      const admin = await scratch.administrator();
+      const client = await scratch.client(MIGRATE_ROLE);
+      const other = await scratch.client(CROSS_ROLE);
+      const all = loadMigrations(MIGRATIONS_DIRECTORY);
+      expect(all.at(-1)?.name).toBe("account_by_application_role");
+      const tenant = (
+        await admin.query<{ id: string }>(
+          `INSERT INTO tenants (name, pack, time_zone, default_language)
+           VALUES ('T', 'booking', 'UTC', 'en') RETURNING id`,
+        )
+      ).rows[0]?.id as string;
+      const insert = () =>
+        other.query(
+          "INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id) VALUES ($1, 'mock', 'n-25')",
+          [tenant],
+        );
+      expect((await admin.query(MAY)).rows).toEqual([{ may: false }]);
+      await expect(insert()).rejects.toMatchObject({ code: "42501" });
+      await migrateDown(client, all);
+      expect((await admin.query(MAY)).rows).toEqual([{ may: true }]);
+      await migrateUp(client, all);
+      expect((await admin.query(MAY)).rows).toEqual([{ may: false }]);
+      await expect(insert()).rejects.toMatchObject({ code: "42501" });
+      expect((await admin.query("SELECT 1 FROM channel_accounts")).rowCount).toBe(0);
+    } finally {
+      await scratch.drop();
+    }
+  }, 60_000);
+
+  test("in the product's own source one statement makes an account, and it is the store's: the database would let the application role make another, outside the tenant's lock", () => {
+    const root = fileURLToPath(new URL("../../../", import.meta.url));
+    const found: string[] = [];
+    for (const top of ["apps", "packages"]) {
+      for (const name of readdirSync(`${root}${top}`, { recursive: true, encoding: "utf8" })) {
+        const path = `${top}/${name}`;
+        if (
+          /\.(ts|tsx|mts|cts|js|mjs|cjs)$/.test(name) &&
+          !/\.test\.[a-z]+$/.test(name) &&
+          !/(^|\/)(node_modules|test|\.next|dist)\//.test(path) &&
+          /INSERT\s+INTO\s+channel_accounts/i.test(readFileSync(`${root}${path}`, "utf8"))
+        ) {
+          found.push(path);
+        }
+      }
+    }
+    expect(found).toEqual(["packages/db/src/channel.ts"]);
+    const store = readFileSync(`${root}packages/db/src/channel.ts`, "utf8");
+    expect(store.match(/INSERT\s+INTO\s+channel_accounts/gi)).toHaveLength(1);
   });
 });
 

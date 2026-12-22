@@ -18,7 +18,12 @@ import {
   openDatabase,
   withTenant,
 } from "@polyglot-sales-agent/db";
-import { adopt, createTestDatabase, type TestDatabase } from "@polyglot-sales-agent/db/testing";
+import {
+  adopt,
+  bareAccount,
+  createTestDatabase,
+  type TestDatabase,
+} from "@polyglot-sales-agent/db/testing";
 import type { FastifyInstance } from "fastify";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
@@ -62,10 +67,7 @@ beforeAll(async () => {
       [`Tenant ${key}`],
     );
     tenant[key] = made.rows[0]?.id as string;
-    await cross.query(
-      "INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id) VALUES ($1, 'whatsapp', $2)",
-      [tenant[key], NUMBER[key]],
-    );
+    await bareAccount(app, tenant[key], "whatsapp", NUMBER[key]);
   }
   appDb = adopt(APP_ROLE, app);
   crossDb = adopt(CROSS_ROLE, cross);

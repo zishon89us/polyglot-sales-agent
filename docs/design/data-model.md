@@ -103,7 +103,13 @@ is not held by the table (fixtures use other forms): the API and the
 command check it (K5). The application role inserts an account and changes
 its number and credentials inside its tenant; it changes neither whose
 the account is nor its channel. The cross-tenant role reads `id`,
-`tenant_id`, `created_at`, `channel` and `receiving_number_id` only.
+`tenant_id`, `created_at`, `channel` and `receiving_number_id` only, and
+makes no account (migration 0025): an account is made by storing
+credentials, as the application role, under the tenant's row lock. That
+lock is the code's rule, not the database's: the application role could
+insert without it, and a test holds that nothing else in the product's
+source inserts one. `db check` does not look at the cross-tenant role's
+rights by column; the isolation test does.
 
 ### `channel_check_counts` — tenant-owned
 
