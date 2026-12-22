@@ -27,7 +27,7 @@ import {
   seedTenant,
   type TestDatabase,
 } from "@polyglot-sales-agent/db/testing";
-import { type MemorySender, memorySender } from "@polyglot-sales-agent/email";
+import { emailProblem, type MemorySender, memorySender } from "@polyglot-sales-agent/email";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { alertEmail, channelUnverifiedEmail, emailHandlers } from "./email.ts";
@@ -165,7 +165,7 @@ describe("a tenant's channel notices, handled (K19, K20; E19)", () => {
     expect((await run()).ran).toBe(false);
   });
 
-  test("the tenant's name is seeded as the subject expects, and an email without a dashboard has no such line", () => {
+  test('a name that is blank is "your business", and an email without a dashboard\'s address has no such line', () => {
     expect(channelUnverifiedEmail(OWNER, "  ", undefined)).toEqual({
       to: OWNER,
       subject: "The assistant cannot send or receive for your business",
@@ -229,7 +229,7 @@ describe("a tenant's channel notices, handled (K19, K20; E19)", () => {
     expect(await jobs(OPERATOR_ALERT_JOB)).toEqual([]);
   });
 
-  test("an email that fails for now is tried again, and the alert is raised once, after it went; handled twice, two emails at most and two alerts", async () => {
+  test("an email that fails for now is tried again, and the alert is raised once, after it went; the same notice queued twice is two emails and two alerts", async () => {
     await refused();
     sender.answerNext({ kind: "failed", reason: "smtp-timeout" });
     expect((await run()).result).toBe("retry");
@@ -313,6 +313,114 @@ describe("a tenant's channel notices, handled (K19, K20; E19)", () => {
     for (const secret of ["local-only", b.receivingNumberId, b.tenantId, "Tenant b"]) {
       expect(all, secret).not.toContain(secret);
     }
+  });
+
+  test("a notice about credentials that were replaced by others, themselves refused: the old notice says nothing, the new one tells once (the credentials' identifier)", async () => {
+    await refused();
+    await storeCredentials(app, keys, a.tenantId, undefined, {
+      channel: "mock",
+      receivingNumberId: a.receivingNumberId,
+      businessAccountId: "200000000000001",
+      token: OTHER_TOKEN,
+    });
+    const account = await administrator.query<{ id: string; credentials_id: string }>(
+      "SELECT id, credentials_id FROM channel_accounts WHERE tenant_id = $1",
+      [a.tenantId],
+    );
+    await writeCheckResult(
+      app,
+      a.tenantId,
+      {
+        accountId: account.rows[0]?.id as string,
+        credentialsId: account.rows[0]?.credentials_id as string,
+      },
+      "rejected",
+      "send",
+    );
+    expect(await jobs(CHANNEL_UNVERIFIED_JOB)).toHaveLength(2);
+    expect((await run()).result).toBe("done");
+    expect((await run()).result).toBe("done");
+    expect(sender.sent.map((email) => email.to)).toEqual([OWNER]);
+    expect(await jobs(OPERATOR_ALERT_JOB)).toHaveLength(1);
+  });
+
+  test("a held number's notice whose payload names another tenant alerts about the job's own tenant; one with no tenant ends dead", async () => {
+    await administrator.query(
+      "INSERT INTO jobs (type, tenant_id, payload, run_at) VALUES ($1, $2, $3::jsonb, $4)",
+      [CHANNEL_NUMBER_HELD_JOB, a.tenantId, JSON.stringify({ tenantId: b.tenantId }), clock],
+    );
+    expect((await run()).result).toBe("done");
+    expect((await jobs(OPERATOR_ALERT_JOB)).map((alert) => alert.payload)).toEqual([
+      { numberHeldTenantId: a.tenantId },
+    ]);
+    await administrator.query("TRUNCATE jobs");
+    await administrator.query(
+      "INSERT INTO jobs (type, payload, run_at) VALUES ($1, $2::jsonb, $3)",
+      [CHANNEL_NUMBER_HELD_JOB, JSON.stringify({ tenantId: b.tenantId }), clock],
+    );
+    expect((await run()).result).toBe("dead");
+    expect((await jobs(CHANNEL_NUMBER_HELD_JOB))[0]?.last_error).toBe("notice-not-named");
+    expect(
+      (await jobs(OPERATOR_ALERT_JOB)).filter(
+        (alert) => "numberHeldTenantId" in (alert.payload as object),
+      ),
+    ).toEqual([]);
+  });
+
+  test("a name that tries to add a header, hide a mark or run on is one plain line of 60 characters at most, in the subject and in the text alike", () => {
+    const cr = String.fromCodePoint(13);
+    const override = String.fromCodePoint(0x202e);
+    const zero = String.fromCodePoint(0x200b);
+    for (const name of [
+      `Clinic${cr}\nBcc: other@example.com`,
+      `=?utf-8?B?eA==?= ${override}evil${zero}`,
+      "x".repeat(500),
+    ]) {
+      const email = channelUnverifiedEmail(OWNER, name, DASHBOARD);
+      expect(emailProblem(email), name.slice(0, 12)).toBeUndefined();
+      const shown = email.subject.slice("The assistant cannot send or receive for ".length);
+      expect([...shown].length).toBeLessThanOrEqual(60);
+      expect(email.subject).not.toMatch(/[\r\n]|=\?/);
+      expect(email.subject + email.text).not.toContain(override);
+      expect(email.subject + email.text).not.toContain(zero);
+      expect(email.text.split("\n")[0]).toBe(
+        `The messaging channel refused the credentials stored for ${shown} on Polyglot Sales Agent.`,
+      );
+    }
+  });
+
+  test("when the alert cannot be queued: after an email refused for good the notice still ends dead with the email's code; after an email that went, the run fails and is tried again", async () => {
+    const broken = {
+      ...emailHandlers({
+        app,
+        cross: app,
+        sender,
+        operatorAddress: OPERATOR,
+        dashboardUrl: DASHBOARD,
+      }),
+    };
+    const runBroken = async () => {
+      clock = new Date(clock.getTime() + 3_600_000);
+      return (await runNextJob(workerPool, broken, { clock: () => clock })) as { result?: string };
+    };
+    // `cross: app`: the application role may not queue an alert, so every attempt to is refused.
+    await refused();
+    sender.answerNext({ kind: "refused", reason: "smtp-550" });
+    expect((await runBroken()).result).toBe("dead");
+    expect((await jobs(CHANNEL_UNVERIFIED_JOB))[0]).toMatchObject({
+      attempts: 1,
+      last_error: "email-refused-smtp",
+    });
+
+    await administrator.query("TRUNCATE jobs");
+    await refused();
+    expect((await runBroken()).result).toBe("retry");
+    expect((await jobs(CHANNEL_UNVERIFIED_JOB))[0]).toMatchObject({ last_error: "42501" });
+    expect(sender.sent.map((email) => email.to)).toEqual([OWNER]);
+    // With the alert possible again, the next run sends the email a second time and tells the operator.
+    expect((await run()).result).toBe("done");
+    expect(sender.sent.map((email) => email.to)).toEqual([OWNER, OWNER]);
+    expect(await jobs(OPERATOR_ALERT_JOB)).toHaveLength(1);
   });
 
   test("a notice that does not name its credentials ends dead at once and tells nobody of a tenant", async () => {

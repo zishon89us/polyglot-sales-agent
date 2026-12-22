@@ -1408,8 +1408,11 @@ M0 Inception met its exit criteria on 2026-11-16; see
   `channel-number-held` with the alert alone. The alert has two new
   kinds, each with its own subject and the tenant's identifier, and
   nothing else of the tenant. An email that failed for good still
-  raises the alert before the notice ends dead. **Nothing queues
-  either notice yet outside tests.** The tenant's email cannot name a
+  raises the alert before the notice ends dead. An email is sent
+  at least once and at most six times for one notice. **Nothing
+  queues either notice yet outside tests, and nothing bounds how many
+  the application's own role could queue** (the note's H10; to be
+  decided with the daily check). The tenant's email cannot name a
   page: the dashboard has none for credentials yet.
 
 ## Next

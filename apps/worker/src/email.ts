@@ -418,11 +418,22 @@ export interface ChannelNoticeOptions {
  * nothing is said. Else the tenant's email, if the tenant has an address
  * the sender takes, and then the alert.
  *
- * **At least once:** a run that stops between the email and the alert is
- * run again and sends the email again. An email that fails for now fails
- * the run, and the queue tries again; one that failed for good (refused,
- * or its third try) still raises the alert before the job ends dead, so
- * that somebody is told.
+ * **At least once, and at most as often as a job runs:** a run that
+ * stops between the email and the alert, or whose alert the database did
+ * not take, is run again and sends the email again: six emails at most
+ * for one notice. An email that fails for now fails the run, and the
+ * queue tries again; one that failed for good (refused, or its third
+ * try) still raises the alert before the job ends dead, so that somebody
+ * is told. Then the operator gets two emails for the one event: this
+ * alert, and the one every dead job raises. If that failed run is itself
+ * not recorded, the job is taken again and both happen again. A job's
+ * tries count runs that failed before the sender was reached, too
+ * (`sendOnce`).
+ *
+ * **Nothing here bounds how many notices are handled:** the application
+ * role may queue jobs of these two types for its own tenant, and each
+ * one that names the tenant's unverified credentials is an email and an
+ * alert (the note's H10; Gate 4 of this slice, G1).
  */
 export function channelUnverifiedHandler(options: ChannelNoticeOptions): JobHandler {
   return async (job) => {
@@ -454,7 +465,10 @@ export function channelUnverifiedHandler(options: ChannelNoticeOptions): JobHand
         await sendOnce(options.sender, job, email);
       } catch (error) {
         if ((error as { final?: unknown }).final === true) {
-          await raiseChannelAlert(options.cross, "channel-unverified", job.tenantId);
+          // If the alert cannot be queued either, the email's failure is still the one recorded, and it is still final.
+          await raiseChannelAlert(options.cross, "channel-unverified", job.tenantId).catch(
+            () => undefined,
+          );
         }
         throw error;
       }

@@ -375,6 +375,7 @@ export function readUnverifiedNotice(
     const found = await tx.query<{ name: string; notification_email: string | null }>(
       `SELECT t.name, t.notification_email
        FROM channel_accounts c JOIN tenants t ON t.id = c.tenant_id
+       -- The tenant is a second guard: the scope's policy already shows this tenant's rows only.
        WHERE c.id = $1 AND c.tenant_id = $2 AND c.credentials_id = $3 AND c.verified_at IS NULL`,
       [about.accountId, tenantId, about.credentialsId],
     );
