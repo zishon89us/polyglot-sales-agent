@@ -23,7 +23,7 @@
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { inspect } from "node:util";
+import { format, inspect } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { buildApi } from "../apps/api/src/app.ts";
 import { CSRF_HEADER } from "../apps/api/src/guard.ts";
@@ -195,11 +195,13 @@ function collectOutput(): void {
     }
     wrapped += 1;
     methods[method] = (...values: unknown[]) => {
+      // Both as each value is rendered alone and as the console's own formatting makes of them (`%s`, `%j`, `%o`).
       written.push({
         where: `this process's console.${method}`,
-        text: values
-          .map((value) => (typeof value === "string" ? value : inspect(value, WHOLE)))
-          .join(" "),
+        text: [
+          ...values.map((value) => (typeof value === "string" ? value : inspect(value, WHOLE))),
+          format(...values),
+        ].join(" "),
       });
       return (original as (...args: unknown[]) => unknown).apply(console, values);
     };
