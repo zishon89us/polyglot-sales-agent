@@ -26,6 +26,7 @@ vi.mock("./use-session.ts", () => ({
   }),
 }));
 
+const { memory } = await import("../lib/memory.ts");
 const { ForgotForm } = await import("./forgot-form.tsx");
 const { Home } = await import("./home.tsx");
 const { LinkForm } = await import("./link-form.tsx");
@@ -132,6 +133,8 @@ describe.each([
       const waiting = renderToStaticMarkup(render());
       expect(waiting).toBe('<p data-state="asking">Loading.</p>');
       answered.state = "unknown";
+      // Somebody this page knew before: nothing of them is shown now.
+      memory.keep({ email: "owner@example.com", role: "owner", csrfToken: "t" });
       const markup = renderToStaticMarkup(render());
       expect(markup).toContain("The service could not answer. Try again.");
       expect(markup).not.toContain("owner@example.com");
@@ -139,6 +142,7 @@ describe.each([
       expect(tags(markup, "input")).toEqual([]);
       expect(tags(markup, "button").map((button) => attribute(button, "type"))).toEqual(["button"]);
     } finally {
+      memory.forget();
       answered.state = "in";
     }
   });

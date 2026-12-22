@@ -84,7 +84,7 @@ The placeholder page of U6 becomes `/`.
 | R5 | A password is held in the form's own state and nowhere else: not in storage, not in an address, not in the page's title, not logged. After a failed sign-in or change of password the password fields are emptied and the address stays. On `/reset` and `/invitation` what was typed stays after a refusal, so that it can be put right |
 | R6 | The forgery token, the address and the role of who is signed in are **held in React state, or in a variable of a module that is assigned only inside an event handler or an effect, never while a page is rendered** (on the server such a variable is one for every visitor). They are never in storage. A page loaded afresh asks `GET /session`. On signing out and on any 401 they are emptied before the move |
 | R7 | Any answer 401 to a call that needs a session empties what R6 holds and sends the person to `/sign-in`, which then says "You were signed out. Sign in again." (from a value in memory, never from the address). **Any other answer to `GET /session` but 200** (429, 503, none) shows the generic sentence and a button to try again: nothing of a person is shown and nobody is sent away |
-| R8 | A 403 `csrf-failed` on signing out or on a change of password means the session is no longer the one this page knew (somebody signed in again in another tab). The page asks `GET /session` once, shows who is signed in now, and says "This page was out of date. Try again." It does not repeat the call itself. A sign-out that fails says the person is still signed in |
+| R8 | A 403 `csrf-failed` on signing out or on a change of password means the session is no longer the one this page knew (somebody signed in again in another tab). The page asks `GET /session` once, shows who is signed in now, and says "This page was out of date. Try again." It does not repeat the call itself. What a sign-out that fails says is in section 10 |
 | R9 | Fields carry what a password manager needs: `autocomplete` of `username`, `current-password` or `new-password`, a `name`, a real `<form>` and a submit button. `/password` also has a read-only field with the session's address, as `username`. `/reset` and `/invitation` cannot have one: the page does not know whose link it is, and a password manager may save the new password without a name |
 | R10 | **No form can be submitted by the browser itself.** (a) Every form has `method="post"`, so that a native submit, or a script of somebody else's that calls the form's own `submit`, could never write a field into an address. (b) **A form has exactly one submit button.** Every other `<button>` in a form is written `type="button"`, and no form has an `<input>` of type `submit` or `image`: a button with no `type` is a submit button, and a form with no submit button at all is submitted by Enter. (c) That one button is `disabled` in the markup the server sends, and **is enabled by state that an effect of the form's own component sets, the component that carries `onSubmit` on the `<form>`;** never by a script outside React and never by a value computed while rendering. So it is never enabled before its handler works. (d) `onSubmit` calls `preventDefault()` as its first statement, on every path, a second submit while a request is on its way included (R4 leaves the button a working one). (e) At a submit the values are read from the form's fields, not only from what was typed since the script ran: a password manager, or a person on a slow line, may have filled them before. The sentence for no JavaScript is in `<noscript>` |
 | R11 | Forms are `noValidate` and set no `required`, `minlength` or `type="email"` check of the browser's: the page sends what was typed and shows the API's answer, in its own sentence, where a screen reader finds it. The one check a page makes is K2's |
@@ -302,7 +302,16 @@ against the browser's address.
   longer be used).
 - **A shown password is a password field again before the request
   leaves** (R12): the change is flushed to the page first. J21 reads
-  the field's type at the moment the request is made.
+  the field's type inside the page, in the call that makes the request,
+  for the sign-in form. The other two forms do the same and no case
+  looks at them.
+- **A question that is never answered** leaves "Loading." until the
+  browser itself gives up, which can be minutes: no call has a time
+  limit of its own. That was so for a first load and is now so for
+  "Try again" as well.
+- **Held by reading alone:** that a spent token is let go (a variable
+  of a component cannot be seen from outside), and that an answer to an
+  older question is dropped (no case makes two questions race).
 - **An empty password with an address is a counted attempt** and
   answers as a wrong one does: R11 leaves every check to the API, and
   the API does not refuse an empty password as a body. The sentence

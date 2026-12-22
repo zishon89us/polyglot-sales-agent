@@ -88,6 +88,9 @@ export function messageFor(page: Page, answer: Answer, sendsToken = false): Mess
       return none(`Too many attempts from this network. Try again ${wait(answer)}.`);
     }
   }
+  if (page === "session" && status === 429) {
+    return none(TOO_MANY);
+  }
   if (page === "password") {
     if (status === 422 && fields.includes("current_password")) {
       return {
