@@ -38,7 +38,7 @@ import {
   type TestDatabase,
 } from "@polyglot-sales-agent/db/testing";
 import pg from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { readConfig } from "./config.ts";
 import { createHandlers, SENDS_PER_RUN } from "./handlers.ts";
 import { traceRecorder } from "./traces.ts";
@@ -1577,6 +1577,130 @@ describe("the worker sends with the tenant's own token (design note m4-u9, K17; 
       { status: "failed", error_code: "credentials-unreadable", send_attempts: 1 },
     ]);
     await mockCredentials(appPool, tenant.a, NUMBER.a);
+  });
+});
+
+describe("a send the channel refuses for the token unverifies the credentials (design note m4-u9, K18; E18, E13)", () => {
+  const OTHER_TOKEN = `local-only-other-${"b".repeat(30)}7890`;
+  const account = async () =>
+    (await administrator.query("SELECT * FROM channel_accounts WHERE tenant_id = $1", [tenant.a]))
+      .rows[0];
+  const audit = async () =>
+    (
+      await administrator.query(
+        "SELECT action, actor_user_id, details FROM audit_log WHERE tenant_id = $1 AND action LIKE 'channel.%verified' ORDER BY created_at, id",
+        [tenant.a],
+      )
+    ).rows;
+  const notices = async () =>
+    (
+      await administrator.query(
+        "SELECT type, tenant_id, payload FROM jobs WHERE type LIKE 'channel-%' ORDER BY created_at",
+      )
+    ).rows;
+  /** Tenant a's credentials hold a token the mock channel does not accept: its sends are answered `token-rejected`. */
+  async function wrongToken() {
+    const stored = await storeCredentials(app, TEST_CREDENTIAL_KEYS, tenant.a, undefined, {
+      channel: "mock",
+      receivingNumberId: NUMBER.a,
+      businessAccountId: "100000000000001",
+      token: OTHER_TOKEN,
+    });
+    if (stored.kind !== "stored") {
+      throw new Error("not stored");
+    }
+    return stored;
+  }
+  beforeEach(async () => {
+    await administrator.query("DELETE FROM audit_log WHERE action LIKE 'channel.%'");
+  });
+  afterEach(async () => {
+    await mockCredentials(appPool, tenant.a, NUMBER.a);
+  });
+
+  test("E18: the message fails as `token-rejected`; the account is unverified, with one audit row and one notice that names the credentials; a second message then fails with no call and tells nobody again", async () => {
+    const stored = await wrongToken();
+    await arrives("Are you open?");
+    await work();
+    expect(mock.sent).toEqual([]);
+    expect(await outbound()).toMatchObject([
+      { status: "failed", error_code: "token-rejected", send_attempts: 1 },
+    ]);
+    expect(failed).toContain("send-failed token-rejected");
+    expect(await account()).toMatchObject({ verified_at: null, last_check_result: "rejected" });
+    expect(await audit()).toEqual([
+      { action: "channel.unverified", actor_user_id: null, details: { found: "send" } },
+    ]);
+    expect(await notices()).toEqual([
+      {
+        type: "channel-unverified",
+        tenant_id: tenant.a,
+        payload: { accountId: stored.accountId, credentialsId: stored.credentialsId },
+      },
+    ]);
+    // The next message of the same tenant: not verified now, so no call, and nothing more is said.
+    await arrives("Hello again?", "a", "+15550144");
+    await work();
+    expect((await outbound()).map((sent) => sent.error_code).sort()).toEqual([
+      "credentials-unverified",
+      "token-rejected",
+    ]);
+    expect(await audit()).toHaveLength(1);
+    expect(await notices()).toHaveLength(1);
+    expect(JSON.stringify([failed, await notices(), await audit()])).not.toContain("local-only");
+  });
+
+  test.each([
+    ["not-authorised", false],
+    ["server-error", true],
+    ["rate-limited", true],
+  ] as const)(
+    "E18: a send refused as `%s` changes nothing of the credentials",
+    async (code, retryable) => {
+      const before = await account();
+      mock.failNextSend(code, retryable);
+      await arrives("Are you open?");
+      await work();
+      expect(await account()).toEqual(before);
+      expect(await audit()).toEqual([]);
+      expect(await notices()).toEqual([]);
+    },
+  );
+
+  test("E13: a send held open while new credentials are stored, which the channel then refuses for the old token, leaves the new credentials verified and tells nobody (D10)", async () => {
+    await wrongToken();
+    let release: () => void = () => undefined;
+    let waiting: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      waiting = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const slow: Channel = {
+      ...mock,
+      sendText: async (from, to, body) => {
+        waiting();
+        await gate;
+        return mock.sendText(from, to, body);
+      },
+    };
+    await arrives("Are you open?");
+    const working = work(slow);
+    await held;
+    // The owner enters good credentials while the call with the old token is under way.
+    const fresh = await mockCredentials(appPool, tenant.a, NUMBER.a);
+    await administrator.query("DELETE FROM audit_log WHERE action LIKE 'channel.%'");
+    release();
+    await working;
+    expect(await outbound()).toMatchObject([{ status: "failed", error_code: "token-rejected" }]);
+    expect(await account()).toMatchObject({
+      credentials_id: fresh.credentialsId,
+      last_check_result: "ok",
+    });
+    expect((await account()).verified_at).not.toBeNull();
+    expect(await audit()).toEqual([]);
+    expect(await notices()).toEqual([]);
   });
 });
 

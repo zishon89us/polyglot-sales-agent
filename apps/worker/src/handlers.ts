@@ -11,7 +11,7 @@
 // claim and a record, so the worker can stop at any point and the send
 // policy still holds (architecture, "Sending a message once").
 
-import { type Channel, checkButtonMessage } from "@polyglot-sales-agent/channel";
+import { type Channel, checkButtonMessage, TOKEN_REJECTED } from "@polyglot-sales-agent/channel";
 import {
   CREDENTIALS_UNREADABLE,
   CREDENTIALS_UNVERIFIED,
@@ -427,6 +427,15 @@ export function createHandlers(options: HandlerOptions): Record<string, JobHandl
                   }
                 },
               },
+          // K18: `token-rejected` from a send, and nothing else, unverifies the credentials it was made with.
+          result.kind === "refused" &&
+            result.code === TOKEN_REJECTED &&
+            next.message.sender.credentialsId !== null
+            ? {
+                accountId: next.message.sender.accountId,
+                credentialsId: next.message.sender.credentialsId,
+              }
+            : undefined,
         );
         if (decision !== "superseded" && decision.next === "failed") {
           options.report?.("send-failed", decision.code);

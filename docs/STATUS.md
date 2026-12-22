@@ -1469,13 +1469,20 @@ M0 Inception met its exit criteria on 2026-11-16; see
   worker needs `PSA_CREDENTIAL_KEYS`, refuses a placeholder key in
   production and names its key ids at start. The evals' runner and the
   worker's fixtures store credentials by the product's own function.
-- **Still to come in part one:** a send the channel refuses for the
-  token unverifies the credentials (K18); a tenant whose credentials
-  are not verified is not answering, in the worker and in what the
-  API and `ops tenant list` show (D7, K16, K21): **until then such a
-  tenant's turn still runs and calls the model, and only its send
-  fails**; the scan of every output for a token (E22). Part two, the
-  daily check, waits for decisions row 74.
+- **M4 unit U9, part one, ninth slice: a refused token unverifies**
+  (#415; the note's K18 and D10; cases E18 and E13's send). A send
+  the channel answers `token-rejected`, and no other refusal, empties
+  `verified_at` in the transaction that records the failed send, for
+  the credentials the send was made with and only if they are still
+  the account's: one audit row and one `channel-unverified` notice,
+  which the worker already handles. A send held open while new
+  credentials are stored changes nothing of the new ones.
+- **Still to come in part one:** a tenant whose credentials are not
+  verified is not answering, in the worker and in what the API and
+  `ops tenant list` show (D7, K16, K21): **until then such a tenant's
+  turn still runs and calls the model, and only its send fails**; the
+  scan of every output for a token (E22). Part two, the daily check,
+  waits for decisions row 74.
 
 ## Next
 
