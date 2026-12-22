@@ -2611,11 +2611,16 @@ components:
       properties:
         phone_number_id:
           type: string
+          pattern: ^[0-9]{5,20}$
         business_account_id:
           type: string
+          pattern: ^[0-9]{5,20}$
         access_token:
           type: string
           writeOnly: true
+          minLength: 20
+          maxLength: 4096
+          description: Printable ASCII without spaces.
       additionalProperties: false
       required:
       - phone_number_id
@@ -2627,13 +2632,18 @@ components:
         connected:
           type: boolean
         phone_number_id:
+          type: string
+        business_account_id:
           anyOf:
           - type: string
           - type: 'null'
+        verified:
+          type: boolean
+          description: Whether the stored credentials were last accepted by the channel. False with none stored.
         token_hint:
           anyOf:
           - type: string
-            description: The last four characters only.
+            description: The last four characters only, and only of a token of 40 characters or more.
           - type: 'null'
         last_checked_at:
           anyOf:
@@ -2641,14 +2651,21 @@ components:
             format: date-time
             description: RFC 3339, in UTC.
           - type: 'null'
-        last_error:
+        last_check_result:
           anyOf:
           - type: string
-            description: A sanitised code, never the channel's raw message.
+            enum:
+            - ok
+            - rejected
+            - indeterminate
+            - unreadable
+            description: What the last check found. `unreadable` is answered only by `checkChannel`, when this
+              deployment cannot read the stored value; it is not stored.
           - type: 'null'
       additionalProperties: false
       required:
       - connected
+      description: With `connected` false, no other property is present.
     Template:
       type: object
       properties:

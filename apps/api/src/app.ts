@@ -4,10 +4,11 @@
 
 import type { Channel } from "@polyglot-sales-agent/channel";
 import { errorCode } from "@polyglot-sales-agent/core";
-import { type Database, databaseReady } from "@polyglot-sales-agent/db";
+import { type CredentialKeys, type Database, databaseReady } from "@polyglot-sales-agent/db";
 import type { FastifyInstance } from "fastify";
 import { registerAuth } from "./auth.ts";
 import type { BadSignatureLimiter } from "./bad-signature-limiter.ts";
+import { registerChannel } from "./channel.ts";
 import { HashGate } from "./hash-gate.ts";
 import { type Hasher, scryptHasher } from "./password.ts";
 import { createApiServer, type ServerOptions } from "./server.ts";
@@ -49,6 +50,12 @@ export interface ApiOptions extends ServerOptions {
   readonly authNow?: () => Date;
   /** For tests: where a session's identifier and forgery token come from. */
   readonly authRandom?: () => Buffer;
+  /**
+   * The keys a tenant's channel token is encrypted under (M4 unit U9).
+   * Left out: the three routes of a tenant's channel are not there. The
+   * process itself always has them (`config.ts`).
+   */
+  readonly credentialKeys?: CredentialKeys;
 }
 
 export async function buildApi(options: ApiOptions): Promise<FastifyInstance> {
@@ -88,6 +95,13 @@ export async function buildApi(options: ApiOptions): Promise<FastifyInstance> {
     });
     // The tenant's own routes need a session, so they are served only with signing in.
     await registerTenant(server, { app: options.app });
+    if (options.credentialKeys !== undefined) {
+      await registerChannel(server, {
+        app: options.app,
+        channel: options.channel,
+        keys: options.credentialKeys,
+      });
+    }
   }
 
   const report = options.report;

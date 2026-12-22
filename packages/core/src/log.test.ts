@@ -87,6 +87,7 @@ describe("a log line", () => {
       "degraded-entered",
       "degraded-ended",
       "sign-in-refused",
+      "credential-keys",
       "dashboard-unavailable",
       "api-unreachable",
       "framework-output",
@@ -153,6 +154,32 @@ describe("a log line", () => {
     expect(read({ code: "meta-1555014" })["code"]).toBe("invalid");
     expect(read({ code: "meta-155501420000000" })["code"]).toBe("invalid");
     expect(read({ code: "meta-12a" })["code"]).toBe("invalid");
+  });
+
+  test("on the line that lists the keys of channel tokens, and only there, a name may be a key's id; never one that a phone number also is", () => {
+    const ids = [
+      "k1",
+      "dev",
+      "2026a",
+      "123456",
+      "1234567",
+      "15550100",
+      "K1",
+      "a1".repeat(9),
+      "k 1",
+    ];
+    expect(read({ event: "credential-keys", names: ids })["names"]).toEqual([
+      "k1",
+      "dev",
+      "2026a",
+      "123456",
+      "invalid",
+      "invalid",
+      "invalid",
+      "invalid",
+      "invalid",
+    ]);
+    expect(read({ event: "listening", names: ["k1", "dev"] })["names"]).toEqual(["invalid", "dev"]);
   });
 
   test("a name is a setting's or a job's type: no digit, no space, and twenty at most", () => {

@@ -376,9 +376,21 @@ refused by name until their units build them; `missing` holds `channel`
 while no number is connected, and the check of credentials joins it in
 U9.
 
-**Channel credentials** (US-D6). `setChannelCredentials` checks them with
-the channel before storing. The access token is write-only: no response
-ever contains it, only its last four characters.
+**Channel credentials** (US-D6; built in M4 unit U9, design note
+`notes/m4-u9-channel-credentials.md`). `setChannelCredentials` checks them
+with the channel before storing. The access token is write-only: no response
+ever contains it, only its last four characters, and those only of a
+token of 40 characters or more. A body of the wrong form is 422 and is
+not counted. Entering and `checkChannel` together are limited to 10 in
+an hour for a tenant: 429 with `Retry-After`. The 409 codes:
+`credentials-rejected` (the channel did not accept them),
+`channel-unavailable` (the channel could not be asked; nothing stored),
+`number-held` (the channel accepted them, and another tenant here has
+the number), and for `checkChannel` `not-connected`. `checkChannel`
+answers the status; its `last_check_result` is `unreadable` when this
+deployment cannot read the stored value, and then nothing is changed.
+**Not yet:** credentials that are not verified do not stop a tenant
+from answering until the worker sends with them.
 
 **Deleting a service.** A service with bookings is deactivated, not deleted
 (data model). Both answer 204.

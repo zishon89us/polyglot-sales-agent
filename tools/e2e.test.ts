@@ -88,6 +88,7 @@ beforeAll(async () => {
     PSA_WHATSAPP_BASE_URL: mockUrl,
     PSA_WHATSAPP_API_VERSION: "v27.0",
     PSA_WHATSAPP_ACCESS_TOKEN: "local-only-mock-token",
+    PSA_CREDENTIAL_KEYS: "dev:local-only-credential-key-0000000000000000",
     // The scripted stand-in: a question its script knows is answered from
     // it, and every other message is echoed, as the echo alone did.
     PSA_MODEL_ADAPTER: "stand-in-script",
@@ -543,6 +544,7 @@ describe("in production the programs themselves refuse (issue #165)", () => {
         "PSA_DB_CROSS_URL",
         "PSA_WHATSAPP_APP_SECRET",
         "PSA_WHATSAPP_VERIFY_TOKEN",
+        "PSA_CREDENTIAL_KEYS",
         "PSA_DASHBOARD_URL",
         "stand-in-channel",
         "placeholder-secret",

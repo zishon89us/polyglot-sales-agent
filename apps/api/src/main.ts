@@ -62,6 +62,7 @@ try {
     cross,
     authCross,
     sessionCross,
+    credentialKeys: config.credentialKeys,
     ...(config.dashboardOrigin === undefined ? {} : { dashboardOrigin: config.dashboardOrigin }),
     trustedProxies: config.trustedProxies,
     // Every line in the one shape (NFR-O2): no key of it can hold a sentence.
@@ -72,6 +73,8 @@ try {
     // Said once: every request that changes something is refused until it is set.
     log({ level: "info", event: "sign-in-refused", code: "no-dashboard-address" });
   }
+  // K3: which keys this process holds, by id. The worker and `ops` must hold the same.
+  log({ level: "info", event: "credential-keys", names: config.credentialKeys.ids });
   await server.listen({ host: config.host, port: config.port });
   log({ level: "info", event: "listening", n: { port: config.port } });
   // Stop taking requests, let those in hand finish, then let go of the database.

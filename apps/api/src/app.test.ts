@@ -669,6 +669,7 @@ describe("settings", () => {
     PSA_WHATSAPP_VERIFY_TOKEN: "t",
     PSA_WHATSAPP_BASE_URL: "http://127.0.0.1:4010",
     PSA_WHATSAPP_API_VERSION: "v27.0",
+    PSA_CREDENTIAL_KEYS: "dev:local-only-credential-key-0000000000000000",
   };
 
   test("are read once, with this machine and no proxy as defaults", () => {
@@ -683,6 +684,8 @@ describe("settings", () => {
       whatsappBaseUrl: "http://127.0.0.1:4010",
       whatsappApiVersion: "v27.0",
       trustedProxies: false,
+      // It shows its ids and nothing else.
+      credentialKeys: { ids: ["dev"] },
     });
     expect(
       readConfig({ ...complete, PSA_TRUSTED_PROXIES: "192.0.2.10, 192.0.2.11" }).trustedProxies,
@@ -693,7 +696,7 @@ describe("settings", () => {
     const attempt = () =>
       readConfig({ PSA_DB_APP_URL: "postgres://user:secret@host/db", PSA_API_PORT: "http" });
     expect(attempt).toThrow(
-      "api: PSA_ENV must be set to development or production; PSA_DB_CROSS_URL is not set; PSA_WHATSAPP_APP_SECRET is not set; PSA_WHATSAPP_VERIFY_TOKEN is not set; PSA_WHATSAPP_BASE_URL is not set; PSA_WHATSAPP_API_VERSION is not set; PSA_API_PORT is not a port number",
+      "api: PSA_ENV must be set to development or production; PSA_DB_CROSS_URL is not set; PSA_WHATSAPP_APP_SECRET is not set; PSA_WHATSAPP_VERIFY_TOKEN is not set; PSA_WHATSAPP_BASE_URL is not set; PSA_WHATSAPP_API_VERSION is not set; PSA_API_PORT is not a port number; PSA_CREDENTIAL_KEYS is not set",
     );
     expect(attempt).not.toThrow("secret");
   });
@@ -736,8 +739,16 @@ describe("settings", () => {
       PSA_WHATSAPP_BASE_URL: "https://graph.facebook.com",
       PSA_WHATSAPP_API_VERSION: "v27.0",
       PSA_DASHBOARD_URL: "https://dashboard.example.com",
+      // Synthetic, and not a placeholder as production knows one.
+      PSA_CREDENTIAL_KEYS: "k1:abcdefghijklmnopqrstuvwxyz012345",
     };
     expect(readConfig(real).environment).toBe("production");
+    // K3: one placeholder secret in the list refuses it, whichever pair holds it; no secret is shown.
+    const mixed = `${real.PSA_CREDENTIAL_KEYS},k2:local-only-credential-key-0000000000000000`;
+    expect(() => readConfig({ ...real, PSA_CREDENTIAL_KEYS: mixed })).toThrow(
+      "api: will not start in production: PSA_CREDENTIAL_KEYS holds a placeholder from the example file",
+    );
+    expect(() => readConfig({ ...real, PSA_CREDENTIAL_KEYS: mixed })).not.toThrow("abcdefgh");
     expect(readConfig(real).dashboardOrigin).toBe("https://dashboard.example.com");
     // The session cookie is `Secure` only for an https dashboard (ADR 0008).
     for (const PSA_DASHBOARD_URL of ["", "http://dashboard.example.com"]) {
@@ -761,6 +772,7 @@ describe("settings", () => {
       "PSA_DB_CROSS_URL",
       "PSA_WHATSAPP_APP_SECRET",
       "PSA_WHATSAPP_VERIFY_TOKEN",
+      "PSA_CREDENTIAL_KEYS",
     ]) {
       expect(attempt).toThrow(`${name} holds a placeholder from the example file`);
     }
@@ -773,6 +785,29 @@ describe("settings", () => {
       }
     }
     expect(readConfig(example).environment).toBe("development");
+  });
+
+  test("K3: the keys of channel tokens: a list that is wrong stops the API, naming the setting and what is wrong and never a secret; a good one shows its ids only", () => {
+    const secret = "abcdefghijklmnopqrstuvwxyz012345";
+    for (const [value, problem] of [
+      [undefined, "PSA_CREDENTIAL_KEYS is not set"],
+      ["", "PSA_CREDENTIAL_KEYS is not set"],
+      [`k1:${secret.slice(0, 31)}`, "whose secret is shorter than 32 bytes"],
+      [`k1:${secret},k1:${secret}x`, "whose id is used twice"],
+      [`K1:${secret}`, "whose id is not 1 to 16 lower-case letters and digits"],
+      [secret, "that is not written id:secret"],
+    ] as const) {
+      const attempt = () => readConfig({ ...complete, PSA_CREDENTIAL_KEYS: value });
+      expect(attempt, problem).toThrow(`api: PSA_CREDENTIAL_KEYS`);
+      expect(attempt).toThrow(problem);
+      expect(attempt).not.toThrow(secret.slice(0, 20));
+    }
+    const keys = readConfig({
+      ...complete,
+      PSA_CREDENTIAL_KEYS: `k2:${secret},k1:${secret}x`,
+    }).credentialKeys;
+    expect(keys.ids).toEqual(["k2", "k1"]);
+    expect(JSON.stringify(keys)).toBe('{"ids":["k2","k1"]}');
   });
 
   test("the example file names every setting the API reads", () => {

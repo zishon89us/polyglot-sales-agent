@@ -10,6 +10,11 @@ import {
   readEnvironment,
   startFailure,
 } from "@polyglot-sales-agent/core";
+import {
+  CREDENTIAL_KEYS_SETTING,
+  type CredentialKeys,
+  readCredentialKeys,
+} from "@polyglot-sales-agent/db";
 
 export interface ApiConfig {
   readonly environment: Environment;
@@ -28,6 +33,12 @@ export interface ApiConfig {
    * the API starts and nobody can sign in.
    */
   readonly dashboardOrigin?: string;
+  /**
+   * The keys a tenant's channel token is encrypted under (design note
+   * m4-u9, K3). The worker and `ops` must be given the same list. It
+   * shows its ids and nothing else.
+   */
+  readonly credentialKeys: CredentialKeys;
 }
 
 export function readConfig(env: Readonly<Record<string, string | undefined>>): ApiConfig {
@@ -58,7 +69,15 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): A
   }
   const dashboardText = (env["PSA_DASHBOARD_URL"] ?? "").trim();
   const dashboard = dashboardText === "" ? undefined : dashboardOrigin(dashboardText);
-  const config: ApiConfig = {
+  // Read apart from `need`: what is wrong with the list is said by the module that knows its form.
+  let credentialKeys: CredentialKeys | undefined;
+  let keysProblem: string | undefined;
+  try {
+    credentialKeys = readCredentialKeys(env);
+  } catch (error) {
+    keysProblem = (error as Error).message;
+  }
+  const config: Omit<ApiConfig, "credentialKeys"> = {
     environment,
     // A blank host would make Node listen on every interface.
     host: (env["PSA_API_HOST"] ?? "").trim() || "127.0.0.1",
@@ -85,7 +104,10 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): A
   if (!Number.isInteger(port) || port < 1 || port > 65_535) {
     problems.push("PSA_API_PORT is not a port number");
   }
-  if (problems.length > 0) {
+  if (keysProblem !== undefined) {
+    problems.push(keysProblem);
+  }
+  if (problems.length > 0 || credentialKeys === undefined) {
     throw startFailure(`api: ${problems.join("; ")}`, "settings");
   }
   // Development components and placeholder secrets have no place in production (#165).
@@ -98,6 +120,8 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): A
       PSA_DB_CROSS_URL: config.crossDatabaseUrl,
       PSA_WHATSAPP_APP_SECRET: config.whatsappAppSecrets.join(","),
       PSA_WHATSAPP_VERIFY_TOKEN: config.whatsappVerifyToken,
+      // The whole list: one placeholder secret among good ones still refuses (K3).
+      [CREDENTIAL_KEYS_SETTING]: env[CREDENTIAL_KEYS_SETTING] ?? "",
     },
   };
   const refused = productionProblems(environment, facts);
@@ -108,5 +132,5 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): A
       productionReasons(environment, facts),
     );
   }
-  return config;
+  return { ...config, credentialKeys };
 }

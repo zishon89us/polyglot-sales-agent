@@ -24,6 +24,9 @@ x-settings: &settings
   PSA_WHATSAPP_BASE_URL: http://mock:4010
   PSA_WHATSAPP_API_VERSION: v27.0
   PSA_WHATSAPP_ACCESS_TOKEN: local-only-mock-token
+  # The key a tenant's channel token is encrypted under: `id:secret`. A
+  # real deployment makes its own secret, 32 random bytes in base64.
+  PSA_CREDENTIAL_KEYS: dev:local-only-credential-key-0000000000000000
   # The stand-in for the model: it calls nothing. It answers the questions
   # its script knows from that script, each claim checked against the
   # business's data like a model's, and "Echo: ..." to everything else.
