@@ -1344,7 +1344,7 @@ M0 Inception met its exit criteria on 2026-11-16; see
   a send's refusal and a check's were classed differently; the
   application role could not queue the operator's alert; the grants
   did not fit the tables) and the note was rewritten; a narrow second
-  review checked those four
+  review checked those four and found a fifth, and a third look checked that one
   (`reviews/2026-12-22-design-m4-u9-channel-credentials.md`). Nothing
   of it was tried against the real channel. For the maintainer:
   decisions row 74.
