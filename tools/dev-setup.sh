@@ -2,7 +2,10 @@
 # Prepares a development database: the three roles, the migrations, the
 # isolation check, and a demo tenant with one receiving number, made with
 # the operator's own commands. Safe to run again: it makes the tenant only
-# if there is none, and connects the number only if it is not connected.
+# if there is none. The number is connected again at every run: its
+# credentials are checked with the stand-in and stored anew, so the
+# stand-in must be up, and a first tenant that had another number is
+# moved to the demo number.
 # `docker-compose.yml` runs it before the product starts; locally, run it
 # with the settings of `.env` in the environment.
 #
@@ -54,14 +57,30 @@ if ! ops profile load --tenant "$tenant" \
 fi
 echo "dev-setup: loaded the demo profile"
 
-# The mock's page sends to this number by default. If it is connected
-# already (the database's code 23505), that is what was wanted.
+# The mock's page sends to this number by default. It is connected with
+# the demo token, which the stand-in for the channel accepts; the command
+# checks the token with the stand-in first, so the stand-in must be up.
+# Run again, it checks and stores the same again: that is what was wanted.
+# The stand-in may still be starting: 60 tries, a second apart. Each try
+# that fails leaves its two rows in the operator's record.
 number="${PSA_DEV_NUMBER_ID:-100000000000002}"
-if result=$(ops channel connect --tenant "$tenant" --channel whatsapp --number-id "$number" 2>&1); then
-  echo "dev-setup: connected the number $number to the tenant $tenant"
-elif echo "$result" | grep -q '(23505)'; then
-  echo "dev-setup: the number $number is connected already, to this tenant or another"
-else
+account="${PSA_DEV_BUSINESS_ACCOUNT_ID:-100000000000001}"
+tries=0
+while :; do
+  if result=$(ops channel connect --tenant "$tenant" --channel whatsapp \
+      --number-id "$number" --business-account-id "$account" \
+      --token-env PSA_DEMO_ACCESS_TOKEN 2>&1); then
+    echo "dev-setup: connected the number $number to the tenant $tenant, with the demo token"
+    break
+  fi
+  tries=$((tries + 1))
+  if echo "$result" | grep -q 'the channel could not be asked' && [ "$tries" -lt 60 ]; then
+    sleep 1
+    continue
+  fi
   echo "$result" >&2
+  if echo "$result" | grep -q 'the channel could not be asked'; then
+    echo "dev-setup: the stand-in for the channel did not answer at PSA_WHATSAPP_BASE_URL; start it (apps/mock-whatsapp) and run this again" >&2
+  fi
   exit 1
-fi
+done

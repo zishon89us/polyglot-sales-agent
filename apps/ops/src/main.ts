@@ -1,15 +1,17 @@
 // The operator's command-line program:
 //   node --env-file-if-exists=.env apps/ops/src/main.ts tenant list --as <name>
 // It connects as the cross-tenant role, whose address is given only to the
-// processes that need it. The two `profile` commands also connect as the
-// application role, inside the one tenant they name: the cross-tenant role
-// may not read or write a tenant's profile.
+// processes that need it. The two `profile` commands, `tenant list` and
+// `channel connect` also connect as the application role, inside the one
+// tenant they name: the cross-tenant role may not read or write a
+// tenant's profile, nor store its channel credentials.
 //
 // Exit status: 0 done; 1 failed; 2 written wrongly; 3 done, but the second
 // row of the record could not be written.
 
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
-import { PROFILE_FILE_MAX_BYTES } from "@polyglot-sales-agent/core";
+import { checkCredentials } from "@polyglot-sales-agent/channel-whatsapp";
+import { errorCode, PROFILE_FILE_MAX_BYTES } from "@polyglot-sales-agent/core";
 import {
   APP_ROLE,
   CROSS_ROLE,
@@ -18,7 +20,14 @@ import {
   databaseReady,
   openDatabase,
 } from "@polyglot-sales-agent/db";
-import { type Prepared, prepare, RecordIncomplete, USAGE, UsageError } from "./commands.ts";
+import {
+  connectingFrom,
+  type Prepared,
+  prepare,
+  RecordIncomplete,
+  USAGE,
+  UsageError,
+} from "./commands.ts";
 
 /**
  * Reads a file named on the command line, or standard input for `-`.
@@ -96,20 +105,24 @@ const app = (): Database => {
   opened ??= openDatabase(APP_ROLE, appUrl.trim(), { max: 2 });
   return opened;
 };
+// What `channel connect` needs beside the database, read only when that command asks.
+const connecting = connectingFrom(
+  process.env,
+  (options, from) => checkCredentials(options, from),
+  (line) => console.error(line),
+);
 let status = 0;
 try {
   if (!(await databaseReady(cross))) {
     throw new Error(`ops: PSA_DB_CROSS_URL does not reach the database as ${CROSS_ROLE}`);
   }
-  await command(cross, { out: (line) => console.log(line) }, app);
+  await command(cross, { out: (line) => console.log(line) }, app, connecting);
 } catch (error) {
   // The message only when it is this program's own: a database error can carry a value.
   const message =
     error instanceof Error && error.message.startsWith("ops: ") ? error.message : undefined;
-  const code = (error as { code?: unknown } | null)?.code;
-  console.error(
-    message ?? `ops: the command failed (${typeof code === "string" ? code : "error"})`,
-  );
+  // The code in the fixed shape the record keeps, never whatever an error carries.
+  console.error(message ?? `ops: the command failed (${errorCode(error)})`);
   status = error instanceof RecordIncomplete ? 3 : 1;
 } finally {
   await closeDatabase(cross);

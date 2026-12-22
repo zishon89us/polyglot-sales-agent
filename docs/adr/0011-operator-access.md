@@ -255,6 +255,26 @@ Proposed by the agent with the code.
   load also writes one row to the tenant's own audit log, with the name
   the operator gave and what was added, changed and removed.
 
+## Amendment, 2026-12-23: `channel connect` uses the tenant's role and calls the channel (M4 unit U9)
+
+`ops channel connect` no longer inserts a bare account as the
+cross-tenant role. It takes the channel's identifier of the business
+account and the **name** of an environment variable that holds the
+access token; the token is never an argument, so it is in no process
+list, no shell history and no row of the record, which keeps the
+variable's name. The command checks the credentials with the channel,
+which makes it the one command that calls out of the server, and stores
+them as the application role inside the tenant, by the function the API
+stores with (design note `design/notes/m4-u9-channel-credentials.md`,
+D6). So it also needs that role's address, the keys of channel tokens
+and the channel's address, and in production holds the last two to the
+rule the API and the worker hold them to. What it cannot do without
+acting (a setting missing, a variable that holds no token) is refused
+before the record's first row; a refusal by the channel or the database
+is recorded by its code and stores nothing. Run again for a tenant, it
+replaces the number and the credentials and says so. The cross-tenant
+role's right to insert an account is taken away by migration 0025, in the change that follows this one.
+
 ## Note, 2026-12-22: who else may run the commands
 
 The check that nothing outside `apps/ops` names the operator's commands

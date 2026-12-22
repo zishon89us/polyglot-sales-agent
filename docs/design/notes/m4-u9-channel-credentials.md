@@ -260,6 +260,14 @@ emails for it; the tenant's email says what must be entered and by
 whom but names no page, because the dashboard has none for credentials
 yet, and it is sent whether or not the dashboard's address is set.
 
+**As built, the operator's command and the set-up script (Gate 4, G2,
+G3, G7):** the command says when it replaced a tenant's number, and
+refuses the names of this product's own secret settings as the token's
+variable. `tools/dev-setup.sh` does not treat "already connected and
+verified" as done, as section 6 has it: it checks and stores again at
+every run, which needs the stand-in up and writes one audit row and two
+rows of the operator's record each time.
+
 ## 12. What this unit does not do
 
 - No screen (U18).

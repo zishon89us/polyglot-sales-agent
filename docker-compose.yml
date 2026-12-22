@@ -27,6 +27,9 @@ x-settings: &settings
   # The key a tenant's channel token is encrypted under: `id:secret`. A
   # real deployment makes its own secret, 32 random bytes in base64.
   PSA_CREDENTIAL_KEYS: dev:local-only-credential-key-0000000000000000
+  # The demo tenant's token, which only `tools/dev-setup.sh` reads: the
+  # one the stand-in for the channel accepts (`PSA_MOCK_ACCESS_TOKEN`).
+  PSA_DEMO_ACCESS_TOKEN: local-only-mock-token
   # The stand-in for the model: it calls nothing. It answers the questions
   # its script knows from that script, each claim checked against the
   # business's data like a model's, and "Echo: ..." to everything else.
@@ -65,6 +68,9 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      # It checks the demo token with the stand-in before it stores it.
+      mock:
+        condition: service_started
 
   api:
     <<: *product

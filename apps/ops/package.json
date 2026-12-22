@@ -5,6 +5,8 @@
   "description": "The operator's commands, run on the server (ADR 0011).",
   "type": "module",
   "dependencies": {
+    "@polyglot-sales-agent/channel": "workspace:*",
+    "@polyglot-sales-agent/channel-whatsapp": "workspace:*",
     "@polyglot-sales-agent/core": "workspace:*",
     "@polyglot-sales-agent/db": "workspace:*"
   },

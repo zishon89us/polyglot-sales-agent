@@ -9,27 +9,36 @@
 // so one that is written wrongly is refused with nothing recorded or done.
 
 import { createHash } from "node:crypto";
+import type { CredentialCheck, SendFrom } from "@polyglot-sales-agent/channel";
 import {
+  CHANNEL_IDENTIFIER,
+  CHANNEL_TOKEN,
   canonicalTimeZone,
   contactLike,
+  type Environment,
   errorCode,
   isStaffAddress,
   PROFILE_BUDGET,
   priceText,
+  productionProblems,
   profileSize,
+  readEnvironment,
   readProfileFile,
 } from "@polyglot-sales-agent/core";
 import {
   answering,
+  CREDENTIAL_KEYS_SETTING,
+  type CredentialKeys,
   type Database,
   type InviteOwnerResult,
   inviteOwner,
   loadBusinessProfile,
+  readCredentialKeys,
   readTenantSetup,
   replaceProfile,
+  storeCredentials,
 } from "@polyglot-sales-agent/db";
 import {
-  connectChannel,
   createTenant,
   holdDegraded,
   listDeadJobs,
@@ -116,7 +125,9 @@ export const USAGE = `ops: the operator's commands. Each needs --as <your name>.
                     [--owner-email <address>] --as <name>
   ops owner invite --tenant <tenant id> --owner-email <address> --as <name>
   ops tenant list --as <name>
-  ops channel connect --tenant <tenant id> --channel <${CHANNELS.join("|")}> --number-id <the channel's id of the number> --as <name>
+  ops channel connect --tenant <tenant id> --channel <${CHANNELS.join("|")}> --number-id <the channel's id of the number>
+                      --business-account-id <the channel's id of the business account>
+                      --token-env <the name of the variable that holds the access token> --as <name>
   ops jobs list-dead --as <name>
   ops jobs retry <job id> --as <name>
   ops log show [--limit <1 to ${LOG_LIMIT_MAX}>] --as <name>
@@ -142,10 +153,19 @@ tenant list
             what it lacks: a setting, or "channel" for a tenant with no
             number connected. It also needs PSA_DB_APP_URL.
 channel connect
-            connects a receiving number to a tenant, so that messages to it
-            reach that tenant. --number-id is
-            the channel's identifier for the number, digits only, not the
-            phone number itself.
+            connects a receiving number to a tenant with the credentials the
+            assistant sends with, so that messages to it reach that tenant
+            and are answered. --number-id is the channel's identifier for
+            the number, digits only, not the phone number itself. The access
+            token is never written on the command line: --token-env names
+            the environment variable that holds it. The credentials are
+            checked with the channel first; if it rejects them, cannot be
+            asked, or another tenant holds the number, nothing is stored.
+            Run again for the same tenant, it replaces the number and the
+            credentials, and says so if the number changed: messages to the
+            number the tenant had then reach nobody. It also needs PSA_DB_APP_URL, PSA_CREDENTIAL_KEYS
+            (the same list the API and the worker have), PSA_WHATSAPP_BASE_URL
+            and PSA_WHATSAPP_API_VERSION.
 profile load
             makes the tenant's services, policies and settings what the JSON
             file says. The file is the whole profile: a service or a policy
@@ -254,8 +274,84 @@ export type AppHandle = () => Database;
 /** Reads a file named on the command line; `-` is standard input. Throws if it cannot. */
 export type FileReader = (path: string) => Uint8Array;
 
+/**
+ * What `channel connect` needs beside the database: the keys, the token
+ * the named variable holds, and the channel's check. Asked for only by
+ * that command. It throws, in a sentence that starts "ops: " and holds
+ * no value, when a setting is missing or wrong.
+ */
+export interface Connecting {
+  readonly keys: CredentialKeys;
+  /** Never printed, recorded or put in an error. */
+  readonly token: string;
+  check(from: SendFrom): Promise<CredentialCheck>;
+}
+export type ConnectingHandle = (tokenVariable: string) => Connecting;
+
+/**
+ * What `channel connect` needs, from the process's settings (design note
+ * m4-u9, D6 and K3). Every sentence names a setting and never shows a
+ * value: the token's variable is named, what it holds is not. `say`
+ * takes the one line that names the key ids held, never a secret.
+ */
+export function connectingFrom(
+  env: Readonly<Record<string, string | undefined>>,
+  check: (
+    options: { readonly baseUrl: string; readonly apiVersion: string },
+    from: SendFrom,
+  ) => Promise<CredentialCheck>,
+  say: (line: string) => void,
+): ConnectingHandle {
+  return (tokenVariable) => {
+    let keys: CredentialKeys;
+    let environment: Environment;
+    try {
+      keys = readCredentialKeys(env);
+      environment = readEnvironment(env);
+    } catch (error) {
+      // Both are this product's own sentences: a setting's name and what is wrong with it.
+      throw new Error(`ops: ${(error as Error).message}`);
+    }
+    const baseUrl = (env["PSA_WHATSAPP_BASE_URL"] ?? "").trim();
+    const apiVersion = (env["PSA_WHATSAPP_API_VERSION"] ?? "").trim();
+    if (baseUrl === "" || apiVersion === "") {
+      throw new Error(
+        "ops: PSA_WHATSAPP_BASE_URL and PSA_WHATSAPP_API_VERSION must be set: the credentials are checked with the channel",
+      );
+    }
+    // As the API and the worker: in production a placeholder key has no place,
+    // and the token goes to the channel's own address and to no stand-in.
+    const refused = productionProblems(environment, {
+      whatsappBaseUrl: baseUrl,
+      secrets: { [CREDENTIAL_KEYS_SETTING]: env[CREDENTIAL_KEYS_SETTING] ?? "" },
+    });
+    if (refused.length > 0) {
+      throw new Error(`ops: will not store credentials in production: ${refused.join("; ")}`);
+    }
+    const token = env[tokenVariable];
+    if (token === undefined || !CHANNEL_TOKEN.test(token)) {
+      throw new Error(
+        // The name is not repeated: a token written where the name belongs must not be printed.
+        "ops: the variable named by --token-env is not set, or does not hold an access token: 20 to 4096 characters of printable ASCII without spaces",
+      );
+    }
+    // As written in the setting: this line is the operator's own terminal, not the log.
+    say(`ops: credential keys held: ${keys.ids.join(", ")}`);
+    return { keys, token, check: (from) => check({ baseUrl, apiVersion }, from) };
+  };
+}
+
+/** Settings of this product that hold a secret: never to be named as the variable of a channel token. */
+const OWN_SECRET =
+  /^PSA_(DB_.*|CREDENTIAL_KEYS|WHATSAPP_APP_SECRET|WHATSAPP_VERIFY_TOKEN|SMTP_PASSWORD|PROMPT_CANARY)$/;
+
 /** A command that has been checked and is ready to run. */
-export type Prepared = (cross: Database, output: Output, app: AppHandle) => Promise<void>;
+export type Prepared = (
+  cross: Database,
+  output: Output,
+  app: AppHandle,
+  connecting?: ConnectingHandle,
+) => Promise<void>;
 
 /**
  * Checks a command in full, without a database, and returns it ready to
@@ -283,13 +379,16 @@ export function prepare(argv: readonly string[], readFile: FileReader): Prepared
       print: (value: T, output: Output) => void,
       /** The command also works as the application role: asked for before its first row is written. */
       needsApp = false,
+      /** Whatever else must be there before the first row is written: it throws if it is not. */
+      before?: (connecting: ConnectingHandle | undefined) => void,
     ): Prepared =>
-    async (cross, output, app) => {
+    async (cross, output, app, connecting) => {
       if (needsApp) {
         // Throws if that role's address is not set: before the record's first
         // row, so that a command that could never run leaves no record of a try (#324, G16).
         app();
       }
+      before?.(connecting);
       let incomplete = false;
       const value = await recorded(
         cross,
@@ -442,7 +541,7 @@ export function prepare(argv: readonly string[], readFile: FileReader): Prepared
   }
 
   if (command === "channel connect") {
-    only(parsed, ["as", "tenant", "channel", "number-id"], 2);
+    only(parsed, ["as", "tenant", "channel", "number-id", "business-account-id", "token-env"], 2);
     const tenantId = need(parsed, "tenant");
     const channel = need(parsed, "channel");
     const receivingNumberId = need(parsed, "number-id");
@@ -456,13 +555,71 @@ export function prepare(argv: readonly string[], readFile: FileReader): Prepared
     if (!/^[0-9]{5,20}$/.test(receivingNumberId)) {
       throw new UsageError("--number-id is the channel's identifier of the number: 5 to 20 digits");
     }
+    // Without credentials a number would receive and never be answered (design note m4-u9, D6).
+    const businessAccountId = need(parsed, "business-account-id");
+    const tokenVariable = need(parsed, "token-env");
+    if (!CHANNEL_IDENTIFIER.test(businessAccountId)) {
+      throw new UsageError(
+        "--business-account-id is the channel's identifier of the business account: 5 to 20 digits",
+      );
+    }
+    // A name, so that a token written here by mistake is refused and never recorded.
+    if (!/^[A-Z][A-Z0-9_]{0,63}$/.test(tokenVariable)) {
+      throw new UsageError(
+        "--token-env is the name of an environment variable: capital letters, digits and underscores, at most 64. The token itself is never written on the command line",
+      );
+    }
+    // One of the product's own secrets would be sent to the channel as if it were the token.
+    if (OWN_SECRET.test(tokenVariable)) {
+      throw new UsageError(
+        "--token-env names one of this product's own settings, which holds another secret",
+      );
+    }
+    let held: Connecting | undefined;
+    const refusal = (code: string, text: string): Error =>
+      Object.assign(new Error(`ops: ${text}; nothing was stored`), { code });
     return ready(
-      { tenantId, channel, receivingNumberId },
-      async (cross) => {
-        const id = await connectChannel(cross, { tenantId, channel, receivingNumberId });
-        return { value: id, subjectId: id };
+      // The variable's name, never what it holds.
+      { tenantId, channel, receivingNumberId, businessAccountId, tokenVariable },
+      async (_cross, app) => {
+        const { keys, token, check } = held as Connecting;
+        const checked = await check({ receivingNumberId, accessToken: token });
+        if (checked.result === "rejected") {
+          throw refusal("credentials-rejected", "the channel rejected these credentials");
+        }
+        if (checked.result !== "ok") {
+          throw refusal("channel-unavailable", "the channel could not be asked");
+        }
+        const stored = await storeCredentials(app(), keys, tenantId, undefined, {
+          channel,
+          receivingNumberId,
+          businessAccountId,
+          token,
+        });
+        if (stored.kind === "number-held") {
+          throw refusal("number-held", "another tenant holds this number");
+        }
+        if (stored.kind === "no-tenant") {
+          throw refusal("no-tenant", "there is no such tenant");
+        }
+        return { value: stored, subjectId: stored.accountId };
       },
-      (id, output) => output.out(`channel connected: ${id}`),
+      (stored, output) => {
+        output.out(`channel connected and verified: ${stored.accountId}`);
+        if (stored.numberChanged) {
+          // Said, because messages to the number the tenant had now reach nobody.
+          output.out("the tenant had another number: it was replaced by this one");
+        }
+      },
+      true,
+      (connecting) => {
+        if (connecting === undefined) {
+          throw new Error(
+            "ops: this command cannot be run here: the channel's settings were not given",
+          );
+        }
+        held = connecting(tokenVariable);
+      },
     );
   }
 
@@ -719,6 +876,7 @@ export async function run(
   output: Output,
   app: AppHandle,
   readFile: FileReader,
+  connecting?: ConnectingHandle,
 ): Promise<void> {
-  await prepare(argv, readFile)(cross, output, app);
+  await prepare(argv, readFile)(cross, output, app, connecting);
 }
