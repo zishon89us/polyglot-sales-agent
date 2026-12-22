@@ -18,10 +18,12 @@
 // error thrown inside a route of the API is answered 503 and written
 // nowhere, so of thrown errors it sees the operator's command's and a
 // failed job's recorded code. Whatever this process writes to its
-// standard streams or the console during the run is collected too.
+// standard streams or the console during the run is collected too; a
+// write straight to a file descriptor, or by a child process, is not.
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { inspect } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { buildApi } from "../apps/api/src/app.ts";
 import { CSRF_HEADER } from "../apps/api/src/guard.ts";
@@ -153,8 +155,20 @@ const sealed = new Set<string>();
 
 const PROMPTS = fileURLToPath(new URL("../prompts/", import.meta.url));
 
-/** While the run lasts, whatever this process writes to its standard streams or the console is kept too, and still written. */
+/**
+ * While the run lasts, whatever this process writes to its standard
+ * streams or through any method of the console is kept too, and still
+ * written. A value given to the console is kept as the console itself
+ * would print it, an error with its message, stack and cause; bytes
+ * given to a stream are read as text.
+ */
 const restore: (() => void)[] = [];
+const WHOLE = {
+  depth: 12,
+  maxStringLength: null,
+  maxArrayLength: null,
+  breakLength: Number.POSITIVE_INFINITY,
+};
 function collectOutput(): void {
   for (const [name, stream] of [
     ["standard output", process.stdout],
@@ -162,28 +176,39 @@ function collectOutput(): void {
   ] as const) {
     const write = stream.write;
     stream.write = ((chunk: unknown, ...rest: unknown[]) => {
-      written.push({ where: `this process's ${name}`, text: String(chunk) });
+      written.push({
+        where: `this process's ${name}`,
+        text: typeof chunk === "string" ? chunk : Buffer.from(chunk as Uint8Array).toString("utf8"),
+      });
       return (write as (...args: unknown[]) => boolean).call(stream, chunk, ...rest);
     }) as typeof stream.write;
     restore.push(() => {
       stream.write = write;
     });
   }
-  for (const method of ["log", "info", "warn", "error", "debug"] as const) {
-    const original = console[method];
-    console[method] = (...values: unknown[]) => {
+  const methods = console as unknown as Record<string, unknown>;
+  let wrapped = 0;
+  for (const method of Object.keys(methods)) {
+    const original = methods[method];
+    if (typeof original !== "function" || method === "Console") {
+      continue;
+    }
+    wrapped += 1;
+    methods[method] = (...values: unknown[]) => {
       written.push({
         where: `this process's console.${method}`,
         text: values
-          .map((value) => (typeof value === "string" ? value : JSON.stringify(value)))
+          .map((value) => (typeof value === "string" ? value : inspect(value, WHOLE)))
           .join(" "),
       });
-      original.apply(console, values);
+      return (original as (...args: unknown[]) => unknown).apply(console, values);
     };
     restore.push(() => {
-      console[method] = original;
+      methods[method] = original;
     });
   }
+  // `log`, `error`, `dir`, `table`, `trace` and the rest: fewer would mean this found another console than Node's.
+  expect(wrapped).toBeGreaterThan(15);
 }
 
 beforeAll(async () => {
