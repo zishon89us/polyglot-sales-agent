@@ -1489,8 +1489,23 @@ M0 Inception met its exit criteria on 2026-11-16; see
   text and an opt-out's confirmation are not sent either: the first
   is stored and fails as `credentials-unverified`, the second is not
   queued.
-- **Still to come in part one:** the scan of every output for a token
-  (E22). Part two, the daily check, waits for decisions row 74.
+- **M4 unit U9, part one, last slice: the scan** (#415; case E22;
+  K14). One test runs the API's, the worker's and the operator's own
+  code through entering, a rejected entering, a held number, checks, a
+  revoked token, a send and a refused send, the notices and a refused
+  `channel connect`, with six tokens. Every answer and header, every
+  log and report line, every email, what the command printed and the
+  error it ended with, and every row of `audit_log`, `jobs`,
+  `operator_log`, `messages` and `channel_accounts` (but the stored
+  value itself) are searched for each token whole and in part, as a
+  bearer header, in base64, hex and percent-encoded, and for each
+  stored value and its ciphertext. A control plants each form and
+  sees it found. **It runs the three programs' code in one process,
+  not the programs:** what `main.ts` of each writes around that code
+  is held by the end-to-end run, which does not enter credentials at
+  the API.
+- **Part one of U9 is built.** Part two, the daily check, waits for
+  decisions row 74 (g); rows 74 (h) to (j) are open too.
 
 ## Next
 
