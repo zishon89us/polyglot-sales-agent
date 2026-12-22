@@ -6,7 +6,7 @@
 // showing. Anybody not signed in is sent to the sign-in page.
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { type Answer, readSession, type Session } from "../lib/api.ts";
 import { memory } from "../lib/memory.ts";
 
@@ -18,6 +18,8 @@ export type Who =
 
 export function useSession(): {
   readonly who: Who;
+  /** How many times this showing of the page has asked and been answered. */
+  readonly asks: number;
   /** Asks again. */
   readonly ask: () => Promise<void>;
   /** What to do with a 401 from a call that needed the session: gone, to the sign-in page. */
@@ -29,14 +31,26 @@ export function useSession(): {
   const leave = useCallback(
     (because?: "ended") => {
       memory.forget(because);
-      memory.moving();
       router.replace("/sign-in");
     },
     [router],
   );
 
+  const [asks, setAsks] = useState(0);
+  // The turn of the newest question: an answer to an older one is dropped,
+  // so that the last asked decides, not the last to answer.
+  const turn = useRef(0);
+
   const ask = useCallback(async (): Promise<void> => {
+    turn.current += 1;
+    const mine = turn.current;
+    // Shown as asking while the question is out: a second press finds no button.
+    setWho((was) => (was.state === "unknown" ? { state: "asking" } : was));
     const { answer, session } = await readSession();
+    if (mine !== turn.current) {
+      return;
+    }
+    setAsks((count) => count + 1);
     if (session !== undefined) {
       memory.keep(session);
       setWho({ state: "in", session });
@@ -63,6 +77,7 @@ export function useSession(): {
 
   return {
     who,
+    asks,
     ask,
     ended: (answer) => {
       if (answer.status !== 401) {

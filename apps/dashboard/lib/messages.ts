@@ -28,7 +28,8 @@ export const WRONG_ORIGIN =
   "This page was opened at an address the service does not expect. Open the dashboard at its own address.";
 export const OUT_OF_DATE = "This page was out of date. Try again.";
 export const SIGNED_OUT = "You were signed out. Sign in again.";
-export const STILL_SIGNED_IN = "You are still signed in: signing out did not work. Try again.";
+export const SIGN_OUT_UNSURE = "Signing out may not have worked. Try again.";
+export const TOO_MANY = "Too many requests. Try again in a minute.";
 export const PASSWORD_RULE = `At least ${FIGURES.passwordCharacters} characters.`;
 export const NOT_COMPLETE = "This link is not complete. Open it again from the email.";
 export const NO_SCRIPT =
@@ -87,6 +88,9 @@ export function messageFor(page: Page, answer: Answer, sendsToken = false): Mess
       return none(`Too many attempts from this network. Try again ${wait(answer)}.`);
     }
   }
+  if (page === "session" && status === 429) {
+    return none(TOO_MANY);
+  }
   if (page === "password") {
     if (status === 422 && fields.includes("current_password")) {
       return {
@@ -99,7 +103,7 @@ export function messageFor(page: Page, answer: Answer, sendsToken = false): Mess
       return { text: PASSWORD_REFUSED, field: "new_password", links: [] };
     }
     if (status === 429) {
-      return none("Too many requests. Try again in a minute.");
+      return none(TOO_MANY);
     }
   }
   if (page === "forgot") {

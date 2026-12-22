@@ -1320,6 +1320,20 @@ M0 Inception met its exit criteria on 2026-11-16; see
   not stored. **Not built:** the screen (U18); the credentials and
   their checks (U9), so `channel` in what is missing means only that
   no number is connected; the four later settings.
+- **#411, what the review of U7 left.** Fixed in the pages: signing
+  out that may not have worked says so; "Try again" cannot be pressed
+  twice and says when it fails again; a link of the dashboard puts
+  focus on the next page's heading, as the pages' own moves do; a
+  spent link's token is let go; a shown password is hidden before the
+  request leaves. One browser case more (J21). Answered in words
+  only, with no code changed: an empty password is a counted attempt
+  (G10), what the three seconds of NFR-P4 bound (G16), and that a test
+  may run the operator's commands through `tools/` (G22). **Not done,
+  said in the issue:** the accessibility pass still does not visit
+  every state (G8); the threat model's T21 to T25 are not rewritten for
+  the pages; most rows of section 4 are held as functions and by no
+  browser case; that nothing is assigned to memory while rendering is
+  held by reading alone.
 
 ## Next
 

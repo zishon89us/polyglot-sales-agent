@@ -6,15 +6,17 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { flushSync } from "react-dom";
 import { changePassword } from "../lib/api.ts";
-import { DONE, GENERIC, messageFor, PASSWORD_RULE } from "../lib/messages.ts";
+import { DONE, messageFor, PASSWORD_RULE } from "../lib/messages.ts";
 import { describedBy, Notice, useNotice } from "./notice.tsx";
 import { PasswordField, ShowPassword } from "./password-field.tsx";
+import { Unknown } from "./unknown.tsx";
 import { empty, typed, useForm } from "./use-form.ts";
 import { useSession } from "./use-session.ts";
 
 export function PasswordForm() {
-  const { who, ask, ended } = useSession();
+  const { who, asks, ask, ended } = useSession();
   const form = useForm();
   const notice = useNotice();
   const [shown, setShown] = useState(false);
@@ -23,20 +25,12 @@ export function PasswordForm() {
     return <p data-state="asking">Loading.</p>;
   }
   if (who.state === "unknown") {
-    return (
-      <div data-state="unknown">
-        <p className="notice notice-refused" data-kind="refused">
-          {GENERIC}
-        </p>
-        <button type="button" onClick={() => void ask()}>
-          Try again
-        </button>
-      </div>
-    );
+    return <Unknown asks={asks} onAgain={ask} />;
   }
 
   const send = async (fields: HTMLFormElement): Promise<void> => {
-    setShown(false);
+    // R12: the fields are password fields again before anything is sent.
+    flushSync(() => setShown(false));
     const answer = await changePassword(
       who.session.csrfToken,
       typed(fields, "current_password"),

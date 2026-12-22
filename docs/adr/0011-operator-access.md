@@ -254,3 +254,11 @@ Proposed by the agent with the code.
   services and policies it holds. Never the file's name or contents. A
   load also writes one row to the tenant's own audit log, with the name
   the operator gave and what was added, changed and removed.
+
+## Note, 2026-12-22: who else may run the commands
+
+The check that nothing outside `apps/ops` names the operator's commands
+is there so that no route can run them. A script of `tools/` may:
+`dev-setup.sh` sets the demo tenant up, and `journey-setup.sh` does the
+same for the dashboard's browser cases, each as an operator at a
+terminal would. Neither is reachable from a request (#411, G22).

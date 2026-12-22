@@ -541,6 +541,8 @@ describe("what a page does when things are not as it knew them", () => {
     await page.waitForURL(`${origin}/sign-in`);
     await notice(page).waitFor();
     expect(await notice(page).textContent()).toBe(SIGNED_OUT);
+    // The sentence, not the heading the move also focused, is where focus ends.
+    await page.waitForFunction(() => document.activeElement?.id === "notice");
     // Said once: a fresh load of the page does not say it.
     await page.reload();
     await ready(page);
@@ -851,7 +853,7 @@ describe("every page: accessibility, a narrow screen, and speed", () => {
       }
       await ready(small);
       await check(`${path}, empty`);
-      // The longest sentence the page has, by an answer given in the API's place.
+      // A sentence about a field, by an answer given in the API's place (not the longest the page has: #411, G8).
       await small.route("**/api/v1/auth/**", refuse);
       for (const name of ["email", "password", "current_password", "new_password"]) {
         if ((await field(small, name).count()) > 0 && (await field(small, name).isEditable())) {
@@ -952,6 +954,124 @@ describe("every page: accessibility, a narrow screen, and speed", () => {
 });
 
 describe("over the whole run", () => {
+  test("J21 (#411): a move by a link puts focus on the heading; a shown password is hidden before it is sent; a second failure to say who is signed in is said; signing out that may not have worked says so", async () => {
+    // A link, not a move the code makes.
+    await page.goto(`${origin}/sign-in`);
+    await page.waitForSelector('button[type="submit"]:not([disabled])');
+    expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("H1");
+    await page.click('a:has-text("Forgot your password?")');
+    await page.waitForURL(`${origin}/forgot`);
+    await page.waitForFunction(() => document.activeElement?.tagName === "H1");
+    await page.click('a:has-text("Back to signing in")');
+    await page.waitForURL(`${origin}/sign-in`);
+    await page.waitForFunction(() => document.activeElement?.tagName === "H1");
+
+    // "Show password", and what the field is at the moment the request leaves.
+    await page.waitForSelector('button[type="submit"]:not([disabled])');
+    await field(page, "email").fill(OWNER);
+    await field(page, "password").fill("typed local-only");
+    expect(await field(page, "password").getAttribute("type")).toBe("password");
+    await page.check('p.show input[type="checkbox"]');
+    expect(await field(page, "password").getAttribute("type")).toBe("text");
+    // Read inside the page, in the call that makes the request: by the time
+    // the test could ask from outside, the page would have drawn again anyway.
+    await page.evaluate(() => {
+      const send = window.fetch;
+      window.fetch = (...given) => {
+        document.body.dataset["typeAtSend"] =
+          document.getElementById("field-password")?.getAttribute("type") ?? "none";
+        window.fetch = send;
+        return send(...given);
+      };
+    });
+    const refused = async (route: Route) => {
+      await route.fulfill({
+        status: 401,
+        contentType: "application/problem+json",
+        body: JSON.stringify({ status: 401, code: "sign-in-failed" }),
+      });
+    };
+    await page.route("**/api/v1/auth/sign-in", refused);
+    await submit(page).click();
+    await notice(page).waitFor();
+    await page.unroute("**/api/v1/auth/sign-in", refused);
+    expect(await page.evaluate(() => document.body.dataset["typeAtSend"])).toBe("password");
+    expect(await page.isChecked('p.show input[type="checkbox"]')).toBe(false);
+
+    // The API says nothing twice: the second time the sentence takes focus.
+    const silent = async (route: Route) =>
+      route.fulfill({
+        status: 503,
+        contentType: "application/problem+json",
+        body: JSON.stringify({ status: 503, code: "unavailable" }),
+      });
+    await page.route("**/api/v1/session", silent);
+    await page.goto(`${origin}/`);
+    await page.waitForSelector('[data-state="unknown"]');
+    expect(await page.evaluate(() => document.activeElement?.className)).not.toContain("notice");
+    await page.unroute("**/api/v1/session", silent);
+    // While the question is out the page says so and offers no button to press again.
+    let answer: () => void = () => undefined;
+    const waited = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const slow = async (route: Route) => {
+      await waited;
+      await silent(route);
+    };
+    await page.route("**/api/v1/session", slow);
+    await page.click('button:has-text("Try again")');
+    await page.waitForSelector('[data-state="asking"]');
+    expect(await page.locator('button:has-text("Try again")').count()).toBe(0);
+    answer();
+    await page.waitForFunction(() => document.activeElement?.classList.contains("notice") === true);
+    expect(await page.textContent('[data-state="unknown"] p')).toBe(GENERIC);
+    await page.unroute("**/api/v1/session", slow);
+
+    // Somebody signed in, by the test's word; signing out gets no answer, then a busy service.
+    const somebody = async (route: Route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ user: { email: OWNER, role: "owner" }, csrf_token: "t".repeat(43) }),
+      });
+    await page.route("**/api/v1/session", somebody);
+    await page.goto(`${origin}/`);
+    await page.waitForSelector('[data-state="in"]');
+    const lost = async (route: Route) => route.abort();
+    await page.route("**/api/v1/auth/sign-out", lost);
+    await page.click('button:has-text("Sign out")');
+    await notice(page).waitFor();
+    expect(await notice(page).textContent()).toBe("Signing out may not have worked. Try again.");
+    await page.unroute("**/api/v1/auth/sign-out", lost);
+    const busy = async (route: Route) =>
+      route.fulfill({
+        status: 503,
+        contentType: "application/problem+json",
+        body: JSON.stringify({ status: 503, code: "busy" }),
+      });
+    await page.route("**/api/v1/auth/sign-out", busy);
+    await page.click('button:has-text("Sign out")');
+    await page.waitForFunction(
+      () => document.getElementById("notice")?.textContent?.includes("busy") === true,
+    );
+    expect(page.url()).toBe(`${origin}/`);
+    await page.unroute("**/api/v1/auth/sign-out", busy);
+    const many = async (route: Route) =>
+      route.fulfill({
+        status: 429,
+        contentType: "application/problem+json",
+        body: JSON.stringify({ status: 429, code: "rate-limited" }),
+      });
+    await page.route("**/api/v1/auth/sign-out", many);
+    await page.click('button:has-text("Sign out")');
+    await page.waitForFunction(
+      () => document.getElementById("notice")?.textContent?.startsWith("Too many") === true,
+    );
+    await page.unroute("**/api/v1/auth/sign-out", many);
+    await page.unroute("**/api/v1/session", somebody);
+  });
+
   test("J20: every request went to the dashboard; every call under /api/ is one of the seven; nothing but those was ever posted; no token is in an address; nothing is in storage; the policy refused nothing", async () => {
     const mine = requests.filter((one) => !one.url.startsWith("http://127.0.0.1:"));
     expect(mine.length).toBeGreaterThan(100);

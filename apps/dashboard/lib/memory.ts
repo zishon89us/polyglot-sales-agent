@@ -10,7 +10,7 @@ import type { Session } from "./api.ts";
 
 let session: Session | undefined;
 let signedOut = false;
-let moved = false;
+let headings = 0;
 
 export const memory = {
   session: (): Session | undefined => session,
@@ -28,13 +28,14 @@ export const memory = {
     signedOut = false;
     return was;
   },
-  /** Said just before a page moves the person to another, so that the next one puts focus on its heading. */
-  moving(): void {
-    moved = true;
-  },
-  takeMoved(): boolean {
-    const was = moved;
-    moved = false;
-    return was;
+  /**
+   * Said by a page's heading when it is first shown: whether the person
+   * came to this page from another page of the dashboard without the
+   * browser loading anything, by a link or by the page's own move. True
+   * for every heading after the first one of a load.
+   */
+  arrived(): boolean {
+    headings += 1;
+    return headings > 1;
   },
 };
