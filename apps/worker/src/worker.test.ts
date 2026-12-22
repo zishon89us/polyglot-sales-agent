@@ -1652,6 +1652,13 @@ describe("a send the channel refuses for the token unverifies the credentials (d
       ).rows,
     ).toEqual([{ marked: true }]);
     expect(failed).toContain("turn-skipped not-answering");
+    // K22: verified again, nobody is told and the message that arrived meanwhile is not answered; the next one is.
+    await mockCredentials(appPool, tenant.a, NUMBER.a);
+    await work(mock, 3_600_000);
+    expect(mock.sent).toEqual([]);
+    await arrives("And now?", "a", "+15550144");
+    await work();
+    expect(mock.sent.map((message) => message.body)).toEqual(["Echo: And now?"]);
     expect(await audit()).toHaveLength(1);
     expect(await notices()).toHaveLength(1);
     expect(JSON.stringify([failed, await notices(), await audit()])).not.toContain("local-only");

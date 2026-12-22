@@ -2010,6 +2010,30 @@ describe("an emergency phrase and a batch that cannot be read (M3 unit U10, firs
     }
   });
 
+  test("K21: for a tenant whose channel credentials are not verified the handover is made and staff are to be told, and the text cannot be sent: it is stored and fails as `credentials-unverified`; no model is called", async () => {
+    await administrator.query(
+      "UPDATE channel_accounts SET verified_at = NULL, last_check_result = 'rejected' WHERE tenant_id = $1",
+      [tenant],
+    );
+    try {
+      await batch("he is unconscious");
+      expect(await run([step({ reply: "never" })])).toBe(0);
+      expect(bodies()).toEqual([]);
+      expect((await outbound()).map((row) => [row.status, row.class])).toEqual([
+        ["failed", "system-reply"],
+      ]);
+      expect(
+        (await administrator.query("SELECT error_code FROM messages WHERE direction = 'outbound'"))
+          .rows,
+      ).toEqual([{ error_code: "credentials-unverified" }]);
+      expect(await handovers()).toMatchObject([{ reasons: ["emergency"], urgent: true }]);
+      expect(reported).toContain("handed-over emergency");
+      expect(await unhandled()).toBe(0);
+    } finally {
+      await mockCredentials(appPool, tenant, NUMBER);
+    }
+  });
+
   test("E4: a phrase again within sixty minutes sends nothing more", async () => {
     await batch("he is not breathing");
     await run();
@@ -2383,6 +2407,27 @@ describe("opting out and in (M3 unit U10, second part; US-C7)", () => {
       expect(await records()).toEqual(["opt-in"]);
       expect(bodies()).toEqual([]);
     });
+  });
+
+  test("K21: for a tenant whose channel credentials are not verified it is applied and not confirmed: nothing is queued to send", async () => {
+    await administrator.query(
+      "UPDATE channel_accounts SET verified_at = NULL, last_check_result = 'rejected' WHERE tenant_id = $1",
+      [tenant],
+    );
+    try {
+      await batch("stop");
+      expect(await run()).toBe(0);
+      expect(await optedOut()).toBe(true);
+      expect(await outbound()).toEqual([]);
+      expect(await unhandled()).toBe(0);
+      await batch("start");
+      await run();
+      expect(await optedOut()).toBe(false);
+      expect(await outbound()).toEqual([]);
+      expect(bodies()).toEqual([]);
+    } finally {
+      await mockCredentials(appPool, tenant, NUMBER);
+    }
   });
 
   test("P6: in a handed-over session it is applied and confirmed, and the text beside it joins the waiting session unanswered", async () => {

@@ -143,6 +143,20 @@ describe("reading and saving", () => {
     });
     // The time zone was Asia/Riyadh already.
     expect(saved.changed).toEqual(["currency", "business_hours"]);
+    // A tenant with no account lacks `channel`, last, and not the credentials of an account it does not have.
+    const none = (
+      await administrator.query<{ id: string }>(
+        `INSERT INTO tenants (name, pack, time_zone, default_language)
+         VALUES ('No number', 'booking', 'UTC', 'en') RETURNING id`,
+      )
+    ).rows[0]?.id as string;
+    expect((await readTenantSetup(app, none)).missing).toEqual([
+      "currency",
+      "support_contact",
+      "notification_email",
+      "business_hours",
+      "channel",
+    ]);
     // The seeded account has no credentials: connected, and not verified (M4 unit U9, K16).
     expect(saved.missing).toEqual(["support_contact", "notification_email", "channel-credentials"]);
     await mockCredentials(pool, a.tenantId, a.receivingNumberId);

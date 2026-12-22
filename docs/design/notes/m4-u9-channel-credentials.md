@@ -268,6 +268,12 @@ verified" as done, as section 6 has it: it checks and stores again at
 every run, which needs the stand-in up and writes one audit row and two
 rows of the operator's record each time.
 
+**As built, K21 (Gate 4, G2):** an opt-out's confirmation was never
+sent for a tenant that is not answering (US-C7, 6), so for a tenant
+without verified credentials it is not queued at all; it does not "fail
+as `credentials-unverified`". The emergency text is stored and fails so,
+and the handover and the notice to staff are made all the same.
+
 ## 12. What this unit does not do
 
 - No screen (U18).
