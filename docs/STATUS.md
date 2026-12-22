@@ -1302,6 +1302,24 @@ M0 Inception met its exit criteria on 2026-11-16; see
   measured; the page usable after about 2.9 seconds (`/sign-in`) and
   3.3 seconds (`/`, signed in), which the requirement does not ask for.
   The pages are in English only and need JavaScript.
+- **M4 unit U8, the tenant's setup at the API** (#412; US-D6, criteria
+  1, 2, 4, 5 and 7 as far as the settings). Started on the maintainer's
+  word of 2026-12-21, which covers this unit only. Two routes:
+  anybody signed in reads the tenant, its settings and what it still
+  lacks to answer; an owner saves any of the eight settings of setup
+  (name, time zone, default language, template languages, currency,
+  support contact, notification address, business hours). With any
+  problem nothing is saved. Each save that changes something is one row
+  of the audit log, naming the user and the settings and holding no
+  value. The operator's `profile load` and the API take the four
+  settings they share by the same functions. Migration 0023 adds the
+  template languages. `ops tenant list` shows each tenant's state, and
+  now needs the application role's address. Decided here, for the
+  maintainer (row 73): a default language without templates is saved
+  with a warning; hours with no period count as set; the state is read,
+  not stored. **Not built:** the screen (U18); the credentials and
+  their checks (U9), so `channel` in what is missing means only that
+  no number is connected; the four later settings.
 
 ## Next
 

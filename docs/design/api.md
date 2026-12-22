@@ -296,8 +296,9 @@ count (429), the role (403 `forbidden-role`), and that each identifier in
 the path has the form of one (404). So an agent learns nothing from an
 owner's route, not whether its body was valid nor whether a resource
 exists. A path under `/api/v1` that matches no route is 404 for anybody.
-No route for an owner alone exists yet; the table above is the design
-for the units that add them, and nothing checks it against the file.
+The first route for an owner alone is `updateSettings` (M4 unit U8).
+For the routes no unit has built yet the table above is the design, and
+nothing checks those rows against the file.
 
 This follows US-D7 criterion 2. Two readings were needed and are listed as
 decisions: agents may **read** business data and settings, because they
@@ -366,6 +367,14 @@ with the field and its range, as for a core setting.
 range saves nothing. Warnings are returned with a successful save. After a
 save the tenant's state is evaluated again, and `getTenant` reports
 `answering` and what is `missing`.
+
+As built in M4 unit U8 (`notes/m4-u8-tenant-setup.md`): the eight
+settings of setup are read and changed; the save's own answer also
+carries `answering` and `missing`, read in its transaction; a setting
+that is not set is left out of what is read; the four later settings are
+refused by name until their units build them; `missing` holds `channel`
+while no number is connected, and the check of credentials joins it in
+U9.
 
 **Channel credentials** (US-D6). `setChannelCredentials` checks them with
 the channel before storing. The access token is write-only: no response

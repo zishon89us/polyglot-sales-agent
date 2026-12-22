@@ -67,15 +67,15 @@ Not drawn: `audit_log`, `jobs`, `channel_routes`, `unroutable_events`,
 
 | Column | Notes |
 | --- | --- |
-| `name` | |
+| `name` | A setting, as of M4 unit U8: an owner may change it. At most 100 characters |
 | `pack` | Exactly one (`booking`, `faq-only`) |
-| `time_zone`, `default_language`, `template_languages`, `currency` | Required settings. `currency` is built in M3 unit U3, null until a profile is loaded, and is a code the platform's own list holds; `template_languages` is not built |
+| `time_zone`, `default_language`, `template_languages`, `currency` | Required settings. `currency` is built in M3 unit U3, null until a profile is loaded, and is a code the platform's own list holds; `template_languages` is built in M4 unit U8 (migration 0023): Arabic, English or both, in that order; a tenant starts with its default language if that is one of the two, else English |
 | `support_contact`, `notification_email` | Required settings. Business contact details, not customer data. Built in U3: the first is a phone number in international form or an email address, and is given to the model; the second is not |
-| `business_hours`, `opening_hours` | Per weekday, zero or more periods. Built in U3 as a list of `{weekday, opens, closes}`, as the API design has them, with `opening_hours_updated_at`. The application role may change these six settings of its own row and nothing else of it |
+| `business_hours`, `opening_hours` | Per weekday, zero or more periods. Built in U3 as a list of `{weekday, opens, closes}`, as the API design has them, with `opening_hours_updated_at`. The application role may change these six settings of its own row and, from M4 unit U8, its name, time zone, default language and template languages; nothing else of it |
 | *(none for bookings)* | The booking settings are **not** columns here. They are the booking pack's, held in `pack_settings` (below; ADR 0012) |
 | `quiet_start`, `quiet_end` (nullable pair) | Quiet hours |
-| `escalation_minutes`, `message_retention_months` | |
-| `answering` | Not built. As of U3 a function says which required settings are missing and whether a channel is connected; it is not stored. Derived and stored: required settings present and credentials verified (state machines, section 9) |
+| `handover_escalation_minutes`, `message_retention_months` | Not built. The first is named as the API names it, in minutes (#204; M4 unit U8) |
+| `answering` | Not built, and as of M4 unit U8 not needed for reading: the state is read from the settings and the channel account each time (`readTenantSetup`). As of U3 a function says which required settings are missing and whether a channel is connected; it is not stored. Derived and stored: required settings present and credentials verified (state machines, section 9) |
 | `not_answering_notified_at` | So the owner and operator are emailed once per outage |
 
 Allowed ranges are the glossary's settings table, enforced by check

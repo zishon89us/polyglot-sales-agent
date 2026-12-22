@@ -845,8 +845,10 @@ describe('who may do what (section 5, "Which role writes")', () => {
     const as = (sql: string) =>
       withTenant(pool, tenant, (tx) => tx.query(sql)).then((done) => done.rowCount);
     expect(await as("UPDATE tenants SET currency = 'SAR'")).toBe(1);
-    for (const column of ["name", "pack", "time_zone", "default_language"]) {
-      await expect(as(`UPDATE tenants SET ${column} = 'x'`), column).rejects.toMatchObject({
+    // Its name, time zone and languages became an owner's to change in M4 unit U8
+    // (migration 0023; `settings.test.ts`, D2). Its pack and its identity are not.
+    for (const column of ["pack = 'x'", "id = gen_random_uuid()", "created_at = now()"]) {
+      await expect(as(`UPDATE tenants SET ${column}`), column).rejects.toMatchObject({
         code: "42501",
       });
     }
