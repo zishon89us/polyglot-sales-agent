@@ -1334,6 +1334,20 @@ M0 Inception met its exit criteria on 2026-11-16; see
   the pages; most rows of section 4 are held as functions and by no
   browser case; that nothing is assigned to memory while rendering is
   held by reading alone.
+- **M4 unit U9, channel credentials: the design, no code** (#415).
+  `design/notes/m4-u9-channel-credentials.md` says how a tenant's own
+  credentials are entered, checked with the channel, stored encrypted
+  under a key from the environment, used by the worker to send, and
+  made unverified by a send the channel refuses because of the token
+  or by a daily check; and who is told, once. A design review found
+  four High findings (a stale result could unverify new credentials;
+  a send's refusal and a check's were classed differently; the
+  application role could not queue the operator's alert; the grants
+  did not fit the tables) and the note was rewritten; a narrow second
+  review checked those four and found a fifth, and a third look checked that one
+  (`reviews/2026-12-22-design-m4-u9-channel-credentials.md`). Nothing
+  of it was tried against the real channel. For the maintainer:
+  decisions row 74.
 
 ## Next
 
