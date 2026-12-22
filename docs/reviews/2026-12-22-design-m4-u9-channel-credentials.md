@@ -275,3 +275,267 @@ means the note's.
 | D17 | Fixed: redirects (K6), the `id` as a string (K7), the savepoint (K11), the order of K13. `number-held` notices are not gathered: said in section 12 and H7. |
 | D18 | Fixed: cases E1, E13 to E15, E18 to E20, E22 (with its control), F2 to F6. |
 | D19 | Fixed: the figures are marked as the agent's and go to decisions row 74; K21 says the fixed texts are not sent; H3 reworded; E23 says what the way back destroys. |
+
+---
+
+# The narrow review
+
+
+Date 2026-12-22.
+
+**Verdict:** D2 and D4 are fixed, D1 is fixed with one remaining point, and D3 is fixed in its decision but cannot be built as written (N1, High). There is one new High, three Medium and four Low findings.
+
+**Read** (all under `/tmp/review-u9n`):
+- `docs/design/notes/m4-u9-channel-credentials.md`, whole.
+- `first-review.md`, findings D1 to D5 and the requirements table.
+- `packages/db/migrations/0001_core_tables.up.sql` lines 20-66, 136-142, 170-177.
+- `packages/db/migrations/0002_jobs_and_lease.up.sql` lines 1-18, 55-74.
+- `packages/db/src/jobs.ts` lines 30-92, 326-385.
+- `apps/worker/src/email.ts` lines 172-232.
+- `apps/worker/src/handlers.ts` lines 92-116, 216-232, 300-312, 385-410.
+- `packages/db/src/outbound.ts` lines 1570-1625.
+- `packages/channel-whatsapp/src/send.ts` lines 150-206.
+- `packages/channel-mock/src/index.ts` lines 232-248.
+- `packages/db/src/operator.ts` lines 100-135.
+- `apps/ops/src/commands.ts` lines 396-422, 444-468.
+- `packages/db/src/inbound.ts` lines 215-260.
+- `packages/db/src/settings.ts` lines 35-70, `packages/db/src/profile.ts` lines 60-85.
+- `packages/db/test/harness.ts` lines 170-195.
+- `docs/adr/0011-operator-access.md` lines 234-256.
+- Greps for `channel_accounts` and `not-authorised` across `apps`, `packages`, `evals`, `tools`.
+
+**Not checked:**
+- Anything in the note outside what the four fixes touch.
+- Migrations 0003 to 0023, apart from a grep that found no later change to `job_payload_ok` and no list of allowed job types.
+- The webhook routing code itself. That it reads only `channel_routes` is inferred from the grep (no cross-role read of `channel_accounts` in any `src`), not read.
+- The body of `recordSend`, and whether `messages` has a CHECK on stored error codes.
+- `withTenant`'s commit and rollback behaviour (only its signature was read; "rolls back on a throw" below is a guess).
+- Which role each test file uses for its direct inserts into `channel_accounts`.
+- Nothing was run.
+
+## D1 (a stale result unverifies new credentials): Fixed with a remaining point
+
+- **Every writer of a result is named and guarded.** The owner's check (K13 → K15), the send (K18, "by K15's statement with the version the send read") and the daily job (K24 → K15, K23, F3) all carry the version. K11 is the store itself: it writes the result of a check of the token it is storing and raises the version in the same statement.
+- **No unguarded writer of `verified_at` found.** K22 goes through K11 or K15. The migration leaves it null (D7, E23). `ops channel connect` uses K11 (D6). K26 queues only.
+- **The race closes under READ COMMITTED.** A result's `UPDATE … WHERE id = … AND credentials_version = v1` racing a store's UPDATE of the same row goes one of two ways.
+  - The store commits first: the result's UPDATE waits on the row lock, re-evaluates its WHERE against the new row, finds v2, and changes nothing.
+  - The result commits first: it empties `verified_at` for v1, which is true of v1, and the store then writes v2 verified.
+  - This rests on the row lock alone. K11's lock on the tenant's row is not needed for it; it serialises two stores.
+- **Remaining point 1: "in one read" is not a rule.** D10 says "reads the version with the token"; K13 and K17 do not say one statement. Today the send reads the number in `OLDEST_WAITING` (`packages/db/src/outbound.ts:1592-1595`), then calls the channel outside any transaction. The token, version, `verified_at` and the receiving number must all come from that one statement; otherwise a send can pair an old number with a new token and version. Add half a sentence to K17 and K13.
+- **Remaining point 2: the notice.** It carries the version (K19), but see N1 (it cannot as written) and N3 (the handler does not re-check it).
+
+## D2 (`not-authorised` wider and narrower than "rejected"): Fixed
+
+- **K9 is now "HTTP 401, or an error whose `code` is 190" → `token-rejected`.** K18 keys on it "and nothing else". This replaces `send.ts:193-195`, where every 401 and 403 is `not-authorised`.
+- **403 with code 190** is `token-rejected` by K9's wording ("`not-authorised` for a 403 without 190"). **401 with a body that is not JSON** is `token-rejected` by "HTTP 401". Neither has a case; see N5.
+- **The check's "rejected" fits the state machine.** K8 (401, or any 4xx but 408 and 429) matches `state-machines.md:507`: "check is rejected by the channel, or the channel returns an authentication error on any call".
+- **The asymmetry is stated and safe.** H9 and C1 say a check is wider than a send. I can construct no loop: a send unverifies only on 401 or 190, and a check verifies only on a 200 with the right `id`. The opposite case (a token that reads the number but may not send) is stated in C1 as "nobody is told".
+- **Nothing outside tests keys on the channel's `not-authorised`.**
+  - `packages/core/src/conversation.ts:87`, `packages/ai/src/types.ts:107` and `bedrock.ts` are the AI provider's code of the same name and are untouched.
+  - Channel uses: `send.ts:194`, `packages/channel-mock/src/index.ts:243`, and tests (`whatsapp.test.ts:807,812`, `mock.test.ts:188`, `apps/mock-whatsapp/src/server.test.ts:111`).
+  - K9 and section 8 name the adapter, the mock, the contract test and the stand-in.
+- **No list of send codes exists to extend.** I found none in code or docs (grep for `no-recipient` hits only the two adapters). The note does not mention code lists, and none appears to be needed. Not checked: a CHECK on the stored code in `messages`.
+
+## D3 (the application role cannot queue an operator's alert): Fixed with a remaining point, and the point is High (N1)
+
+- **The decision is made.** Option (a) of the first review: a tenant's job `channel-notice` queued by the application role, whose handler queues the operator's alert as the cross-tenant role (K19).
+- **The policy allows the type.** `0002:60-62` refuses only `operator-alert`. The type's CHECK is a pattern (`0002:32`), and no migration lists allowed types.
+- **The worker can queue the alert as the cross-tenant role.**
+  - The cross policy on `jobs` is `USING (true) WITH CHECK (true)` (`0002:67`), with a full INSERT grant (`0002:73`).
+  - Email handlers take their own options and already hold a cross handle (`email.ts:174-175`).
+  - `HandlerOptions.cross` is optional (`handlers.ts:98-105`), so the new handler must require its own.
+- **"Once is the database's" holds on both paths.** The check path queues in K15's transaction. The send path queues in `recordSend`'s transaction, which is the application role's (`handlers.ts:394-395`). The condition is that the notice is queued only when the statement reports the change from a time to null; see N6.
+- **The payload cannot be stored as written: N1.**
+- **The new alert kind is not stated: N2.**
+- **`number-held` emails the tenant as written: N4.**
+- **The outer transaction's commit for `number-held` is only implied: N7.**
+
+## D4 (the privileges paragraph): Fixed
+
+- **The grants are exact and buildable.**
+  - Revoke the cross role's table-wide SELECT and INSERT (`0001:176`) and grant SELECT on five columns.
+  - Grant the application role INSERT and UPDATE by column.
+  - The policy `tenant_isolation … FOR ALL … WITH CHECK (tenant_id = app_tenant_id())` (`0001:139-140`) already covers INSERT and UPDATE; only the grants are missing, and section 5 gives them.
+- **Nothing in `src` reads `channel_accounts` as the cross role.**
+
+  | Reader | Role | Covered |
+  | --- | --- | --- |
+  | `packages/db/src/inbound.ts:233-236` (`SELECT id … WHERE receiving_number_id`) | application, in `withTenant` | yes |
+  | `packages/db/src/outbound.ts:1595` (the send's join) | application | yes |
+  | `packages/db/src/settings.ts:53`, `profile.ts:75` (`EXISTS`) | application (`ops tenant list` calls it with `app()`, `commands.ts:404-413`) | yes |
+  | `packages/db/src/operator.ts:124-128` (`INSERT … RETURNING id`) | cross | replaced by D6 |
+
+  - Routing by number reads `channel_routes`, on which the cross role keeps SELECT (`0001:177`). This is inferred, not read.
+  - The five columns granted to the cross role are therefore more than any current reader needs. That is harmless.
+  - The first review's "`ops tenant list` needs `verified_at` readable by the cross role" does not apply: that command reads as the application role.
+- **The trigger and foreign key still work for the application role.** `channel_routes_sync` is `SECURITY DEFINER` with a fixed `search_path` (`0001:43-60`), so it writes `channel_routes` as its owner whoever inserts or updates the account. A changed number reaches `channel_routes` through `ON UPDATE CASCADE` (`0001:39`). `channel_routes` has no row-level security. Guess, not checked: the function's owner is the migration's role.
+- **`ops channel connect` as the application role** matches ADR 0011's amendment of 2026-11-23 (lines 234-250: `ops` already holds `PSA_DB_APP_URL` and works inside one tenant's scope). Section 13 lists the ADR.
+- **Who inserts accounts as the cross role today.** `connectChannel` (`operator.ts:120-134`), `seedTenant` (`harness.ts:184-188`) and `evals/src/run.ts:258` are all in section 6. Not all tests are: N8.
+
+## New findings caused by the fixes
+
+### N1 — High — K19's and K23's job payloads cannot be stored
+- **What is wrong.** A job's payload may hold only keys ending in `Id` whose values are UUIDs. The table's CHECK enforces it (`0002:6-14`, `0002:40`), and `enqueueJob` refuses the same before the insert (`packages/db/src/jobs.ts:68-78`).
+- **Where the note breaks it.** K19 carries "the account's id, the version and the reason". K23 carries "the account's id and the version". A number and a word are both refused.
+- **Why it is High.** D10's guard for the daily job (F3) and for the notice depends on the version travelling in the job. The note makes no decision on how.
+- **Suggested change.** Decide one of:
+  - (a) Make the version a UUID, new at every store, carried as for example `credentialsId`, and carry the reason in the job's type (`channel-unverified`, `channel-number-held`). The table's rule becomes "changes at every store"; "never lower" goes, and E20 changes.
+  - (b) Loosen `job_payload_ok` in this unit's migration. That weakens a rule made because `jobs` is read across tenants; I do not recommend it.
+- **The same applies to the operator's alert.** Its reason cannot be in the payload either. `alertSubject` tells kinds apart by key name (`jobs.ts:355-381`), so one key per reason would work, for example `unverifiedAccountId` and `numberHeldTenantId`.
+
+### N2 — Medium — The new alert kind is not written
+- **What is wrong.** `AlertSubject` has two kinds and `unknown` (`jobs.ts:336-349`). `alertEmail` answers anything else with "an alert this version cannot describe" (`email.ts:214-218`).
+- **What the note says.** K20 gives the operator's text but does not say that `AlertSubject`, `alertSubject` and `alertEmail` gain a kind, what the alert's payload is, or what `alertSubject` reads.
+- **A constraint to state.** After section 5 the cross role cannot read `verified_at` or the version, so the alert must be describable from its payload alone.
+- **Part two.** K24's and K25's alerts (six indeterminate results; an unreadable value) need kinds too.
+- **Suggested change.** Add a rule naming each kind, its payload key and its text.
+
+### N3 — Medium — The notice's handler does not re-check the version
+- **What happens.** A notice for version 1 is queued correctly. Before its handler runs (a worker that is down, an email retry), the owner stores version 2, verified. The handler then tells the owner and the operator that the assistant "cannot send or receive" when it can.
+- **Why Medium.** K19 does not address it. The event was true when queued and the window is normally short.
+- **Suggested change.** The handler first reads the account as the application role in the tenant's scope (the job is the tenant's). If the version is not the notice's, or `verified_at` is set, it ends without email and without an alert. Add the case to E19. This needs N1 settled.
+
+### N4 — Medium — Read literally, K19 emails the tenant for `number-held`
+- **What is wrong.** K19's handler "sends the tenant's email … and queues the operator's alert" for every notice. K20 has one tenant text ("cannot send or receive"). E19 has no case by reason.
+- **Conflict within the note.** D4 and K11 say `number-held` is "a notice to the operator".
+- **Effect.** A tenant that is verified on its own number and tries a held one would be told it cannot send or receive.
+- **Also.** The payload's "account's id" names no row when the tenant had no account (K4's id is rolled back with the savepoint).
+- **Suggested change.** State in K19 that reason `number-held` sends no tenant email, and that its notice carries the tenant's id. Add the case to E10 or E19.
+
+### N5 — Low — K9 does not give the order against 429 and 5xx, and two cases are missing
+- **What is wrong.** `send.ts:187-192` tests 429, then 5xx and 408, before the authorisation branch. K9's "an error whose `code` is 190", read literally, would make a 500 or 429 carrying 190 `token-rejected`, which is not retried and unverifies.
+- **Suggested change.** Say 429, 408 and 5xx are classified first, as now. Add to E6: a 403 with 190, a 401 whose body is not JSON, and a 500 with 190.
+
+### N6 — Low — K15's "one statement" must also report whether `verified_at` was set
+- **What is wrong.** The notice and audit row depend on "changed from a time to null". The same statement also writes `last_check_at` when nothing changes, so its row count cannot tell the two apart.
+- **Suggested change.** Say how the statement learns the old value: lock and read the row in the same statement or transaction, with the version guard on the locked read. E18's "five racing, one notice" then tests it.
+
+### N7 — Low — K11 does not say the outer transaction commits on `number-held`
+- **What is wrong.** The savepoint is rolled back, the notice queued and 409 answered; E10 expects "one notice queued". If the function throws the 409 out of `withTenant`, the notice is lost. That `withTenant` rolls back on a throw is a guess; only its signature was read.
+- **Suggested change.** Add "the transaction commits; the refusal is its result, not an error thrown through it".
+
+### N8 — Low — Section 6 does not list every test affected
+- **The grant table.** `packages/db/test/isolation.test.ts:47,59` holds the expected grants (`channel_accounts: "SELECT"` for the application role, `"INSERT,SELECT"` for the cross role). It changes with section 5.
+- **Direct inserts.** About a dozen tests insert a bare account: `worker.test.ts:65`, `turn.test.ts:101`, `disclosure.test.ts:136,576,4298`, `outbound.test.ts:50`, `sessions.test.ts:66`, `inbound.test.ts:63`, `profile.test.ts:552`, `apps/api/src/app.test.ts:66`, `apps/ops/src/ops.test.ts:207`. Under D7 and K17 those tenants stop answering and sending.
+- **Suggested change.** Add one row to section 6: these go through a shared helper that stores verified mock credentials.
+
+## Contradictions between the fixes and the rest of the note
+
+- **K10's 409 `channel-unavailable` against D8, K13 and section 13:** consistent.
+- **K21 against K17:** consistent. Both fail the fixed texts as `credentials-unverified`.
+- **Section 1's split against K19:** consistent. The notice and its handler are in part one. Part two's alerts (K24, K25) lean on N2.
+- **H9's "nobody is emailed for that":** correct for re-verification. The unverification by a passing 4xx at a daily check does email both people, which H9's "Left" column says only as "would unverify". Low; say it.
+- **Only N4 is a real contradiction:** D4 and K11 against K19 and K20.
+
+---
+
+## Author's response to the narrow review
+
+| # | Answer |
+| --- | --- |
+| D1's remaining point | Fixed: the note's D10, K13 and K17 say the token, its `credentials_id` and the number come from one statement. |
+| N1 (High) | Fixed, by the reviewer's option (a). The version is an identifier, `credentials_id`, made new by every store; jobs carry it as `credentialsId` beside `accountId`; the reason of a notice is the job's type (`channel-unverified`, `channel-number-held`); the operator's alert tells its kinds apart by the key of its payload. The table's rule "never lower" is gone; "a `credentials_id` whenever credentials are stored" replaces it. `job_payload_ok` is not loosened. **A third, short look by an independent reviewer checked this one fix**; its report is below. |
+| N2 | Fixed: K20 names the two alert kinds of part one, K24 and K25 the two of part two, each described from its payload alone. |
+| N3 | Fixed: the handler of `channel-unverified` reads the account first and does nothing if the credentials have been replaced or are verified (K19; a case in E19). |
+| N4 | Fixed: `channel-number-held` carries the tenant's id, queues the operator's alert and emails nobody (K19; E10). |
+| N5 | Fixed: K18 says 429, 408 and 5xx are classed first; E6 has the three cases. |
+| N6 | Fixed: K15 reads the row under a lock, guarded by `credentials_id`, before it writes, so it knows whether `verified_at` was set. |
+| N7 | Fixed: K11 says the transaction commits and the refusal is its result. |
+| N8 | Fixed: a row in section 6. |
+| H9's wording | Fixed. |
+
+---
+
+# Third look: finding N1 of the narrow review (M4 unit U9)
+
+- **Date:** 2026-12-22.
+- **Read:** `docs/design/notes/m4-u9-channel-credentials.md` (D10, K11, K13, K15, K17 to K27, section 5, E10, E13, E18 to E20, F1 to F6, and searches for `version`, `higher`, `lower`, `rais`, `count`, `stale`); `packages/db/migrations/0002_jobs_and_lease.up.sql` lines 1-70; `packages/db/src/jobs.ts` lines 28-96 and 326-400; `apps/worker/src/email.ts` lines 184-232.
+- **Not read:** `payloadProblems` and `JOB_TYPE`, which `enqueueJob` uses. They are imported from `@polyglot-sales-agent/core` (jobs.ts:19-25), and the review copy holds only `packages/db`. That `enqueueJob` applies the same rule as the database rests on its doc comment alone (jobs.ts:62-66).
+- Nothing was run.
+
+## Verdict: Fixed with a remaining point
+
+N1 itself is fixed: no job in the note carries a number or a word any more. The remaining point is that K24's count of six has nowhere to be kept (N1-a below).
+
+### 1. Payloads and types
+
+The database's rule (0002:8-14): an object of at most 20 keys, each key matching `^[a-z][A-Za-z]{0,37}Id$`, each value a string in UUID form. The type's rule (0002:32): `^[a-z][a-z-]{0,39}$`.
+
+| Job | Payload in the note | Accepted by the database |
+| --- | --- | --- |
+| `channel-unverified` (K19) | `accountId`, `credentialsId` | Yes |
+| `channel-number-held` (K19) | `tenantId` | Yes |
+| `channel-check` (K23) | `accountId`, `credentialsId` | Yes |
+| Operator's alert (K20) | `unverifiedTenantId` or `numberHeldTenantId` | Yes |
+| Operator's alert (K24) | `unreachableTenantId` | Yes |
+| Operator's alert (K25) | `unreadableTenantId` | Yes |
+
+- **Keys:** the longest is 19 characters, against a limit of 40; no job has more than 2 keys, against a limit of 20.
+- **Types:** all three fit the type's CHECK; the longest, `channel-number-held`, is 19 characters.
+- **Who may queue:** the application role may queue the three tenant jobs, because the insert policy refuses only `operator-alert` (0002:60-62). K19 has the alert queued as the cross-tenant role, which that policy requires.
+- **Values:** they pass only if `credentials_id` is a UUID. The note calls it "an identifier" and never gives its type (N1-c).
+
+### 2. The guard D10 with an identifier
+
+It works. Every use is a test of equality, and none needs an order.
+
+- **K11:** a new `credentials_id` at every store, under the tenant's row lock.
+- **K13, K17:** the id is read in the same statement as the token and the number.
+- **K15:** the locked read happens only if the id is the one that was checked; otherwise nothing is written.
+- **K18:** the send's write uses the id the send read.
+- **K23:** a job whose `credentialsId` is not the account's ends and queues nothing (F3, F6).
+- **K19:** the handler re-reads in the tenant's scope and does nothing if the id differs or the account is verified (E19).
+- **Leftover wording:** none. Every remaining `version` is the channel API's version (line 42, K6, lines 160 and 182) or the stored format's `v1` (K1, K2, E2). `higher` and `rais` do not occur; `lower` occurs only as "lower-case" (K3).
+- **Section 5 and E20:** consistent with an identifier. The application role may update `credentials_id`, the cross-tenant role may not read it, and the table refuses credentials without one. See N1-b.
+
+### 3. The alert's keys
+
+They fit `alertSubject`. It tells kinds apart by which key holds a UUID, `jobId` or `unparsedEventId` (jobs.ts:355-378), and none of the four new keys collides with those. Each new kind can be described from the payload alone (K20: the tenant's id, no name), so the cross-tenant role need read nothing of `channel_accounts`.
+
+## New findings
+
+**N1-a, Medium: K24's "six in a row" has no place to live.** This is the same class as N1, left over rather than caused by the fix.
+- K24 and F2 ("an `ok` resets the count") need a count of consecutive `indeterminate` results across a chain of separate jobs.
+- A payload cannot hold a number (0002:12-14), and section 5 lists no such column on the account.
+- Guess: the author may mean the job's `attempts`, or a handler's deferral (jobs.ts:319). The note says neither.
+- Suggested change: add a column such as `indeterminate_run` to the account, written by K15's transaction and set to zero by `ok`, `rejected` and K11, and add it to section 5's list of columns the application role may update. Otherwise, state the mechanism.
+
+**N1-b, Low: section 5 withholds `credentials_id` from the cross-tenant role, but the fix now puts it in `jobs.payload`.** Caused by the fix.
+- The cross-tenant role reads every job (0002:67), so it can read every `credentialsId`.
+- The identifier is not a secret, so nothing leaks. But E20's refused `SELECT credentials_id` suggests a protection that does not exist.
+- Suggested change: one sentence in section 5 saying the identifier is no secret, appears in job payloads, and is withheld from the column grant only because routing does not need it. Or grant it and drop that part of E20.
+
+**N1-c, Low: the note never says `credentials_id` is a `uuid` or how it is made.** Caused by the fix.
+- The payload rule needs UUID form (0002:14), and D10 needs an id that is never reused for an account.
+- Suggested change: in D10 or K11, "a `uuid`, random (`gen_random_uuid()`), made in the storing statement".
+
+**N1-d, Low: K24 and K25 do not say which role queues their alerts.**
+- K19 says it for its own alert. The application role is refused an `operator-alert` (0002:61), and the daily job's handler otherwise works as the application role in the tenant's scope.
+- Suggested change: add "queued as the cross-tenant role, as K19" to both.
+
+**N1-e, Low: the note does not name the code that must change for the four new kinds.**
+- It mentions neither `alertSubject`, the `AlertSubject` type (jobs.ts:336-350) nor `alertEmail` (email.ts:190).
+- A worker without the new branches sends "An alert was raised that this version cannot describe" with the alert job's id only (email.ts:214-218), so the tenant's id is lost.
+- Suggested change: list the two functions and the type among the changes. Add a case to E19 or F2 that each of the four kinds produces its own subject line and the tenant's id.
+
+**N1-f, Low: K26's sweep must put `credentialsId` in each job it queues, and no role is named for it.**
+- The cross-tenant role can read neither `verified_at` nor `credentials_id` (section 5), so the sweep has to run tenant by tenant as the application role.
+- The application role cannot read a payload (0002:68-70), so "no waiting `channel-check`" can be judged by type only. That suffices with one account per tenant.
+- Guess: the earlier text had the same gap for `verified_at`, since I did not see the note before the fix.
+- Suggested change: say in K26 that the sweep runs in each tenant's scope as the application role and tests by type.
+
+---
+
+## Author's response to the third look
+
+No High finding is open. **These last changes were checked by the
+author only.**
+
+| # | Answer |
+| --- | --- |
+| N1-a | Fixed: a column `indeterminate_run` on the account, raised and reset by K15's transaction (K24; section 5). |
+| N1-b | Fixed: section 5 says the identifier is no secret and why it is left out of the grant. |
+| N1-c | Fixed: the note's D10. |
+| N1-d | Fixed: K24, K25. |
+| N1-e | Fixed: K20 names the type and the two functions; E19 has the case. |
+| N1-f | Fixed: K26. |
