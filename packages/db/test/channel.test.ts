@@ -24,10 +24,14 @@ import {
 } from "../src/index.ts";
 import {
   adopt,
+  bareAccount,
   createTestDatabase,
   MIGRATIONS_DIRECTORY,
+  MOCK_CHANNEL_TOKEN,
+  mockCredentials,
   type SeededTenant,
   seedTenant,
+  TEST_CREDENTIAL_KEYS,
   type TestDatabase,
 } from "./harness.ts";
 
@@ -304,9 +308,10 @@ describe("storing credentials (K11)", () => {
   });
 
   test("a refusal by another unique rule is an error, not a held number: an account made for the tenant meanwhile, outside the lock", async () => {
-    // The cross-tenant role's interim insert takes no tenant lock. Held open, it makes the store wait on the one-account rule.
-    const meanwhile = await database.client(CROSS_ROLE);
+    // An insert as the application role that takes no tenant lock, as only a test makes one. Held open, it makes the store wait on the one-account rule.
+    const meanwhile = await database.client(APP_ROLE);
     await meanwhile.query("BEGIN");
+    await meanwhile.query("SELECT set_config('app.tenant_id', $1, true)", [bare]);
     await meanwhile.query(
       "INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id) VALUES ($1, 'mock', '300000000000006')",
       [bare],
@@ -322,6 +327,31 @@ describe("storing credentials (K11)", () => {
     expect(await notices()).toEqual([]);
     expect(await audit(bare)).toEqual([]);
     expect((await account(bare)).receiving_number_id).toBe("300000000000006");
+  });
+});
+
+describe("the tests' own helpers (the note's section 6)", () => {
+  test("`bareAccount` makes an account with no credentials, as the application role; `mockCredentials` gives the tenant verified ones for the mock channel's token, by the product's own function", async () => {
+    const id = await bareAccount(pool, bare, "mock", "300000000000010");
+    expect(await account(bare)).toMatchObject({
+      id,
+      credentials_encrypted: null,
+      credentials_id: null,
+      verified_at: null,
+    });
+    const given = await mockCredentials(pool, bare, "300000000000010");
+    expect(given.accountId).toBe(id);
+    expect(await readCredentials(app, TEST_CREDENTIAL_KEYS, bare)).toMatchObject({
+      accountId: id,
+      credentialsId: given.credentialsId,
+      channel: "mock",
+      verified: true,
+      token: { ok: true, token: MOCK_CHANNEL_TOKEN },
+    });
+    // A number another tenant holds is the helper's error, not a silent nothing.
+    await expect(mockCredentials(pool, bare, a.receivingNumberId)).rejects.toThrow(
+      "mockCredentials: number-held",
+    );
   });
 });
 

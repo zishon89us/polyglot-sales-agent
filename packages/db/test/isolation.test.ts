@@ -585,8 +585,7 @@ describe("privileges", () => {
     // A tenant's channel (migration 0024). The application role never chooses an
     // account's time, and of an account that exists never changes whose it is or its
     // channel. The cross-tenant role reads what routing needs and nothing of the
-    // credentials; its INSERT of a bare account is an interim that goes when the
-    // operator's command stores credentials as the application role.
+    // credentials, and makes no account (migration 0025).
     const channel = await migrate.query<{
       grantee: string;
       t: string;
@@ -628,12 +627,6 @@ describe("privileges", () => {
         t: "channel_check_counts",
         held: "UPDATE",
         columns: "calls,window_started_at",
-      },
-      {
-        grantee: CROSS_ROLE,
-        t: "channel_accounts",
-        held: "INSERT",
-        columns: "channel,receiving_number_id,tenant_id",
       },
       {
         grantee: CROSS_ROLE,
@@ -881,15 +874,35 @@ describe("the other two roles", () => {
       { receiving_number_id: a.receivingNumberId, tenant_id: a.tenantId },
       { receiving_number_id: b.receivingNumberId, tenant_id: b.tenantId },
     ]);
+    // One receiving number cannot belong to two tenants: a spare tenant, undone afterwards, is refused a's.
+    const administrator = await database.administrator();
+    await administrator.query("BEGIN");
+    try {
+      const spare = await administrator.query<{ id: string }>(
+        `INSERT INTO tenants (name, pack, time_zone, default_language)
+         VALUES ('Spare', 'faq-only', 'UTC', 'en') RETURNING id`,
+      );
+      await expect(
+        administrator.query(
+          "INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id) VALUES ($1, 'mock', $2)",
+          [spare.rows[0]?.id, a.receivingNumberId],
+        ),
+      ).rejects.toMatchObject({
+        code: "23505",
+        constraint: "channel_accounts_receiving_number_id_key",
+      });
+    } finally {
+      await administrator.query("ROLLBACK");
+    }
+    // And the cross-tenant role makes no account at all (migration 0025).
     expect(
       await sqlState(
         cross.query(
-          "INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id) VALUES ($1, 'mock', $2)",
-          [b.tenantId, a.receivingNumberId],
+          "INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id) VALUES ($1, 'mock', 'x')",
+          [b.tenantId],
         ),
       ),
-      "one receiving number cannot belong to two tenants",
-    ).toBe("23505");
+    ).toBe("42501");
   });
 
   test("the routing table follows a changed number, a moved account and a removed one", async () => {
@@ -1020,9 +1033,12 @@ describe("constraints the skeleton relies on", () => {
   test("a channel other than the two known ones is refused", async () => {
     expect(
       await sqlState(
-        cross.query(
-          "INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id) VALUES ($1, 'sms', 'x')",
-          [a.tenantId],
+        // As the application role, the one that makes an account (migration 0025).
+        withTenant(app, a.tenantId, (tx) =>
+          tx.query(
+            "INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id) VALUES ($1, 'sms', 'x')",
+            [a.tenantId],
+          ),
         ),
       ),
     ).toBe("23514");

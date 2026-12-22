@@ -7,9 +7,12 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
 import pg from "pg";
+import { adopt, poolOf } from "../src/connect.ts";
 import {
   APP_ROLE,
+  CREDENTIAL_KEYS_SETTING,
   CROSS_ROLE,
+  type CredentialKeys,
   ensureRoles,
   loadMigrations,
   MIGRATE_ROLE,
@@ -17,6 +20,8 @@ import {
   prepareDatabase,
   type Role,
   type RolePasswords,
+  readCredentialKeys,
+  storeCredentials,
   withTenant,
 } from "../src/index.ts";
 
@@ -163,9 +168,68 @@ export interface SeededTenant {
 }
 
 /**
+ * A channel account with no credentials, made as the application role
+ * inside the tenant: the only working role that may make one (migration
+ * 0025). Returns its identifier. It takes no lock, as no test of it needs.
+ */
+export async function bareAccount(
+  app: pg.Pool,
+  tenantId: string,
+  channel: string,
+  receivingNumberId: string,
+): Promise<string> {
+  return withTenant(app, tenantId, async (tx) => {
+    const made = await tx.query<{ id: string }>(
+      `INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id)
+       VALUES ($1, $2, $3) RETURNING id`,
+      [tenantId, channel, receivingNumberId],
+    );
+    return made.rows[0]?.id as string;
+  });
+}
+
+/** The key the tests' stored credentials are encrypted under. A placeholder, as its secret says. */
+export const TEST_CREDENTIAL_KEYS: CredentialKeys = readCredentialKeys({
+  [CREDENTIAL_KEYS_SETTING]: "test:local-only-credential-key-for-tests-000000",
+});
+/** The one token the in-memory mock channel accepts (that channel's own constant, which this package cannot import; a test of the worker holds the two equal). */
+export const MOCK_CHANNEL_TOKEN = "mock-access-token";
+
+/**
+ * Verified credentials for the mock channel, stored for a tenant by the
+ * function everything else stores with, under `TEST_CREDENTIAL_KEYS`.
+ * The tenant's account is made if it has none, else changed.
+ */
+export async function mockCredentials(
+  app: pg.Pool,
+  tenantId: string,
+  receivingNumberId: string,
+  channel = "mock",
+): Promise<{ accountId: string; credentialsId: string }> {
+  const stored = await storeCredentials(
+    adopt(APP_ROLE, app),
+    TEST_CREDENTIAL_KEYS,
+    tenantId,
+    undefined,
+    {
+      channel,
+      receivingNumberId,
+      businessAccountId: "100000000000001",
+      token: MOCK_CHANNEL_TOKEN,
+    },
+  );
+  if (stored.kind !== "stored") {
+    throw new Error(`mockCredentials: ${stored.kind}`);
+  }
+  return { accountId: stored.accountId, credentialsId: stored.credentialsId };
+}
+
+/**
  * One tenant with at least one row in every tenant-owned table, written the
- * way the product will write them: the tenant and its channel account by the
- * cross-tenant role, the rest by the application role inside `withTenant`.
+ * way the product will write them: the tenant by the cross-tenant role, its
+ * channel account and the rest by the application role inside `withTenant`.
+ * **The account is bare:** no credentials, not verified. `mockCredentials`
+ * gives it verified ones.
  * The phone number is from a range reserved for fiction.
  */
 export async function seedTenant(
@@ -181,12 +245,7 @@ export async function seedTenant(
   );
   const tenantId = tenant.rows[0]?.id as string;
   const receivingNumberId = `mock-number-${label}`;
-  const account = await cross.query<{ id: string }>(
-    `INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id)
-     VALUES ($1, 'mock', $2) RETURNING id`,
-    [tenantId, receivingNumberId],
-  );
-  const channelAccountId = account.rows[0]?.id as string;
+  const channelAccountId = await bareAccount(app, tenantId, "mock", receivingNumberId);
   return withTenant(app, tenantId, async (tx) => {
     const contact = await tx.query<{ id: string }>(
       "INSERT INTO contacts (tenant_id, phone) VALUES ($1, $2) RETURNING id",
@@ -351,4 +410,4 @@ export async function schemaFingerprint(client: pg.Client): Promise<string> {
 }
 
 // For tests only: wrap a pool a test made, and reach the pool behind a handle.
-export { adopt, poolOf } from "../src/connect.ts";
+export { adopt, poolOf };

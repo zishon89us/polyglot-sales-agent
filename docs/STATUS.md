@@ -1444,6 +1444,23 @@ M0 Inception met its exit criteria on 2026-11-16; see
   stand-in first. **The quickstart is still five commands. Not run
   here: Compose itself, which this environment cannot start; CI's
   job is its check.**
+- **M4 unit U9, part one, seventh slice: only the application role
+  makes an account** (#415; migration 0025; the note's section 5 and
+  case E20's "and its insert"). The cross-tenant role's right to
+  insert a bare account, which migration 0024 left for the operator's
+  old command, is taken away. The tests' helper makes its account as
+  the application role, and the harness gains `mockCredentials`, which
+  stores verified credentials for the mock channel by the product's
+  own function, for the tests of the worker's send. **As built
+  otherwise than the note's section 6:** `seedTenant`'s account stays
+  bare, and a test asks for credentials; nothing calls the new helper
+  yet but its own test.
+- **Still to come in part one:** the worker sends with the tenant's
+  token and `PSA_WHATSAPP_ACCESS_TOKEN` goes (K17, K18, K21); a tenant
+  whose credentials are not verified is not answering, in the worker
+  and in what the API and `ops tenant list` show (D7, K16); the evals'
+  runner stores credentials; the scan of every output for a token
+  (E22). Part two, the daily check, waits for decisions row 74.
 
 ## Next
 
