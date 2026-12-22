@@ -12,6 +12,7 @@ import {
   type ProfileRow,
   REQUIRED_SETTINGS,
 } from "@polyglot-sales-agent/core";
+import { VERIFIED } from "./channel.ts";
 import { type Database, poolOf } from "./connect.ts";
 import { type Tx, withTenant } from "./tenant.ts";
 
@@ -67,12 +68,13 @@ export function packOf(app: Database, tenantId: string): Promise<string> {
   });
 }
 
-/** What a tenant still lacks to answer (design note, section 4). */
+/** What a tenant still lacks to answer (design note, section 4; M4 unit U9, D7). */
 export function answering(app: Database, tenantId: string): Promise<Answering> {
   return withTenant(poolOf(app), tenantId, async (tx) => {
     const found = await tx.query<Record<string, boolean>>(
       `SELECT ${REQUIRED_SETTINGS.map((name) => `t.${name} IS NULL AS ${name}`).join(", ")},
-              EXISTS (SELECT 1 FROM channel_accounts a WHERE a.tenant_id = t.id) AS connected
+              EXISTS (SELECT 1 FROM channel_accounts a WHERE a.tenant_id = t.id) AS connected,
+              ${VERIFIED} AS verified
        FROM tenants t WHERE t.id = $1`,
       [tenantId],
     );
@@ -83,6 +85,7 @@ export function answering(app: Database, tenantId: string): Promise<Answering> {
     return {
       settingsMissing: REQUIRED_SETTINGS.filter((name) => row[name] === true),
       channelConnected: row["connected"] === true,
+      credentialsVerified: row["verified"] === true,
     };
   });
 }

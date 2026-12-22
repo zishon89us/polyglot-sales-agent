@@ -256,10 +256,10 @@ describe("each command writes its two rows", () => {
                           notification_email = 'front-desk@example.com', business_hours = '[]'
        WHERE name = 'Noor Dental'`,
     );
-    await administrator.query(
-      `INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id)
-       SELECT id, 'mock', 'mock-number-list' FROM tenants WHERE name = 'Noor Dental'`,
-    );
+    // Its number is connected with credentials the channel accepted (M4 unit U9, K16).
+    const noorId = (await administrator.query("SELECT id FROM tenants WHERE name = 'Noor Dental'"))
+      .rows[0]?.id as string;
+    await connect(noorId, "100000000000021");
     await added();
     lines = [];
     await ops("tenant", "list", "--as", "Zeeshan");
@@ -295,6 +295,19 @@ describe("each command writes its two rows", () => {
       ["started", "tenant list", {}, null, null],
       ["finished", "tenant list", {}, "ok", null],
     ]);
+    // E15: once the channel has refused its credentials, the first is not answering, and the list says for what.
+    await administrator.query(
+      "UPDATE channel_accounts SET verified_at = NULL, last_check_result = 'rejected' WHERE tenant_id = $1",
+      [noorId],
+    );
+    lines = [];
+    await ops("tenant", "list", "--as", "Zeeshan");
+    expect(lines.find((line) => line.includes("Noor"))).toMatch(
+      / {2}not-answering\(channel-credentials\) {2}"Noor Dental"$/,
+    );
+    lines = [];
+    await ops("profile", "show", "--tenant", noorId, "--as", "Zeeshan");
+    expect(lines).toContain("channel: connected, credentials not verified: not answering");
   });
 
   test("a name from the database is printed so that no character in it can move the cursor or reorder the line", async () => {

@@ -163,6 +163,7 @@ export {
 } from "./service.ts";
 export {
   MISSING_CHANNEL,
+  MISSING_CHANNEL_CREDENTIALS,
   readTenantSetup,
   type SettingsSaved,
   type StoredSettings,

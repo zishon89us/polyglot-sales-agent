@@ -34,7 +34,7 @@ import {
   TURN_CAP,
   UNCONFIRMED,
 } from "@polyglot-sales-agent/core";
-import { writeCheckResultIn } from "./channel.ts";
+import { VERIFIED, writeCheckResultIn } from "./channel.ts";
 import { type Database, poolOf } from "./connect.ts";
 import { applyConsent, type ConsentAct, type ConsentResult, type ConsentTell } from "./consent.ts";
 import {
@@ -707,7 +707,8 @@ export function markNotAnswering(
     }
     const missing = await tx.query(
       `SELECT 1 FROM tenants t
-       WHERE t.id = $1 AND (${REQUIRED_SETTINGS.map((name) => `t.${name} IS NULL`).join(" OR ")})
+       WHERE t.id = $1 AND (${REQUIRED_SETTINGS.map((name) => `t.${name} IS NULL`).join(" OR ")}
+                            OR NOT ${VERIFIED})
        FOR SHARE`,
       [tenantId],
     );

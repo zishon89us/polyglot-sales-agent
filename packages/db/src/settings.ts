@@ -9,6 +9,7 @@ import {
   type SettingsChange,
   type SetupSetting,
 } from "@polyglot-sales-agent/core";
+import { VERIFIED } from "./channel.ts";
 import { type Database, poolOf } from "./connect.ts";
 import { type Tx, withTenant } from "./tenant.ts";
 
@@ -24,14 +25,16 @@ export interface StoredSettings {
   readonly business_hours: readonly HoursPeriod[] | null;
 }
 
-/** What is asked of a tenant besides its settings before it answers. Its credentials being verified is U9's. */
+/** What is asked of a tenant besides its settings before it answers: a number connected (K16). */
 export const MISSING_CHANNEL = "channel";
+/** And, with a number connected, credentials the channel last accepted (design note m4-u9, K16). */
+export const MISSING_CHANNEL_CREDENTIALS = "channel-credentials";
 
 export interface TenantSetup {
   readonly id: string;
   readonly pack: string;
   readonly settings: StoredSettings;
-  /** The required settings that are not set, then `channel` if no number is connected. Empty: the tenant is answering. */
+  /** The required settings that are not set, then `channel` if no number is connected, or `channel-credentials` if one is and its credentials are not verified. Empty: the tenant is answering. */
   readonly missing: readonly string[];
 }
 
@@ -39,7 +42,7 @@ function noTenant(where: string): Error {
   return Object.assign(new Error(`${where}: no such tenant`), { code: "tenant-not-found" });
 }
 
-type Row = StoredSettings & { id: string; pack: string; connected: boolean };
+type Row = StoredSettings & { id: string; pack: string; connected: boolean; verified: boolean };
 
 const period = (one: HoursPeriod): HoursPeriod => ({
   weekday: one.weekday,
@@ -50,7 +53,8 @@ const period = (one: HoursPeriod): HoursPeriod => ({
 async function read(tx: Tx, tenantId: string, lock: boolean, where: string): Promise<TenantSetup> {
   const found = await tx.query<Row>(
     `SELECT t.id, t.pack, ${SETUP_SETTINGS.map((name) => `t.${name}`).join(", ")},
-            EXISTS (SELECT 1 FROM channel_accounts a WHERE a.tenant_id = t.id) AS connected
+            EXISTS (SELECT 1 FROM channel_accounts a WHERE a.tenant_id = t.id) AS connected,
+            ${VERIFIED} AS verified
      FROM tenants t WHERE t.id = $1${lock ? " FOR NO KEY UPDATE OF t" : ""}`,
     [tenantId],
   );
@@ -75,7 +79,7 @@ async function read(tx: Tx, tenantId: string, lock: boolean, where: string): Pro
     settings,
     missing: [
       ...REQUIRED_SETTINGS.filter((name) => settings[name] === null),
-      ...(row.connected ? [] : [MISSING_CHANNEL]),
+      ...(!row.connected ? [MISSING_CHANNEL] : row.verified ? [] : [MISSING_CHANNEL_CREDENTIALS]),
     ],
   };
 }

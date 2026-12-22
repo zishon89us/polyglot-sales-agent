@@ -1497,37 +1497,39 @@ describe("the worker sends with the tenant's own token (design note m4-u9, K17; 
        token_hint = NULL, verified_at = NULL, last_check_at = NULL, last_check_result = NULL`,
     ],
   ])(
-    "an account with %s sends nothing: the message fails as `credentials-unverified` with no call, and nothing changes or tells anybody",
+    "a message that waits when the account has %s is not sent: it fails as `credentials-unverified` with no call, and nothing changes or tells anybody",
     async (_what, change) => {
-      await administrator.query(`UPDATE channel_accounts SET ${change} WHERE tenant_id = $1`, [
-        tenant.a,
-      ]);
-      const before = await account("a");
       const any = anyToken();
+      // A conversation with one reply sent, while the credentials were good.
       await arrives("Are you open?");
       await work(any.channel);
-      expect(any.from).toEqual([]);
-      expect(await outbound()).toMatchObject([
-        { status: "failed", error_code: "credentials-unverified", send_attempts: 1 },
-      ]);
-      expect(failed.filter((line) => line.startsWith("send-failed"))).toEqual([
-        "send-failed credentials-unverified",
-      ]);
-      expect(await account("a")).toEqual(before);
-      expect(await notices()).toEqual([]);
-      // A second and a third message waiting in other conversations: each fails once, and no job is left.
-      failed.length = 0;
-      await arrives("And tomorrow?", "a", "+15550145");
-      await arrives("And on Friday?", "a", "+15550146");
-      await work(any.channel);
-      expect(any.from).toEqual([]);
-      expect(
-        (await outbound()).map((sent) => [sent.status, sent.error_code, sent.send_attempts]),
-      ).toEqual(Array.from({ length: 3 }, () => ["failed", "credentials-unverified", 1]));
-      expect(failed.filter((line) => line.startsWith("send-failed"))).toHaveLength(2);
-      expect((await jobs()).filter((job) => job.state !== "dead")).toEqual([]);
-      await nothingOfAToken();
-      await mockCredentials(appPool, tenant.a, NUMBER.a);
+      expect(any.from).toHaveLength(1);
+      try {
+        await administrator.query(`UPDATE channel_accounts SET ${change} WHERE tenant_id = $1`, [
+          tenant.a,
+        ]);
+        const before = await account("a");
+        // Messages that wait to be sent, as a fixed text or a staff message would: three, to see each fail once.
+        await planted("system-reply", "first");
+        await planted("system-reply", "second");
+        await planted("system-reply", "third");
+        await work(any.channel);
+        expect(any.from).toHaveLength(1);
+        expect(
+          (await outbound())
+            .slice(1)
+            .map((sent) => [sent.status, sent.error_code, sent.send_attempts]),
+        ).toEqual(Array.from({ length: 3 }, () => ["failed", "credentials-unverified", 1]));
+        expect(failed.filter((line) => line.startsWith("send-failed"))).toEqual(
+          Array.from({ length: 3 }, () => "send-failed credentials-unverified"),
+        );
+        expect((await jobs()).filter((job) => job.state !== "dead")).toEqual([]);
+        expect(await account("a")).toEqual(before);
+        expect(await notices()).toEqual([]);
+        await nothingOfAToken();
+      } finally {
+        await mockCredentials(appPool, tenant.a, NUMBER.a);
+      }
     },
   );
 
@@ -1638,13 +1640,18 @@ describe("a send the channel refuses for the token unverifies the credentials (d
         payload: { accountId: stored.accountId, credentialsId: stored.credentialsId },
       },
     ]);
-    // The next message of the same tenant: not verified now, so no call, and nothing more is said.
+    // The tenant is not answering now (D7): the next customer's message is marked, no model is called for it and nothing is queued to send.
     await arrives("Hello again?", "a", "+15550144");
     await work();
-    expect((await outbound()).map((sent) => sent.error_code).sort()).toEqual([
-      "credentials-unverified",
-      "token-rejected",
-    ]);
+    expect((await outbound()).map((sent) => sent.error_code)).toEqual(["token-rejected"]);
+    expect(
+      (
+        await administrator.query(
+          "SELECT received_while_not_answering AS marked FROM messages WHERE direction = 'inbound' AND body = 'Hello again?'",
+        )
+      ).rows,
+    ).toEqual([{ marked: true }]);
+    expect(failed).toContain("turn-skipped not-answering");
     expect(await audit()).toHaveLength(1);
     expect(await notices()).toHaveLength(1);
     expect(JSON.stringify([failed, await notices(), await audit()])).not.toContain("local-only");

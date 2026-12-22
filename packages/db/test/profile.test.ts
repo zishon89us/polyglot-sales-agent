@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import {
   type BusinessProfile,
+  isAnswering,
   type ProfileFile,
   profileSize,
   readProfileFile,
@@ -24,8 +25,15 @@ import {
   replaceProfile,
   storeInbound,
   withTenant,
+  writeCheckResult,
 } from "../src/index.ts";
-import { adopt, createTestDatabase, MIGRATIONS_DIRECTORY, type TestDatabase } from "./harness.ts";
+import {
+  adopt,
+  createTestDatabase,
+  MIGRATIONS_DIRECTORY,
+  mockCredentials,
+  type TestDatabase,
+} from "./harness.ts";
 
 let database: TestDatabase;
 let pool: pg.Pool;
@@ -677,13 +685,46 @@ describe("whether a tenant is answering (section 4)", () => {
   test("A1: all four settings and a channel", async () => {
     await load(BASE);
     await connect();
-    expect(await answering(app, tenant)).toEqual({ settingsMissing: [], channelConnected: true });
+    // A bare account: connected, and its credentials not verified (M4 unit U9, D7).
+    expect(await answering(app, tenant)).toEqual({
+      settingsMissing: [],
+      channelConnected: true,
+      credentialsVerified: false,
+    });
+    expect(isAnswering(await answering(app, tenant))).toBe(false);
+  });
+
+  test("K16: credentials the channel accepted make the tenant answering; refused later, it is not again; another tenant's verified credentials do not count", async () => {
+    await load(BASE);
+    await connect();
+    await mockCredentials(pool, other, "100000000000077");
+    expect((await answering(app, tenant)).credentialsVerified).toBe(false);
+    const stored = await mockCredentials(pool, tenant, NUMBER);
+    expect(await answering(app, tenant)).toEqual({
+      settingsMissing: [],
+      channelConnected: true,
+      credentialsVerified: true,
+    });
+    expect(isAnswering(await answering(app, tenant))).toBe(true);
+    await writeCheckResult(app, tenant, stored, "indeterminate", "daily");
+    expect(isAnswering(await answering(app, tenant))).toBe(true);
+    await writeCheckResult(app, tenant, stored, "rejected", "daily");
+    expect(await answering(app, tenant)).toEqual({
+      settingsMissing: [],
+      channelConnected: true,
+      credentialsVerified: false,
+    });
+    // With credentials and a setting missing it is not answering either.
+    await mockCredentials(pool, tenant, NUMBER);
+    await administrator.query("UPDATE tenants SET currency = NULL WHERE id = $1", [tenant]);
+    expect(isAnswering(await answering(app, tenant))).toBe(false);
   });
 
   test("A2: each setting that is missing is named", async () => {
     expect(await answering(app, tenant)).toEqual({
       settingsMissing: ["currency", "support_contact", "notification_email", "business_hours"],
       channelConnected: false,
+      credentialsVerified: false,
     });
     await load(BASE);
     for (const setting of ["currency", "support_contact", "notification_email", "business_hours"]) {
@@ -699,13 +740,20 @@ describe("whether a tenant is answering (section 4)", () => {
       "INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id) VALUES ($1, 'mock', $2)",
       [other, NUMBER],
     );
-    expect(await answering(app, tenant)).toEqual({ settingsMissing: [], channelConnected: false });
+    expect(await answering(app, tenant)).toEqual({
+      settingsMissing: [],
+      channelConnected: false,
+      credentialsVerified: false,
+    });
   });
 
   test("A4, A5: business hours with no period at all are set; opening hours, services and policies are not needed", async () => {
     await load({ ...NONE, settings: { ...SETTINGS, business_hours: [] } });
     await connect();
-    expect(await answering(app, tenant)).toEqual({ settingsMissing: [], channelConnected: true });
+    expect(await answering(app, tenant)).toMatchObject({
+      settingsMissing: [],
+      channelConnected: true,
+    });
   });
 });
 
