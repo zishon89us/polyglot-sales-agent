@@ -44,7 +44,11 @@ const PRIVILEGES = {
     users: "SELECT",
     // A user's failed sign-ins and lock (migration 0022); what it may write is by column.
     sign_in_state: "DELETE,SELECT",
+    // To read; what it may insert and change of its account is by column
+    // (migration 0024; `channel.test.ts`).
     channel_accounts: "SELECT",
+    // How often a tenant has checked its credentials this hour (migration 0024).
+    channel_check_counts: "SELECT",
     contacts: "INSERT,SELECT,UPDATE",
     conversations: "INSERT,SELECT,UPDATE",
     jobs: "DELETE",
@@ -56,7 +60,7 @@ const PRIVILEGES = {
     tenants: "SELECT",
   },
   psa_cross: {
-    channel_accounts: "INSERT,SELECT",
+    // Nothing of `channel_accounts` table-wide since migration 0024: by column, in `channel.test.ts`.
     channel_routes: "SELECT",
     jobs: "DELETE,INSERT,SELECT,UPDATE",
     // To read; what it may insert is by column, below.
@@ -124,6 +128,7 @@ describe("the seed covers every tenant-owned table", () => {
       "audit_log",
       "auth_tokens",
       "channel_accounts",
+      "channel_check_counts",
       "consent_records",
       "contacts",
       "conversations",
@@ -518,6 +523,9 @@ describe("privileges", () => {
         .sort();
     expect([...new Set(columns.rows.map((row) => row.table))].sort()).toEqual([
       "auth_tokens",
+      // Migration 0024: who holds which column is asserted below and in `channel.test.ts`.
+      "channel_accounts",
+      "channel_check_counts",
       "jobs",
       "operator_log",
       "sessions",
@@ -573,6 +581,66 @@ describe("privileges", () => {
       { t: "auth_tokens", held: "SELECT", columns: "id,tenant_id,token_hash" },
       { t: "user_sessions", held: "SELECT", columns: "id,session_id_hash,tenant_id" },
       { t: "users", held: "SELECT", columns: "email,id,removed_at,tenant_id" },
+    ]);
+    // A tenant's channel (migration 0024). The application role never chooses an
+    // account's time, and of an account that exists never changes whose it is or its
+    // channel. The cross-tenant role reads what routing needs and nothing of the
+    // credentials; its INSERT of a bare account is an interim that goes when the
+    // operator's command stores credentials as the application role.
+    const channel = await migrate.query<{
+      grantee: string;
+      t: string;
+      held: string;
+      columns: string;
+    }>(
+      `SELECT grantee, table_name AS t, privilege_type AS held,
+              string_agg(column_name, ',' ORDER BY column_name) AS columns
+       FROM information_schema.column_privileges
+       WHERE table_schema = 'public' AND grantee IN ($1, $2)
+         AND table_name IN ('channel_accounts', 'channel_check_counts')
+         AND (privilege_type <> 'SELECT' OR grantee = $2)
+       GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`,
+      [APP_ROLE, CROSS_ROLE],
+    );
+    expect(channel.rows).toEqual([
+      {
+        grantee: APP_ROLE,
+        t: "channel_accounts",
+        held: "INSERT",
+        columns:
+          "business_account_id,channel,credentials_encrypted,credentials_id,id,last_check_at,last_check_result,receiving_number_id,tenant_id,token_hint,verified_at",
+      },
+      {
+        grantee: APP_ROLE,
+        t: "channel_accounts",
+        held: "UPDATE",
+        columns:
+          "business_account_id,credentials_encrypted,credentials_id,indeterminate_run,last_check_at,last_check_result,receiving_number_id,token_hint,verified_at",
+      },
+      {
+        grantee: APP_ROLE,
+        t: "channel_check_counts",
+        held: "INSERT",
+        columns: "calls,tenant_id,window_started_at",
+      },
+      {
+        grantee: APP_ROLE,
+        t: "channel_check_counts",
+        held: "UPDATE",
+        columns: "calls,window_started_at",
+      },
+      {
+        grantee: CROSS_ROLE,
+        t: "channel_accounts",
+        held: "INSERT",
+        columns: "channel,receiving_number_id,tenant_id",
+      },
+      {
+        grantee: CROSS_ROLE,
+        t: "channel_accounts",
+        held: "SELECT",
+        columns: "channel,created_at,id,receiving_number_id,tenant_id",
+      },
     ]);
     const policies = await migrate.query<{ t: string; cmd: string }>(
       `SELECT tablename AS t, cmd FROM pg_policies
@@ -837,24 +905,31 @@ describe("the other two roles", () => {
       ).rows.map((row) => row.tenant_id);
     await administrator.query("BEGIN");
     try {
+      // Two tenants with no account: a tenant has one account at most (migration 0024).
+      const spare = await administrator.query<{ id: string }>(
+        `INSERT INTO tenants (name, pack, time_zone, default_language)
+         VALUES ('Spare one', 'faq-only', 'UTC', 'en'), ('Spare two', 'faq-only', 'UTC', 'en')
+         RETURNING id`,
+      );
+      const [first, second] = spare.rows.map((row) => row.id) as [string, string];
       const account = await administrator.query<{ id: string }>(
         `INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id)
          VALUES ($1, 'mock', 'mock-number-spare') RETURNING id`,
-        [a.tenantId],
+        [first],
       );
       const id = account.rows[0]?.id;
-      expect(await route("mock-number-spare")).toEqual([a.tenantId]);
+      expect(await route("mock-number-spare")).toEqual([first]);
       await administrator.query(
         "UPDATE channel_accounts SET receiving_number_id = 'mock-number-renamed' WHERE id = $1",
         [id],
       );
       expect(await route("mock-number-spare")).toEqual([]);
-      expect(await route("mock-number-renamed")).toEqual([a.tenantId]);
+      expect(await route("mock-number-renamed")).toEqual([first]);
       await administrator.query("UPDATE channel_accounts SET tenant_id = $1 WHERE id = $2", [
-        b.tenantId,
+        second,
         id,
       ]);
-      expect(await route("mock-number-renamed")).toEqual([b.tenantId]);
+      expect(await route("mock-number-renamed")).toEqual([second]);
       await administrator.query("DELETE FROM channel_accounts WHERE id = $1", [id]);
       expect(await route("mock-number-renamed")).toEqual([]);
     } finally {

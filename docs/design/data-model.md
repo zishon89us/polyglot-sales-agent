@@ -87,8 +87,36 @@ constraints and again in the API.
 | --- | --- |
 | `channel` | `whatsapp` or `mock` |
 | `receiving_number_id` | The channel's identifier for the business number. Unique across all tenants |
-| `credentials_encrypted` | Encrypted with a key held outside the database (NFR-S5) |
-| `verified_at`, `last_check_at`, `last_check_result` | `ok`, `rejected` or `indeterminate` |
+| `business_account_id` | The channel's identifier for the business's account: 5 to 20 digits. Null until credentials are entered |
+| `credentials_encrypted` | The access token, encrypted with a key held outside the database (NFR-S5) and bound to this row's tenant and identifier. The cross-tenant role cannot read it |
+| `credentials_id` | A new identifier at every store of credentials. What a check found is written only if this is still the one that was checked |
+| `token_hint` | The token's last four characters, kept only for a token of 40 or more |
+| `verified_at`, `last_check_at`, `last_check_result` | `ok`, `rejected` or `indeterminate`. `verified_at` is null without credentials |
+| `indeterminate_run` | How many checks in a row could not tell. For the daily check, which is not built |
+
+**The credentials are built in M4 unit U9** (migration 0024; design
+note `notes/m4-u9-channel-credentials.md`). **A tenant has at most one
+account** (the note's D3); its number is changed by entering
+credentials again; migration 0024 refuses a database in which a tenant
+has two, changing nothing, until the second is removed. A number's form
+is not held by the table (fixtures use other forms): the API and the
+command check it (K5). The application role inserts an account and changes
+its number and credentials inside its tenant; it changes neither whose
+the account is nor its channel. The cross-tenant role reads `id`,
+`tenant_id`, `created_at`, `channel` and `receiving_number_id` only.
+
+### `channel_check_counts` — tenant-owned
+
+Built with it: how many times a tenant entered credentials or asked
+for a check in the current hour (the note's K12). One row for a tenant.
+
+| Column | Notes |
+| --- | --- |
+| `window_started_at` | The first counted call of the hour |
+| `calls` | 1 to 10 |
+
+The limit is the code's: the application role, inside the tenant, may
+change the tenant's own count.
 
 ### `users` — tenant-owned
 

@@ -6,6 +6,19 @@
 /** The job that makes an invitation's link and emails it (ADR 0015). Its payload names the link's row. */
 export const INVITATION_EMAIL_JOB = "invitation-email";
 
+/**
+ * The notices about a tenant's channel credentials (design note m4-u9,
+ * K19). A job's payload holds identifiers only, so the reason is the
+ * job's type. `channel-unverified` carries `accountId` and
+ * `credentialsId`; `channel-number-held` carries `tenantId`.
+ */
+export const CHANNEL_UNVERIFIED_JOB = "channel-unverified";
+export const CHANNEL_NUMBER_HELD_JOB = "channel-number-held";
+/** A tenant may enter credentials or ask for a check this many times in an hour (design note m4-u9, K12; the agent's figure, decisions row 74). The table's check (migration 0024, `channel_check_counts.calls`) holds the same number: a change here needs a migration. */
+export const CHANNEL_CHECKS_PER_HOUR = 10;
+/** A hint of a token, its last four characters, is kept only for a token at least this long (K14). */
+export const TOKEN_HINT_MIN_LENGTH = 40;
+
 /** An invitation's link works for 7 days (the glossary; US-D10, 1). */
 export const INVITATION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 
