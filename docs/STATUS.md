@@ -1348,6 +1348,17 @@ M0 Inception met its exit criteria on 2026-11-16; see
   (`reviews/2026-12-22-design-m4-u9-channel-credentials.md`). Nothing
   of it was tried against the real channel. For the maintainer:
   decisions row 74.
+- **M4 unit U10, users of a tenant: the design, no code** (#416).
+  `design/notes/m4-u10-users-of-a-tenant.md`: an owner lists, invites,
+  removes and changes the role of the tenant's users. To keep ADR
+  0008's promise that every invitation is answered alike, an address
+  becomes unique among users who have a password and not among all who
+  are invited; an invitation that cannot be accepted is refused at
+  acceptance. That replaces a rule of the data model and changes US-D10
+  criterion 2, **so it waits for the maintainer's word** (decisions row
+  75). The design review found no High finding and eight Medium, all
+  answered in the note
+  (`reviews/2026-12-22-design-m4-u10-users-of-a-tenant.md`).
 
 ## Next
 
