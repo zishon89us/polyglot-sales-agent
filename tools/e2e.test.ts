@@ -88,6 +88,7 @@ beforeAll(async () => {
     PSA_WHATSAPP_BASE_URL: mockUrl,
     PSA_WHATSAPP_API_VERSION: "v27.0",
     PSA_WHATSAPP_ACCESS_TOKEN: "local-only-mock-token",
+    PSA_CREDENTIAL_KEYS: "dev:local-only-credential-key-0000000000000000",
     // The scripted stand-in: a question its script knows is answered from
     // it, and every other message is echoed, as the echo alone did.
     PSA_MODEL_ADAPTER: "stand-in-script",
@@ -435,6 +436,10 @@ describe("the walking skeleton, end to end (M2 exit criterion)", () => {
     expect((await fetch(`${api}/readyz`)).status).toBe(200);
     const printed = `${running["api"]?.output}${running["worker"]?.output}`;
     expect(printed).toContain('"service":"api","event":"listening"');
+    // K3: the API says at start which keys of channel tokens it holds, by id.
+    expect(running["api"]?.output).toMatch(
+      /"event":"credential-keys","code":null[^\n]*"names":\["dev"\]/,
+    );
     expect(printed).toContain('"service":"worker","event":"running"');
     // NFR-O2: every line each of the two wrote is the one shape, and no other.
     for (const name of ["api", "worker"]) {
@@ -543,6 +548,7 @@ describe("in production the programs themselves refuse (issue #165)", () => {
         "PSA_DB_CROSS_URL",
         "PSA_WHATSAPP_APP_SECRET",
         "PSA_WHATSAPP_VERIFY_TOKEN",
+        "PSA_CREDENTIAL_KEYS",
         "PSA_DASHBOARD_URL",
         "stand-in-channel",
         "placeholder-secret",

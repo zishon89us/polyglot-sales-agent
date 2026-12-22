@@ -1414,6 +1414,21 @@ M0 Inception met its exit criteria on 2026-11-16; see
   the application's own role could queue** (the note's H10; to be
   decided with the daily check). The tenant's email cannot name a
   page: the dashboard has none for credentials yet.
+- **M4 unit U9, part one, fifth slice: the three routes** (#415; the
+  note's K3, K5, K10, K12 to K14, D1, D8; the API's part of cases E7
+  to E14 and E16). `getChannel` for anybody signed in;
+  `setChannelCredentials` for an owner: the body's form, then the
+  tenant's limit of ten an hour, then the check with the channel, then
+  the store, with 409 `credentials-rejected`, `channel-unavailable`
+  and `number-held`; `checkChannel` for an owner, which writes what it
+  found only if the credentials are still the ones it read. The API
+  now needs `PSA_CREDENTIAL_KEYS`, refuses a placeholder secret in it
+  in production, and says at start which key ids it holds. A
+  check with nothing stored is counted against the limit, as K13's
+  order has it. **Not yet:**
+  the worker still sends with the one shared token and a tenant whose
+  credentials are not verified still answers; the operator's command
+  and the dashboard do not enter credentials.
 
 ## Next
 

@@ -98,7 +98,9 @@ criterion 3).
 | 409 | `last-owner` | The only owner cannot remove or demote themselves |
 | 409 | `already-user` | The address already belongs to a user of this tenant |
 | 409 | `credentials-rejected` | The channel refused the credentials; nothing was stored |
-| 409 | `channel-unavailable` | The check could not complete; the tenant's state is unchanged |
+| 409 | `channel-unavailable` | The check on entering could not complete; nothing was stored, and what was stored before is unchanged |
+| 409 | `number-held` | The channel accepted the credentials, and another tenant here has the number; nothing was stored |
+| 409 | `not-connected` | `checkChannel` with no credentials stored |
 | 409 | `key-reused` | The idempotency key was used before with a different request |
 | 410 | `link-invalid` | An invitation or reset link is used, expired or unknown. One answer for all three |
 | 413 | `too-large` | Webhook only |
@@ -376,9 +378,21 @@ refused by name until their units build them; `missing` holds `channel`
 while no number is connected, and the check of credentials joins it in
 U9.
 
-**Channel credentials** (US-D6). `setChannelCredentials` checks them with
-the channel before storing. The access token is write-only: no response
-ever contains it, only its last four characters.
+**Channel credentials** (US-D6; built in M4 unit U9, design note
+`notes/m4-u9-channel-credentials.md`). `setChannelCredentials` checks them
+with the channel before storing. The access token is write-only: no response
+ever contains it, only its last four characters, and those only of a
+token of 40 characters or more. A body of the wrong form is 422, one
+that is not a JSON object is 400, and neither is counted. Entering and `checkChannel` together are limited to 10 in
+an hour for a tenant: 429 with `Retry-After`. The 409 codes:
+`credentials-rejected` (the channel did not accept them),
+`channel-unavailable` (the channel could not be asked; nothing stored),
+`number-held` (the channel accepted them, and another tenant here has
+the number), and for `checkChannel` `not-connected`. `checkChannel`
+answers the status; its `last_check_result` is `unreadable` when this
+deployment cannot read the stored value, and then nothing is changed.
+**Not yet:** credentials that are not verified do not stop a tenant
+from answering until the worker sends with them.
 
 **Deleting a service.** A service with bookings is deactivated, not deleted
 (data model). Both answer 204.
@@ -415,6 +429,8 @@ dashboard shows "no data".
 | Time a database transaction may sit idle | 10 seconds | The agent's proposal |
 | Webhook body size | The channel's own figure. For WhatsApp 3 MiB: Meta says a payload can be up to 3 MB (read 2026-11-18) | #154 |
 | Contact exports per tenant | Not set | #164 |
+| Entering channel credentials and asking for a check, together, for a tenant | 10 in an hour from the first counted, then 429 with `Retry-After`. Counted in the database, so shared by every API process. A body of the wrong form is not counted; **a check with nothing stored, or with a value this deployment cannot read, is** | Design note m4-u9, K12 and K13; the agent's figure, decisions row 74 |
+| The API's check of credentials with the channel | 5 seconds, never following a redirect | Design note m4-u9, K6 |
 | Any signed-in session | 300 requests in any minute, then 429 with `Retry-After`; signing out is never refused by it. Counted in the memory of one API process, so with N processes it is N times that | ADR 0008 and its amendment of 2026-12-18; decisions row 71 |
 
 ## 8. Stories to operations

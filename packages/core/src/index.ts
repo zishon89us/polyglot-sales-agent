@@ -1,5 +1,6 @@
 export * from "./access.ts";
 export * from "./buttons.ts";
+export * from "./channel-credentials.ts";
 export * from "./consent.ts";
 export * from "./conversation.ts";
 export * from "./emergency.ts";

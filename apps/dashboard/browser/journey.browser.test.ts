@@ -224,6 +224,7 @@ beforeAll(async () => {
     PSA_WHATSAPP_BASE_URL: "http://127.0.0.1:9",
     PSA_WHATSAPP_API_VERSION: "v27.0",
     PSA_WHATSAPP_ACCESS_TOKEN: "local-only-mock-token",
+    PSA_CREDENTIAL_KEYS: "dev:local-only-credential-key-0000000000000000",
     PSA_MODEL_ADAPTER: "stand-in-script",
     PSA_MODEL_SCRIPT: "tools/demo-model-script.json",
     PSA_PROMPT_CANARY: "localonlycanary0000000000000000",

@@ -34,6 +34,7 @@ export const LOG_EVENTS = [
   "degraded-entered",
   "degraded-ended",
   "sign-in-refused",
+  "credential-keys",
   "dashboard-unavailable",
   "api-unreachable",
   "framework-output",
@@ -58,7 +59,7 @@ export interface LogFields {
   readonly tenantId?: string | null | undefined;
   readonly conversationId?: string | null | undefined;
   readonly jobId?: string | null | undefined;
-  /** Settings a failure to start named, or a job's type. */
+  /** Settings a failure to start named, a job's type, or on `credential-keys` the ids of the keys held. */
   readonly names?: readonly string[] | undefined;
   readonly n?: Readonly<Partial<Record<LogNumber, number>>> | undefined;
 }
@@ -73,6 +74,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CODE = /^([A-Za-z][A-Za-z_-]{0,39}|[0-9A-Z]{5}|meta-[0-9]{1,6})$/;
 /** A setting's name, or a job's type. Neither can hold a digit. */
 const NAME = /^(PSA_[A-Z_]{1,60}|[a-z][a-z-]{0,39})$/;
+/**
+ * The id of a key that encrypts channel tokens (design note m4-u9, K3),
+ * taken as a name only on the line that lists them: 1 to 16 lower-case
+ * letters and digits. **Not one of seven or more digits and nothing
+ * else,** which a phone number also is: such an id is written `invalid`.
+ */
+const KEY_ID = /^(?![0-9]{7,}$)[a-z0-9]{1,16}$/;
 
 const oneOf = <T extends string>(list: readonly T[], value: unknown): T | typeof LOG_INVALID =>
   (list as readonly unknown[]).includes(value) ? (value as T) : LOG_INVALID;
@@ -123,7 +131,10 @@ export function logLine(fields: LogFields, now: Date = new Date()): string {
     ids[3] = fitting(UUID, fields.jobId);
     if (Array.isArray(fields.names)) {
       for (const name of fields.names.slice(0, LOG_NAMES_MAX)) {
-        names.push(typeof name === "string" && NAME.test(name) ? name : LOG_INVALID);
+        const fits =
+          typeof name === "string" &&
+          (NAME.test(name) || (fields.event === "credential-keys" && KEY_ID.test(name)));
+        names.push(fits ? name : LOG_INVALID);
       }
     }
     if (typeof fields.n === "object" && fields.n !== null) {
