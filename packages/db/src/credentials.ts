@@ -17,6 +17,8 @@ export const CREDENTIAL_SECRET_MIN_BYTES = 32;
 export const TOKEN_MAX_BYTES = 4096;
 
 const KEY_ID = /^[a-z0-9]{1,16}$/;
+/** A secret is printable ASCII with no space and no comma: what base64 is written with, and nothing that cannot be seen. */
+const SECRET = /^[\x21-\x2b\x2d-\x7e]+$/;
 const VERSION = "v1";
 /** Fixed for this version of the stored form: changing it makes every stored value unreadable. */
 const HKDF_INFO = "psa channel credentials v1";
@@ -40,10 +42,27 @@ export class CredentialKeys {
   /** The ids, in the order given. The first is the one that encrypts. */
   readonly ids: readonly string[];
 
-  /** Use `readCredentialKeys`: this takes the secrets as they were read. */
+  /**
+   * Use `readCredentialKeys`, which says what is wrong and where. This
+   * holds the same rule (K3) for whoever calls it directly: a list that
+   * breaks it is refused here too, in one sentence that names no pair.
+   */
   constructor(pairs: readonly (readonly [id: string, secret: string])[]) {
     const derived = new Map<string, Buffer>();
+    if (pairs.length === 0) {
+      throw new Error("credential keys: the list is empty");
+    }
     for (const [id, secret] of pairs) {
+      if (
+        typeof id !== "string" ||
+        typeof secret !== "string" ||
+        !KEY_ID.test(id) ||
+        derived.has(id) ||
+        !SECRET.test(secret) ||
+        Buffer.byteLength(secret, "utf8") < CREDENTIAL_SECRET_MIN_BYTES
+      ) {
+        throw new Error("credential keys: a pair is not an id and a secret as the rule has them");
+      }
       // One derivation for a key, kept for the process's life. HKDF takes a
       // secret that is not uniformly random; the id is its salt, so the same
       // secret under two ids gives two keys.
@@ -56,6 +75,8 @@ export class CredentialKeys {
     }
     DERIVED.set(this, derived);
     this.ids = Object.freeze(pairs.map(([id]) => id));
+    // Which key encrypts cannot be changed after the list is read.
+    Object.freeze(this);
   }
 }
 
@@ -67,9 +88,13 @@ const keyOf = (keys: CredentialKeys, id: string): Buffer | undefined => DERIVED.
  * Reads the keys from the environment (K3). Throws, naming the setting
  * and what is wrong and never a secret or an id's secret, when the list
  * is empty or any pair is not `id:secret` with an id of 1 to 16 lower-case
- * letters and digits and a secret of at least 32 bytes without white
- * space. That a secret is not a placeholder is asked where every other
- * secret is (`productionProblems`), by the caller.
+ * letters and digits and a secret of at least 32 characters of printable
+ * ASCII, with no space and no comma.
+ *
+ * **Not here, and owed by the first process that calls this** (K3): the
+ * refusal of a placeholder secret in production, which is to be asked
+ * where every other secret's is (`productionProblems`, given the whole
+ * setting), and the line at start that says which key ids are held.
  */
 export function readCredentialKeys(
   env: Readonly<Record<string, string | undefined>>,
@@ -97,8 +122,8 @@ export function readCredentialKeys(
     if (pairs.some(([known]) => known === id)) {
       fail(`${which} whose id is used twice`);
     }
-    if (/\s/.test(secret)) {
-      fail(`${which} whose secret holds white space`);
+    if (!SECRET.test(secret)) {
+      fail(`${which} whose secret holds a space or a character that is not printable ASCII`);
     }
     if (Buffer.byteLength(secret, "utf8") < CREDENTIAL_SECRET_MIN_BYTES) {
       fail(`${which} whose secret is shorter than ${CREDENTIAL_SECRET_MIN_BYTES} bytes`);
@@ -111,7 +136,7 @@ export function readCredentialKeys(
 function uuidBytes(id: string, what: string): Buffer {
   if (!UUID.test(id)) {
     // A fault of the caller's, never of a request: the ids are the database's.
-    throw new Error(`sealing a token: ${what} is not a UUID in lower case`);
+    throw new Error(`a token's row: ${what} is not a UUID in lower case`);
   }
   return Buffer.from(id.replaceAll("-", ""), "hex");
 }
@@ -185,7 +210,11 @@ function part(text: string): Buffer | undefined {
   return bytes.toString("base64url") === text ? bytes : undefined;
 }
 
-/** Decrypts what `sealToken` returned for the same row, read strictly (K2). It never throws for a stored value, whatever it holds. */
+/**
+ * Decrypts what `sealToken` returned for the same row, read strictly
+ * (K2). It never throws for a stored value, whatever it holds; it throws,
+ * as sealing does, for an owner whose ids are not UUIDs.
+ */
 export function openToken(
   keys: CredentialKeys,
   owner: CredentialOwner,
@@ -218,9 +247,12 @@ export function openToken(
   if (key === undefined) {
     return { ok: false, why: "unknown-key" };
   }
+  // Outside the try: an owner that is not two UUIDs is the caller's fault,
+  // as it is when sealing, and must not pass for a value that is not authentic.
+  const bound = authenticated(keyId, owner);
   try {
     const decipher = createDecipheriv("aes-256-gcm", key, nonce, { authTagLength: TAG_BYTES });
-    decipher.setAAD(authenticated(keyId, owner));
+    decipher.setAAD(bound);
     decipher.setAuthTag(sealed.subarray(sealed.length - TAG_BYTES));
     const plain = Buffer.concat([
       decipher.update(sealed.subarray(0, sealed.length - TAG_BYTES)),

@@ -1,10 +1,14 @@
 // A channel's access token as it is stored (M4 unit U9; design note
 // docs/design/notes/m4-u9-channel-credentials.md, cases E1 to E4).
 
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import { describe, expect, test } from "vitest";
 import {
   CREDENTIAL_KEYS_SETTING,
+  CredentialKeys,
   type CredentialOwner,
   openToken,
   readCredentialKeys,
@@ -78,6 +82,14 @@ describe("the stored form", () => {
     ["v1.k1.AAECAwQFBgcICQoL", "three parts"],
     ["v1.k1.AAECAwQFBgcICQoL.abc.def", "five parts"],
     [
+      "v1.k1.AAECAwQFBgcICQoL.bAN2NPMB7FYS6oQZRI5mUZIg3bzzNwn1deG83qncL8BLmm38BQ.abc",
+      "a whole value with a fifth part after it",
+    ],
+    [
+      "v1.k1.AAECAwQFBgcICQoL.bAN2NPMB7FYS6oQZRI5mUZIg3bzzNwn1deG83qncL8BLmm38BQ.",
+      "a whole value with a dot after it",
+    ],
+    [
       "v2.k1.AAECAwQFBgcICQoL.bAN2NPMB7FYS6oQZRI5mUZIg3bzzNwn1deG83qncL8BLmm38BQ",
       "another version",
     ],
@@ -143,14 +155,61 @@ describe("the stored form", () => {
     expect(openToken(one, OWNER, sealToken(one, OWNER, long))).toEqual({ ok: true, token: long });
     expect(() => sealToken(one, OWNER, "")).toThrow(/length/);
     expect(() => sealToken(one, OWNER, `${long}x`)).toThrow(/length/);
-    expect(() => sealToken(one, { ...OWNER, tenantId: "not-a-uuid" }, TOKEN)).toThrow(/UUID/);
     expect(() => sealTokenWithNonce(one, OWNER, TOKEN, Buffer.alloc(11))).toThrow(/length/);
-    // The fault's message holds no token.
-    try {
-      sealToken(one, { ...OWNER, accountId: "X" }, TOKEN);
-    } catch (error) {
-      expect(String(error)).not.toContain(TOKEN);
+  });
+
+  test("an owner whose ids are not UUIDs in lower case is the caller's fault, when sealing and when reading alike, and the fault's message holds no token", () => {
+    const stored = sealToken(one, OWNER, TOKEN);
+    const UPPER = "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA";
+    for (const bad of ["not-a-uuid", "X", UPPER, OWNER.tenantId.replaceAll("-", ""), ""]) {
+      for (const owner of [
+        { ...OWNER, tenantId: bad },
+        { ...OWNER, accountId: bad },
+      ]) {
+        let said = "";
+        try {
+          sealToken(one, owner, TOKEN);
+        } catch (error) {
+          said = String(error);
+        }
+        expect(said, bad).toMatch(/UUID/);
+        expect(said).not.toContain(TOKEN);
+        // Not "not authentic": that would hide a fault of the caller's as a damaged value.
+        expect(() => openToken(one, owner, stored), bad).toThrow(/UUID/);
+      }
     }
+    // The same id in lower case is a row like any other.
+    expect(openToken(one, { ...OWNER, tenantId: UPPER.toLowerCase() }, stored)).toEqual({
+      ok: false,
+      why: "not-authentic",
+    });
+  });
+
+  test("the nonce can be given by one function only, and nothing but this file and its module names it", () => {
+    const root = fileURLToPath(new URL("../../..", import.meta.url));
+    const named: string[] = [];
+    const walk = (directory: string): void => {
+      for (const entry of readdirSync(directory, { withFileTypes: true })) {
+        if (["node_modules", ".git", ".next", "dist", "coverage"].includes(entry.name)) {
+          continue;
+        }
+        const path = join(directory, entry.name);
+        if (entry.isDirectory()) {
+          walk(path);
+        } else if (/\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(entry.name)) {
+          if (readFileSync(path, "utf8").includes("sealTokenWith" + "Nonce")) {
+            named.push(relative(root, path));
+          }
+        }
+      }
+    };
+    for (const top of ["apps", "packages", "evals", "tools"]) {
+      walk(join(root, top));
+    }
+    expect(named.sort()).toEqual([
+      "packages/db/src/credentials.test.ts",
+      "packages/db/src/credentials.ts",
+    ]);
   });
 });
 
@@ -165,8 +224,16 @@ describe("the list of keys", () => {
     [`${"k".repeat(17)}:${SECRET_ONE}`, "id is not"],
     ["k1:short-local-only", "shorter than 32 bytes"],
     [`k1:${"x".repeat(31)}`, "shorter than 32 bytes"],
-    [`k1:${SECRET_ONE} `, "white space"],
-    [`k1:local-only secret with spaces in it 000000`, "white space"],
+    [`k1:${SECRET_ONE} `, "not printable ASCII"],
+    [`k1:local-only secret with spaces in it 000000`, "not printable ASCII"],
+    [`k1:${SECRET_ONE}${String.fromCodePoint(0x200b)}`, "not printable ASCII"],
+    [`k1:${SECRET_ONE}${String.fromCodePoint(0)}`, "not printable ASCII"],
+    [`k1:${String.fromCodePoint(0xe9).repeat(40)}`, "not printable ASCII"],
+    // A secret pasted where an id belongs is said by its place, never shown.
+    [`${SECRET_ONE}:${SECRET_TWO}`, "id is not"],
+    [`localonlysecret1:short-local-only`, "shorter than 32 bytes"],
+    [`localonlysecret1:${SECRET_ONE} x`, "not printable ASCII"],
+    [`localonlysecret1:${SECRET_ONE},localonlysecret1:${SECRET_TWO}`, "used twice"],
     [`k1:${SECRET_ONE},k1:${SECRET_TWO}`, "used twice"],
     [`k1:${SECRET_ONE},`, "number 2"],
     [`k1:${SECRET_ONE}, k2:${SECRET_TWO}`, "number 2"],
@@ -179,16 +246,56 @@ describe("the list of keys", () => {
     }
     expect(message).toContain(CREDENTIAL_KEYS_SETTING);
     expect(message).toContain(words);
-    for (const secret of [SECRET_ONE, SECRET_TWO, "short-local-only", "x".repeat(31)]) {
+    for (const secret of [
+      SECRET_ONE,
+      SECRET_TWO,
+      "short-local-only",
+      "x".repeat(31),
+      "localonlysecret1",
+    ]) {
       expect(message).not.toContain(secret);
     }
   });
 
-  test("E4: a secret of exactly 32 bytes is taken, and one with a colon in it; bytes are counted, not characters", () => {
+  test("E4: a secret of exactly 32 characters is taken, and one with a colon or an equals sign in it, as base64 has", () => {
     expect(keysOf(`k1:${"x".repeat(32)}`).ids).toEqual(["k1"]);
     expect(keysOf(`k1:${"x".repeat(20)}:${"y".repeat(20)}`).ids).toEqual(["k1"]);
-    // Sixteen letters of two bytes each.
-    expect(keysOf(`k1:${String.fromCodePoint(0xe9).repeat(16)}`).ids).toEqual(["k1"]);
+    expect(keysOf(`k1:${"x".repeat(43)}=`).ids).toEqual(["k1"]);
+    // Every character base64 and base64url are written with.
+    expect(keysOf(`k1:${"aZ09+/-_".repeat(5)}==`).ids).toEqual(["k1"]);
+  });
+
+  test("the class itself holds the rule for whoever does not come through the reader, names no pair, and cannot be changed afterwards", () => {
+    for (const pairs of [
+      [],
+      [["BAD ID", SECRET_ONE]],
+      [["k.1", SECRET_ONE]],
+      [["k".repeat(300), SECRET_ONE]],
+      [["k1", "short-local-only"]],
+      [["k1", `${SECRET_ONE} `]],
+      [["k1", `${SECRET_ONE},x`]],
+      [
+        ["k1", SECRET_ONE],
+        ["k1", SECRET_TWO],
+      ],
+      [[7, SECRET_ONE]],
+    ] as unknown as [string, string][][]) {
+      let said = "";
+      try {
+        new CredentialKeys(pairs);
+      } catch (error) {
+        said = String(error);
+      }
+      expect(said, JSON.stringify(pairs)).toMatch(/credential keys/);
+      expect(said).not.toContain("local-only");
+      expect(said).not.toContain("BAD");
+    }
+    const both = keysOf(`k2:${SECRET_TWO},k1:${SECRET_ONE}`);
+    expect(Object.isFrozen(both)).toBe(true);
+    expect(() => {
+      (both as { ids: readonly string[] }).ids = ["k1"];
+    }).toThrow(TypeError);
+    expect(sealToken(both, OWNER, TOKEN).startsWith("v1.k2.")).toBe(true);
   });
 
   test("printed, or made into JSON, the keys show their ids and nothing of a secret or a derived key", () => {
