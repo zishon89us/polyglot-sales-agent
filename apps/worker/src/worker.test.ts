@@ -1433,6 +1433,31 @@ describe("the worker sends with the tenant's own token (design note m4-u9, K17; 
     ).rows[0];
   const notices = async () =>
     (await administrator.query("SELECT type FROM jobs WHERE type LIKE 'channel-%'")).rows;
+  /** Nothing the worker reported, queued or recorded holds a token, plain or as it is stored. */
+  async function nothingOfAToken(): Promise<void> {
+    const sealed = (
+      await administrator.query<{ credentials_encrypted: string | null }>(
+        "SELECT credentials_encrypted FROM channel_accounts",
+      )
+    ).rows.flatMap((row) =>
+      row.credentials_encrypted === null ? [] : [row.credentials_encrypted],
+    );
+    const everything = JSON.stringify([
+      failed,
+      await outbound("a"),
+      await outbound("b"),
+      (await administrator.query("SELECT type, payload, last_error FROM jobs")).rows,
+      (await administrator.query("SELECT * FROM messages")).rows,
+    ]);
+    for (const secret of [
+      "local-only-other",
+      "mock-access",
+      ...sealed,
+      ...sealed.map((one) => one.slice(-24)),
+    ]) {
+      expect(everything).not.toContain(secret);
+    }
+  }
 
   afterAll(async () => {
     // As every other test of this file has them: verified, for the mock channel's token.
@@ -1460,10 +1485,7 @@ describe("the worker sends with the tenant's own token (design note m4-u9, K17; 
     ]);
     expect((await outbound("a")).map((sent) => sent.status)).toEqual(["sent"]);
     expect((await outbound("b")).map((sent) => sent.status)).toEqual(["sent"]);
-    // Nothing the worker reported or recorded holds either token.
-    expect(JSON.stringify([failed, await outbound("a"), await outbound("b")])).not.toMatch(
-      /local-only-other|mock-access/,
-    );
+    await nothingOfAToken();
     await mockCredentials(appPool, tenant.b, NUMBER.b);
   });
 
@@ -1488,9 +1510,23 @@ describe("the worker sends with the tenant's own token (design note m4-u9, K17; 
       expect(await outbound()).toMatchObject([
         { status: "failed", error_code: "credentials-unverified", send_attempts: 1 },
       ]);
-      expect(failed).toContain("send-failed credentials-unverified");
+      expect(failed.filter((line) => line.startsWith("send-failed"))).toEqual([
+        "send-failed credentials-unverified",
+      ]);
       expect(await account("a")).toEqual(before);
       expect(await notices()).toEqual([]);
+      // A second and a third message waiting in other conversations: each fails once, and no job is left.
+      failed.length = 0;
+      await arrives("And tomorrow?", "a", "+15550145");
+      await arrives("And on Friday?", "a", "+15550146");
+      await work(any.channel);
+      expect(any.from).toEqual([]);
+      expect(
+        (await outbound()).map((sent) => [sent.status, sent.error_code, sent.send_attempts]),
+      ).toEqual(Array.from({ length: 3 }, () => ["failed", "credentials-unverified", 1]));
+      expect(failed.filter((line) => line.startsWith("send-failed"))).toHaveLength(2);
+      expect((await jobs()).filter((job) => job.state !== "dead")).toEqual([]);
+      await nothingOfAToken();
       await mockCredentials(appPool, tenant.a, NUMBER.a);
     },
   );
@@ -1523,6 +1559,24 @@ describe("the worker sends with the tenant's own token (design note m4-u9, K17; 
     expect(failed).toContain("send-failed credentials-unreadable");
     expect(await account("a")).toEqual(before);
     expect(await notices()).toEqual([]);
+    await nothingOfAToken();
+  });
+
+  test("T11: another tenant's stored value copied into this tenant's row does not open: `credentials-unreadable`, and nothing is sent with it", async () => {
+    await administrator.query(
+      `UPDATE channel_accounts a
+       SET credentials_encrypted = b.credentials_encrypted, credentials_id = b.credentials_id
+       FROM channel_accounts b WHERE a.tenant_id = $1 AND b.tenant_id = $2`,
+      [tenant.a, tenant.b],
+    );
+    const any = anyToken();
+    await arrives("Are you open?");
+    await work(any.channel);
+    expect(any.from).toEqual([]);
+    expect(await outbound()).toMatchObject([
+      { status: "failed", error_code: "credentials-unreadable", send_attempts: 1 },
+    ]);
+    await mockCredentials(appPool, tenant.a, NUMBER.a);
   });
 });
 

@@ -411,7 +411,8 @@ export function createHandlers(options: HandlerOptions): Record<string, JobHandl
         const decision = await recordSend(
           options.app,
           tenantId,
-          next.message,
+          // Only what the record needs: the stored token, encrypted, goes no further than the call.
+          { id: next.message.id, attempt: next.message.attempt },
           result,
           options.clock?.(),
           buttonsDropped,

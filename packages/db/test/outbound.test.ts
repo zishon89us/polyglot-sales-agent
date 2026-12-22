@@ -23,6 +23,8 @@ import {
   adopt,
   createTestDatabase,
   MIGRATIONS_DIRECTORY,
+  MOCK_CHANNEL_TOKEN,
+  mockCredentials,
   sqlState,
   type TestDatabase,
 } from "./harness.ts";
@@ -33,6 +35,9 @@ let app: Database;
 let administrator: pg.Client;
 const tenant = { a: "", b: "" };
 const NUMBER = { a: "100000000000002", b: "100000000000004" };
+const accountOf = async (key: "a" | "b"): Promise<string> =>
+  (await administrator.query("SELECT id FROM channel_accounts WHERE tenant_id = $1", [tenant[key]]))
+    .rows[0]?.id as string;
 
 beforeAll(async () => {
   database = await createTestDatabase({ migrate: true });
@@ -239,6 +244,40 @@ describe("a turn", () => {
 });
 
 describe("a send", () => {
+  test("K17: the message is claimed with its tenant's credentials as they are stored: the account, the credentials' identifier, whether verified, and the token still encrypted", async () => {
+    const stored = await mockCredentials(pool, tenant.a, NUMBER.a);
+    try {
+      const row = (
+        await administrator.query(
+          "SELECT id, credentials_id, credentials_encrypted FROM channel_accounts WHERE tenant_id = $1",
+          [tenant.a],
+        )
+      ).rows[0];
+      const conversation = await arrives("one");
+      await answered(conversation, "the reply");
+      const next = await claimNextSend(app, tenant.a, conversation);
+      expect(next.kind === "send" && next.message.sender).toEqual({
+        accountId: row.id,
+        credentialsId: row.credentials_id,
+        verified: true,
+        sealed: row.credentials_encrypted,
+      });
+      expect(row.credentials_id).toBe(stored.credentialsId);
+      expect(row.credentials_id).not.toBe(row.id);
+      expect(row.credentials_encrypted).toMatch(/^v1\./);
+      expect(row.credentials_encrypted).not.toContain(MOCK_CHANNEL_TOKEN);
+    } finally {
+      // As the other tests of this file have it: a bare account.
+      await administrator.query(
+        `UPDATE channel_accounts
+         SET business_account_id = NULL, credentials_encrypted = NULL, credentials_id = NULL,
+             token_hint = NULL, verified_at = NULL, last_check_at = NULL, last_check_result = NULL
+         WHERE tenant_id = $1`,
+        [tenant.a],
+      );
+    }
+  });
+
   test("claims the oldest waiting message with who it is for and where from, and counts the call", async () => {
     const conversation = await arrives("one");
     await answered(conversation, "the reply");
@@ -259,7 +298,7 @@ describe("a send", () => {
         receivingNumberId: NUMBER.a,
         // The tenant's credentials as they were when the message was picked (design note m4-u9, K17): this account has none.
         sender: {
-          accountId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+          accountId: await accountOf("a"),
           credentialsId: null,
           verified: false,
           sealed: null,
