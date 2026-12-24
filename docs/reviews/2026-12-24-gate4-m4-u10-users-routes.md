@@ -98,3 +98,9 @@ G1 was High; a narrow review checked its fix, and its report follows. The others
 | G6 | Fixed: V9 compares the bodies of the three 201s. |
 | G7, G8 | Fixed in `api.md` and the traceability row. |
 | G9 | Stated in the note's 5c; the guard is U5's and is not changed here. |
+
+---
+
+# Narrow review of G1's fix (part B of the review of the next pull request, by another reviewer)
+
+**Verdict: fixed.** The test "P19, through the job…" (`apps/worker/src/email.test.ts:602`) sets the invited user's role to agent in the database, runs the worker's job and asserts the sent email's first line says "invited to work with". W1 now asserts "invited to manage" for an owner. "L1, for an agent…" (`packages/db/test/staff.test.ts:289`) asserts `issueLink` answers `role: "agent"`. `invitationEmail`'s `role` parameter has no default (`apps/worker/src/email.ts:313-318`). Baseline: 101 pass. Mutant 1 (the handler passes `"owner"`): 1 test fails, "P19, through the job…". Mutant 2 (`issueLink` returns `role: "owner" as const`): 2 tests fail, "P19, through the job…" and "L1, for an agent…". Both restored.
