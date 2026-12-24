@@ -1544,6 +1544,15 @@ M0 Inception met its exit criteria on 2026-11-16; see
   are 404 alike; an agent is 403 on each. The invitation's email says
   "to work with" to an agent. **U10 is built but for its screen
   (U18).**
+- **M4 unit U18, first part, first slice: the setup page's calls and
+  sentences** (#52; the note's P1, P1a, P3, P6, P7, T4 to T6 and
+  section 4; decisions row 76, answered 2026-12-24). The dashboard's
+  one file of calls gains the five the page needs, each 200 passed on
+  only after a check of its shape; a second file holds every sentence
+  the page can say. **No page yet:** nothing calls them, and no
+  browser case exists. The token is an argument of one call and is
+  put in that request's body; the file keeps and returns nothing of
+  it.
 - **M4 unit U18, first part: the setup page, design only** (US-D6's
   screen; `design/notes/m4-u18a-setup-page.md`; decisions row 76).
   One page, `/setup`: the tenant's state and what is missing, the

@@ -283,6 +283,34 @@ where the operations are listed); `docs/requirements/traceability.md`
 a page: T1, T2 and what is left); `docs/STATUS.md`; the U7 note's list
 of pages.
 
+## 10a. As built, first slice: the calls and the sentences
+
+Built first, with no page: what the page will call and what it will
+say, so that each can be tested by itself. The maintainer's yes to
+decisions row 76 was given on 2026-12-24.
+
+- **`lib/api.ts`** gains `PATCH` and `PUT` and five calls: the tenant, a
+  save, the channel, entering credentials, a check. Each 200 is passed
+  on only as the values a shape check has read, under the page's own
+  names; a 200 of another shape is status 0 (P1a). The file's stated
+  rule about what leaves it is rewritten for that (P1).
+- **`lib/setup-messages.ts`** holds every sentence of sections 4 and 5,
+  each chosen by a code, a status or a field: what is missing (P3), a
+  refused setting (P6), the warning (P7), the channel's two sentences
+  for all eleven statuses, the refusals of entering and of a check
+  (T5, T6), and the test for T4's question.
+- **The boundary's guard** takes the two methods and still refuses a
+  built address with either, and any other method.
+- **One sentence the note did not have:** a 422 that names fields shows
+  "Some of this was not saved. See each field." as the form's own
+  notice, with each field's sentence at the field.
+- **Tested:** `lib/setup-messages.test.ts` and `lib/api.test.ts`. The
+  missing codes are held to the API's design file, and the languages,
+  the warning's code, the settings' names and an identifier's form to
+  the core.
+- **Not built:** the page, its forms and its components (P2, P4a, P5,
+  P10, P11, T1 to T3), and every browser case. Nothing calls these yet.
+
 ## 11. The design review's findings, answered
 
 The report is `docs/reviews/2026-12-23-design-m4-u18a-setup-page.md`,

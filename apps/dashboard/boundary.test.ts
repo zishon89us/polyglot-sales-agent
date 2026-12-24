@@ -93,7 +93,7 @@ function featureProblems(sources: readonly { name: string; text: string }[]): st
     }
     if (
       name === "lib/api.ts" &&
-      /\bcall\((?!\s*"(GET|POST)",\s*"\/api\/v1\/[a-z/-]+"\s*[,)])/.test(
+      /\bcall\((?!\s*"(GET|POST|PATCH|PUT)",\s*"\/api\/v1\/[a-z/-]+"\s*[,)])/.test(
         text.replace(/function call\(/, ""),
       )
     ) {
@@ -298,6 +298,14 @@ describe("the checks fail when they should", () => {
     ["lib/api.ts", 'call("GET", "/api/v1/session" + x)', "a call whose address is not written out"],
     ["lib/api.ts", "call(method, x)", "a call whose address is not written out"],
     ["lib/api.ts", 'call("DELETE", "/api/v1/session")', "a call whose address is not written out"],
+    // The setup page's two methods are taken (m4-u18a, P1), each still only with an address written out.
+    ["lib/api.ts", 'call("PATCH", settingsPath)', "a call whose address is not written out"],
+    [
+      "lib/api.ts",
+      'call("PUT", "/api/v1/tenant/" + part)',
+      "a call whose address is not written out",
+    ],
+    ["lib/api.ts", 'call("HEAD", "/api/v1/tenant")', "a call whose address is not written out"],
     ["lib/api.ts", "fetch(path, {}); fetch(other);", "more than one fetch"],
     [
       "components/a.tsx",
