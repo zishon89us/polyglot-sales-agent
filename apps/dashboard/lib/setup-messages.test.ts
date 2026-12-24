@@ -112,10 +112,13 @@ describe("a save that is refused (P6, P7)", () => {
     });
     // Anything else is answered as a save is; and the settings form has no field for the hours.
     expect(hoursRefusal(answer(503, "busy"))).toEqual({ text: BUSY, fields: {} });
-    expect(hoursRefusal(answer(422, "validation-failed", ["settings"]))).toEqual({
-      text: GENERIC,
-      fields: {},
-    });
+    for (const fields of [["settings"], ["name"], []]) {
+      // A field of the other form is one this form cannot mark.
+      expect(hoursRefusal(answer(422, "validation-failed", fields))).toEqual({
+        text: GENERIC,
+        fields: {},
+      });
+    }
     expect(saveRefusal(answer(422, "validation-failed", ["business_hours"]))).toEqual({
       text: GENERIC,
       fields: {},

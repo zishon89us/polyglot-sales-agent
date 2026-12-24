@@ -128,9 +128,11 @@ const HOURS_REFUSED = `Nothing was saved. ${SETTING_REFUSED.business_hours}`;
  * form's own and no field is marked.
  */
 export function hoursRefusal(answer: Answer): Refusal {
-  return answer.status === 422 && answer.fields.includes("business_hours")
-    ? only(HOURS_REFUSED)
-    : saveRefusal(answer);
+  if (answer.status === 422) {
+    // Any other field is one this form does not have: the page sent something it should not have.
+    return only(answer.fields.includes("business_hours") ? HOURS_REFUSED : GENERIC);
+  }
+  return saveRefusal(answer);
 }
 
 /** A save of settings that was not answered 200 (P6, section 4). */

@@ -99,3 +99,65 @@ G1 was High; a narrow review checked its fix, and its report follows. The others
 | G8 | Fixed: P1, 10a and STATUS. |
 | G9 | Fixed: the whole refusal is asserted. |
 | G10 | Fixed: the guard's pattern takes a space or a type before the bracket, with two rows that must fail. |
+
+---
+
+# Narrow review of the G1 fix (422 notices in `setup-messages.ts`)
+
+## Verdict: fixed
+
+All three notices are true of what the API does on a 422, no sentence in `/tmp/review-h/apps/dashboard/lib/setup-messages.ts` still says or implies a partial save, and the tests pin the wording. One Low finding below.
+
+## 1. Are the notices true of the routes?
+
+- **`PATCH /tenant/settings`** (`apps/api/src/tenant.ts`, lines 57-64): the whole body is read by `readSettingsChange` first; if it is not ok the route returns the 422 before `saveSettings` is called. A 422 therefore saves nothing, and a save cannot be partly applied on a 422. "Nothing was saved." is true for both `saveRefusal` and `hoursRefusal`.
+- **`PUT /tenant/channel`** (`apps/api/src/channel.ts`, lines 96-103): the 422 is returned straight after `readChannelCredentials`, before `countCheck` (the limit), `checkCredentials` and `storeCredentials`. Nothing is counted, checked or stored. "Nothing was changed." is true.
+- **Remaining sentences**: no sentence in the file says or implies part of a change was saved. The three 409 sentences on entering each say "Nothing was changed."; `GENERIC` is "The service could not answer. Try again." and makes no claim about saving.
+
+## 2. What each function returns for a 422
+
+| Case | `saveRefusal` | `hoursRefusal` | `enterRefusal` |
+|---|---|---|---|
+| (a) only known fields | `NOTHING_SAVED`, each field marked | falls to `saveRefusal` (see finding) | `NOTHING_ENTERED`, each field marked |
+| (b) known and unknown | `NOTHING_SAVED`, known field marked, unknown dropped | as (a) | `NOTHING_ENTERED`, known field marked |
+| (c) only unknown, or none | `GENERIC`, no fields | `GENERIC`, no fields | `GENERIC`, no fields |
+| (d) `business_hours` | alone: `GENERIC`; with a known field: `NOTHING_SAVED`, only the known field marked | "Nothing was saved. " + the hours' sentence, `fields: {}`, whatever else is named | n/a |
+
+- "See each field marked" is only ever returned with at least one entry in `fields` (the `Object.keys(fields).length === 0` guard in both functions).
+- The hours' notice points at no field and marks none, as the first review asked.
+
+## 3. Tests and the mutant
+
+- Unmutated: `setup-messages.test.ts` 28 of 28 pass; `api.test.ts` 40 of 40 pass.
+- Mutant (`NOTHING_SAVED` back to "Some of this was not saved. See each field."): 2 fail, 26 pass in `setup-messages.test.ts`. The mutant is killed.
+  - "a save that is refused (P6, P7) > each setting of the form has its sentence at its field, and the form's own notice says nothing was saved…" (the literal assertion at line 89).
+  - "every sentence is the note's (Gate 4, G3) > each sentence in the file is in the design note word for word…".
+- I did not re-run `api.test.ts` under the mutant; it does not import this constant as far as I saw.
+- Restored with `git checkout`; `git status --short` is empty.
+
+## 4. The note, word for word
+
+All three are in `docs/design/notes/m4-u18a-setup-page.md`:
+- "Nothing was saved. See each field marked." is in section 4 (lines 91-92).
+- "Nothing was saved." before the hours' sentence is in section 4 (lines 94-95), and the hours' sentence itself is in the table row for `business_hours`.
+- "Nothing was changed. See each field marked." is in section 5, row T5 (line 151).
+- Section 10a (lines 316-322) records the change and why the old sentence was false.
+- The word-for-word test passes and fails under the mutant, which confirms the match mechanically.
+
+## New finding
+
+**Low: `hoursRefusal` can return "See each field marked." for a field the hours' form does not have.** For a 422 that does not name `business_hours` but names a known settings field (for example `["name"]`), `hoursRefusal` falls through to `saveRefusal` and returns `NOTHING_SAVED` with `fields: { name: … }`. The hours' form has no such field to mark, so the notice would point at nothing. The sentence stays true (nothing was saved), and it can only happen if the hours' form sent a key it should not have, which is the case the code elsewhere answers with `GENERIC`. No test covers it: line 115 tests only `["settings"]`. A fix would be for `hoursRefusal` to answer `GENERIC` for any 422 not naming `business_hours`.
+
+## Not checked
+
+- Whether `saveSettings` in the db package is itself atomic on the 200 path; my grep for it found nothing, and it does not bear on the 422 notices.
+- The internals of `readSettingsChange` and `readChannelCredentials` (that they have no side effects); I relied on their position in the routes and their names.
+- The guard and hooks that run before the handlers (session, CSRF, any session-level rate limit), which might count a request before the 422.
+- How the page components use these functions, including whether the hours' form really sends only `business_hours` and whether marked fields are actually rendered.
+- Anything else in the first review beyond G1.
+
+## Author's response to the narrow review
+
+| Finding | Answer |
+|---|---|
+| Low: the hours' form answered with a field it does not have | Fixed as proposed, checked by the author only: a 422 on the hours' form that does not name `business_hours` is the generic sentence, with a test for a field of the other form and for none. |
