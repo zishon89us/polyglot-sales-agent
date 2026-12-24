@@ -34,6 +34,7 @@ import {
   TURN_CAP,
   UNCONFIRMED,
 } from "@polyglot-sales-agent/core";
+import { writeCheckResultIn } from "./channel.ts";
 import { type Database, poolOf } from "./connect.ts";
 import { applyConsent, type ConsentAct, type ConsentResult, type ConsentTell } from "./consent.ts";
 import {
@@ -1863,6 +1864,15 @@ export async function recordSend(
   buttonsDropped?: boolean,
   /** How the customer is told of a handover made here, and where that is reported. */
   handover?: { readonly tell: HandoverTell; readonly done?: (result: HandoverResult) => void },
+  /**
+   * The channel refused this call for the token (design note m4-u9, K18):
+   * the credentials the call was made with, as they were read with the
+   * message. They are unverified here, in the transaction that records
+   * the failed send, and only if they are still the account's (D10): one
+   * audit row and one notice, however many sends fail together. Nothing
+   * is unverified for a call this worker no longer holds.
+   */
+  tokenRejected?: { readonly accountId: string; readonly credentialsId: string },
 ): Promise<SendDecision | "superseded"> {
   let madeHandover: HandoverResult | undefined;
   const decided = await withTenant(poolOf(app), tenantId, async (tx) => {
@@ -1906,6 +1916,10 @@ export async function recordSend(
       now,
       ...(result.kind === "accepted" ? { channelMessageId: result.channelMessageId } : {}),
     });
+    if (tokenRejected !== undefined && result.kind === "refused") {
+      // After the message's own locks: the account's row is the last taken, here and nowhere before a message's.
+      await writeCheckResultIn(tx, tenantId, tokenRejected, "rejected", "send", undefined, now);
+    }
     if (decision.next === "sent") {
       await noteAccepted(tx, message.id, await stamp(tx, now));
       if (result.kind === "accepted") {
