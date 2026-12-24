@@ -13,6 +13,8 @@
 
 import { type Channel, checkButtonMessage } from "@polyglot-sales-agent/channel";
 import {
+  CREDENTIALS_UNREADABLE,
+  CREDENTIALS_UNVERIFIED,
   composeMessage,
   DELIVERY_WAIT_MS,
   type FixedTextSet,
@@ -24,6 +26,7 @@ import {
   afterHealthCheck,
   beginTurn,
   type CallResult,
+  type CredentialKeys,
   claimNextSend,
   type Database,
   failingSessions,
@@ -33,6 +36,7 @@ import {
   NOTIFY_STAFF_EMERGENCY_JOB,
   NOTIFY_TENANT_DEGRADED_JOB,
   NOTIFY_TENANT_RECOVERED_JOB,
+  openToken,
   PROCESS_CONVERSATION_JOB,
   PROVIDER_DEADLINE_JOB,
   PROVIDER_HEALTH_JOB,
@@ -106,11 +110,11 @@ export interface HandlerOptions {
   /** The channels this worker can send on, by the name in `channel_accounts.channel`. */
   readonly channels: Readonly<Record<string, Channel>>;
   /**
-   * The credential to send with. One for every tenant, from the worker's
-   * settings: per-tenant credentials, encrypted in the database (NFR-S5),
-   * are not built.
+   * The keys a tenant's channel token is stored under (design note
+   * m4-u9, K17): each message is sent with its own tenant's token, read
+   * with the message and opened here. The API and `ops` hold the same list.
    */
-  readonly accessToken: string;
+  readonly keys: CredentialKeys;
   /** The model, the prompt and the packs a turn answers with. */
   readonly model: TurnModel;
   readonly report?: SendReport;
@@ -147,6 +151,7 @@ const SEEN = /[^\s\u200b\u2060\ufeff]/;
 /** The call's result, and whether a message stored with buttons went without them. */
 async function call(
   options: HandlerOptions,
+  tenantId: string,
   message: MessageToSend,
 ): Promise<{ result: CallResult; buttonsDropped: boolean }> {
   const refused = (code: string) =>
@@ -166,7 +171,19 @@ async function call(
   if (message.kind !== "text" || !SEEN.test(composeMessage([message.lead, message.body]))) {
     return refused("unsupported-kind");
   }
-  const from = { receivingNumberId: message.receivingNumberId, accessToken: options.accessToken };
+  // K17: the tenant's own token. Without verified credentials nothing is
+  // sent; a stored value this worker cannot read (a key missing from its
+  // list) sends nothing either. Neither changes the credentials or tells
+  // anybody: the codes are in the message's record and the log.
+  const { sender } = message;
+  if (sender.sealed === null || !sender.verified) {
+    return refused(CREDENTIALS_UNVERIFIED);
+  }
+  const opened = openToken(options.keys, { tenantId, accountId: sender.accountId }, sender.sealed);
+  if (!opened.ok) {
+    return refused(CREDENTIALS_UNREADABLE);
+  }
+  const from = { receivingNumberId: message.receivingNumberId, accessToken: opened.token };
   const buttons = message.buttons ?? [];
   // Buttons the channel would refuse are left off, and the record then
   // says so: every text that has a button also says in words what to do.
@@ -390,11 +407,12 @@ export function createHandlers(options: HandlerOptions): Record<string, JobHandl
         if (next.kind === "wait") {
           return { deferMs: Math.min(next.ms, JOB_MAX_DEFER_MS) };
         }
-        const { result, buttonsDropped } = await call(options, next.message);
+        const { result, buttonsDropped } = await call(options, tenantId, next.message);
         const decision = await recordSend(
           options.app,
           tenantId,
-          next.message,
+          // Only what the record needs: the stored token, encrypted, goes no further than the call.
+          { id: next.message.id, attempt: next.message.attempt },
           result,
           options.clock?.(),
           buttonsDropped,

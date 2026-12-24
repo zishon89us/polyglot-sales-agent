@@ -1,8 +1,9 @@
 // Where a process runs, and what it must refuse to run with there (issue
 // #165; threat model T40). Development components make the product easy to
 // try: a stand-in for WhatsApp that anyone can make speak as any customer,
-// placeholder secrets that are published in this repository, one channel
-// credential shared by every tenant. None may be in a real deployment, so
+// placeholder secrets that are published in this repository. (Until M4
+// unit U9 there was a third: one channel credential shared by every
+// tenant. Each tenant's own is now stored, encrypted.) None may be in a real deployment, so
 // each process says where it is and refuses to start in production with
 // any of them.
 
@@ -51,8 +52,6 @@ export interface DeploymentFacts {
   readonly whatsappBaseUrl?: string;
   /** Settings that hold a secret or a credential, by the setting's name. */
   readonly secrets?: Readonly<Record<string, string>>;
-  /** True while the process sends with one channel credential for every tenant (NFR-S5 not built). */
-  readonly sharedChannelCredential?: boolean;
   /** The model is a stand-in that calls nothing: for development and tests only. */
   readonly standInModel?: boolean;
   /** Notices to staff are taken by a writer that only writes the log: nobody is told. */
@@ -86,7 +85,6 @@ export const PRODUCTION_REASONS = [
   "logging-email-sender",
   "no-operator-address",
   "no-dashboard-address",
-  "shared-channel-credential",
 ] as const;
 export type ProductionReason = (typeof PRODUCTION_REASONS)[number];
 
@@ -160,12 +158,6 @@ function refusals(
     problems.push({
       reason: "no-dashboard-address",
       text: "PSA_DASHBOARD_URL is not set or is not https, so neither a link in an email nor the session cookie would be safe",
-    });
-  }
-  if (facts.sharedChannelCredential === true) {
-    problems.push({
-      reason: "shared-channel-credential",
-      text: "the worker sends with one channel credential for every tenant, which is for development only",
     });
   }
   return problems;

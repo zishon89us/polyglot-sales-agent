@@ -16,18 +16,27 @@ import { BATCH_MAX_MS, BATCH_QUIET_MS, logTo, readProfileFile } from "@polyglot-
 import {
   APP_ROLE,
   beginTurn,
+  CREDENTIAL_KEYS_SETTING,
   CROSS_ROLE,
   type Database,
   type Job,
   type JobHandler,
   PROCESS_CONVERSATION_JOB,
+  readCredentialKeys,
   replaceProfile,
   SEND_MESSAGES_JOB,
+  storeCredentials,
   storeInbound,
   withTenant,
   workOnce,
 } from "@polyglot-sales-agent/db";
-import { adopt, createTestDatabase, type TestDatabase } from "@polyglot-sales-agent/db/testing";
+import {
+  adopt,
+  createTestDatabase,
+  mockCredentials,
+  TEST_CREDENTIAL_KEYS,
+  type TestDatabase,
+} from "@polyglot-sales-agent/db/testing";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { readConfig } from "./config.ts";
@@ -61,10 +70,8 @@ beforeAll(async () => {
       [`Tenant ${key}`],
     );
     tenant[key] = made.rows[0]?.id as string;
-    await administrator.query(
-      "INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id) VALUES ($1, 'mock', $2)",
-      [tenant[key], NUMBER[key]],
-    );
+    // With verified credentials for the mock channel: the worker sends with the tenant's own token.
+    await mockCredentials(appPool, tenant[key], NUMBER[key]);
     // A tenant answers only with its required settings set (order of checks, step 8).
     await replaceProfile(app, tenant[key], SALON, { operator: "test" });
   }
@@ -145,7 +152,7 @@ const handlersFor = (channel: Channel): Record<string, JobHandler> =>
     deliveryWaitMs: 0,
     app,
     channels: { mock: channel },
-    accessToken: MOCK_ACCESS_TOKEN,
+    keys: TEST_CREDENTIAL_KEYS,
     report: (event, code) => failed.push(`${event} ${code}`),
     model,
   });
@@ -441,7 +448,7 @@ describe("several messages in a row get one answer (US-C11; design note, section
       deliveryWaitMs: 0,
       app,
       channels: { mock },
-      accessToken: MOCK_ACCESS_TOKEN,
+      keys: TEST_CREDENTIAL_KEYS,
       model,
       report: (event, code) => failed.push(`${event} ${code}`),
       clock: () => when,
@@ -819,7 +826,7 @@ describe("the send policy when the channel answers", () => {
       deliveryWaitMs: 0,
       app,
       channels: {},
-      accessToken: MOCK_ACCESS_TOKEN,
+      keys: TEST_CREDENTIAL_KEYS,
       model,
     });
     await workOnce(cross, handlers);
@@ -1398,6 +1405,181 @@ describe("the worker's loop", () => {
   }, 30_000);
 });
 
+describe("the worker sends with the tenant's own token (design note m4-u9, K17; E17)", () => {
+  const OTHER_TOKEN = `local-only-other-${"b".repeat(30)}7890`;
+  /** A channel that takes any token and keeps what each send was made with. */
+  function anyToken(): {
+    channel: Channel;
+    from: { receivingNumberId: string; accessToken: string }[];
+  } {
+    const from: { receivingNumberId: string; accessToken: string }[] = [];
+    const inner = createMockChannel();
+    return {
+      from,
+      channel: {
+        ...inner,
+        sendText: (sender, to, body) => {
+          from.push(sender);
+          return inner.sendText({ ...sender, accessToken: MOCK_ACCESS_TOKEN }, to, body);
+        },
+      },
+    };
+  }
+  const account = async (key: "a" | "b") =>
+    (
+      await administrator.query("SELECT * FROM channel_accounts WHERE tenant_id = $1", [
+        tenant[key],
+      ])
+    ).rows[0];
+  const notices = async () =>
+    (await administrator.query("SELECT type FROM jobs WHERE type LIKE 'channel-%'")).rows;
+  /** Nothing the worker reported, queued or recorded holds a token, plain or as it is stored. */
+  async function nothingOfAToken(): Promise<void> {
+    const sealed = (
+      await administrator.query<{ credentials_encrypted: string | null }>(
+        "SELECT credentials_encrypted FROM channel_accounts",
+      )
+    ).rows.flatMap((row) =>
+      row.credentials_encrypted === null ? [] : [row.credentials_encrypted],
+    );
+    const everything = JSON.stringify([
+      failed,
+      await outbound("a"),
+      await outbound("b"),
+      (await administrator.query("SELECT type, payload, last_error FROM jobs")).rows,
+      (await administrator.query("SELECT * FROM messages")).rows,
+    ]);
+    for (const secret of [
+      "local-only-other",
+      "mock-access",
+      ...sealed,
+      ...sealed.map((one) => one.slice(-24)),
+    ]) {
+      expect(everything).not.toContain(secret);
+    }
+  }
+
+  afterAll(async () => {
+    // As every other test of this file has them: verified, for the mock channel's token.
+    await mockCredentials(appPool, tenant.a, NUMBER.a);
+    await mockCredentials(appPool, tenant.b, NUMBER.b);
+  });
+
+  test("two tenants with different tokens: each send carries its own tenant's, read from the database and opened by the worker", async () => {
+    const stored = await storeCredentials(app, TEST_CREDENTIAL_KEYS, tenant.b, undefined, {
+      channel: "mock",
+      receivingNumberId: NUMBER.b,
+      businessAccountId: "100000000000001",
+      token: OTHER_TOKEN,
+    });
+    expect(stored.kind).toBe("stored");
+    const any = anyToken();
+    await arrives("first", "a");
+    await arrives("second", "b", "+15550143");
+    await work(any.channel);
+    expect(
+      [...any.from].sort((x, y) => x.receivingNumberId.localeCompare(y.receivingNumberId)),
+    ).toEqual([
+      { receivingNumberId: NUMBER.a, accessToken: MOCK_ACCESS_TOKEN },
+      { receivingNumberId: NUMBER.b, accessToken: OTHER_TOKEN },
+    ]);
+    expect((await outbound("a")).map((sent) => sent.status)).toEqual(["sent"]);
+    expect((await outbound("b")).map((sent) => sent.status)).toEqual(["sent"]);
+    await nothingOfAToken();
+    await mockCredentials(appPool, tenant.b, NUMBER.b);
+  });
+
+  test.each([
+    ["credentials the channel rejected", "verified_at = NULL, last_check_result = 'rejected'"],
+    [
+      "no credentials at all",
+      `business_account_id = NULL, credentials_encrypted = NULL, credentials_id = NULL,
+       token_hint = NULL, verified_at = NULL, last_check_at = NULL, last_check_result = NULL`,
+    ],
+  ])(
+    "an account with %s sends nothing: the message fails as `credentials-unverified` with no call, and nothing changes or tells anybody",
+    async (_what, change) => {
+      await administrator.query(`UPDATE channel_accounts SET ${change} WHERE tenant_id = $1`, [
+        tenant.a,
+      ]);
+      const before = await account("a");
+      const any = anyToken();
+      await arrives("Are you open?");
+      await work(any.channel);
+      expect(any.from).toEqual([]);
+      expect(await outbound()).toMatchObject([
+        { status: "failed", error_code: "credentials-unverified", send_attempts: 1 },
+      ]);
+      expect(failed.filter((line) => line.startsWith("send-failed"))).toEqual([
+        "send-failed credentials-unverified",
+      ]);
+      expect(await account("a")).toEqual(before);
+      expect(await notices()).toEqual([]);
+      // A second and a third message waiting in other conversations: each fails once, and no job is left.
+      failed.length = 0;
+      await arrives("And tomorrow?", "a", "+15550145");
+      await arrives("And on Friday?", "a", "+15550146");
+      await work(any.channel);
+      expect(any.from).toEqual([]);
+      expect(
+        (await outbound()).map((sent) => [sent.status, sent.error_code, sent.send_attempts]),
+      ).toEqual(Array.from({ length: 3 }, () => ["failed", "credentials-unverified", 1]));
+      expect(failed.filter((line) => line.startsWith("send-failed"))).toHaveLength(2);
+      expect((await jobs()).filter((job) => job.state !== "dead")).toEqual([]);
+      await nothingOfAToken();
+      await mockCredentials(appPool, tenant.a, NUMBER.a);
+    },
+  );
+
+  test("a stored value under a key this worker was not given sends nothing: `credentials-unreadable`, the account still verified, nobody told", async () => {
+    const before = await account("a");
+    expect(before.verified_at).not.toBeNull();
+    const any = anyToken();
+    const elsewhere = createHandlers({
+      deliveryWaitMs: 0,
+      app,
+      channels: { mock: any.channel },
+      keys: readCredentialKeys({
+        [CREDENTIAL_KEYS_SETTING]: "other:local-only-credential-key-of-another-00000",
+      }),
+      report: (event, code) => failed.push(`${event} ${code}`),
+      model,
+    });
+    await arrives("Are you open?");
+    for (let runs = 0; runs < 10; runs += 1) {
+      const outcome = await workOnce(cross, elsewhere, { clock: () => new Date(Date.now() + 50) });
+      if (outcome === undefined) {
+        break;
+      }
+    }
+    expect(any.from).toEqual([]);
+    expect(await outbound()).toMatchObject([
+      { status: "failed", error_code: "credentials-unreadable", send_attempts: 1 },
+    ]);
+    expect(failed).toContain("send-failed credentials-unreadable");
+    expect(await account("a")).toEqual(before);
+    expect(await notices()).toEqual([]);
+    await nothingOfAToken();
+  });
+
+  test("T11: another tenant's stored value copied into this tenant's row does not open: `credentials-unreadable`, and nothing is sent with it", async () => {
+    await administrator.query(
+      `UPDATE channel_accounts a
+       SET credentials_encrypted = b.credentials_encrypted, credentials_id = b.credentials_id
+       FROM channel_accounts b WHERE a.tenant_id = $1 AND b.tenant_id = $2`,
+      [tenant.a, tenant.b],
+    );
+    const any = anyToken();
+    await arrives("Are you open?");
+    await work(any.channel);
+    expect(any.from).toEqual([]);
+    expect(await outbound()).toMatchObject([
+      { status: "failed", error_code: "credentials-unreadable", send_attempts: 1 },
+    ]);
+    await mockCredentials(appPool, tenant.a, NUMBER.a);
+  });
+});
+
 describe("settings", () => {
   const complete = {
     PSA_ENV: "development",
@@ -1406,7 +1588,7 @@ describe("settings", () => {
     PSA_WHATSAPP_APP_SECRET: "new, old",
     PSA_WHATSAPP_BASE_URL: "http://127.0.0.1:4010",
     PSA_WHATSAPP_API_VERSION: "v27.0",
-    PSA_WHATSAPP_ACCESS_TOKEN: " token ",
+    PSA_CREDENTIAL_KEYS: "dev:local-only-credential-key-0000000000000000",
     PSA_MODEL_ADAPTER: "stand-in-echo",
     PSA_PROMPT_CANARY: "canary0123456789",
   };
@@ -1419,7 +1601,8 @@ describe("settings", () => {
       whatsappAppSecrets: ["new", "old"],
       whatsappBaseUrl: "http://127.0.0.1:4010",
       whatsappApiVersion: "v27.0",
-      whatsappAccessToken: "token",
+      // It shows its ids and nothing else.
+      credentialKeys: { ids: ["dev"] },
       modelPrices: {},
       modelAdapter: "stand-in-echo",
       promptCanary: "canary0123456789",
@@ -1510,11 +1693,12 @@ describe("settings", () => {
     const attempt = () =>
       readConfig({
         PSA_DB_APP_URL: "postgres://user:secret@host/db",
-        PSA_WHATSAPP_ACCESS_TOKEN: " ",
+        PSA_CREDENTIAL_KEYS: "",
       });
     expect(attempt).toThrow(
-      "worker: PSA_ENV must be set to development or production; PSA_DB_CROSS_URL is not set; PSA_WHATSAPP_APP_SECRET is not set; PSA_WHATSAPP_BASE_URL is not set; PSA_WHATSAPP_API_VERSION is not set; PSA_WHATSAPP_ACCESS_TOKEN is not set",
+      "worker: PSA_ENV must be set to development or production; PSA_DB_CROSS_URL is not set; PSA_WHATSAPP_APP_SECRET is not set; PSA_WHATSAPP_BASE_URL is not set; PSA_WHATSAPP_API_VERSION is not set",
     );
+    expect(attempt).toThrow("PSA_CREDENTIAL_KEYS is not set");
     expect(attempt).not.toThrow("secret");
   });
 
@@ -1596,7 +1780,7 @@ describe("settings", () => {
       ).toThrow("PSA_BEDROCK_MODEL_ID must not be an application inference profile");
     });
 
-    test("in production Bedrock is not the stand-in, and the worker is still refused for its other two reasons", () => {
+    test("in production Bedrock is not the stand-in, and the worker is still refused for its other reason", () => {
       const real = {
         PSA_ENV: "production",
         PSA_DB_APP_URL: "postgres://psa_app:Zx81@db.internal/psa",
@@ -1604,7 +1788,7 @@ describe("settings", () => {
         PSA_WHATSAPP_APP_SECRET: "c0ffee",
         PSA_WHATSAPP_BASE_URL: "https://graph.facebook.com",
         PSA_WHATSAPP_API_VERSION: "v27.0",
-        PSA_WHATSAPP_ACCESS_TOKEN: "a-real-one",
+        PSA_CREDENTIAL_KEYS: "k1:abcdefghijklmnopqrstuvwxyz012345",
         PSA_PROMPT_CANARY: "Rk3v9QmT2xLp8WzA",
         PSA_MODEL_ADAPTER: "bedrock",
         PSA_BEDROCK_REGION: "us-east-1",
@@ -1628,11 +1812,11 @@ describe("settings", () => {
             return (error as { reasons?: string[] }).reasons;
           }
         })(),
-      ).toEqual(["logging-notice-writer", "shared-channel-credential"]);
+      ).toEqual(["logging-notice-writer"]);
     });
   });
 
-  test("in production no worker starts yet: it has one credential for every tenant (#165, #290)", () => {
+  test("in production no worker starts yet: its notices to staff are only written to the log; the one credential for every tenant is gone (#165, #290; M4 unit U9)", () => {
     const real = {
       PSA_ENV: "production",
       PSA_DB_APP_URL: "postgres://psa_app:Zx81@db.internal/psa",
@@ -1640,7 +1824,7 @@ describe("settings", () => {
       PSA_WHATSAPP_APP_SECRET: "c0ffee",
       PSA_WHATSAPP_BASE_URL: "https://graph.facebook.com",
       PSA_WHATSAPP_API_VERSION: "v27.0",
-      PSA_WHATSAPP_ACCESS_TOKEN: "a-real-one",
+      PSA_CREDENTIAL_KEYS: "k1:abcdefghijklmnopqrstuvwxyz012345",
       PSA_MODEL_ADAPTER: "stand-in-echo",
       PSA_PROMPT_CANARY: "Rk3v9QmT2xLp8WzA",
       // Email by SMTP: the log writer would be one more reason (ADR 0015).
@@ -1655,7 +1839,7 @@ describe("settings", () => {
     // Even with every value a real one. And the stand-in for the model is
     // refused on its own account (design note M3 U7, A2).
     expect(() => readConfig(real)).toThrow(
-      "worker: will not start in production: PSA_MODEL_ADAPTER names a stand-in for the model, which must never answer a customer; notices to staff are only written to the log, so nobody would be told of an emergency; the worker sends with one channel credential for every tenant, which is for development only",
+      "worker: will not start in production: PSA_MODEL_ADAPTER names a stand-in for the model, which must never answer a customer; notices to staff are only written to the log, so nobody would be told of an emergency",
     );
     // The scripted stand-in is a stand-in too, and refused in the same words.
     expect(() =>
@@ -1676,7 +1860,7 @@ describe("settings", () => {
           return (error as { reasons?: string[] }).reasons;
         }
       })(),
-    ).toEqual(["stand-in-model", "logging-notice-writer", "shared-channel-credential"]);
+    ).toEqual(["stand-in-model", "logging-notice-writer"]);
     // A canary left as the example file has it is a placeholder like any other.
     expect(() =>
       readConfig({ ...real, PSA_PROMPT_CANARY: "localonlycanary0000000000000000" }),
@@ -1684,11 +1868,24 @@ describe("settings", () => {
     expect(readConfig({ ...real, PSA_ENV: "development" }).environment).toBe("development");
     const attempt = () => readConfig({ ...complete, PSA_ENV: "production" });
     expect(attempt).toThrow("PSA_WHATSAPP_BASE_URL is not https://graph.facebook.com");
-    expect(() =>
-      readConfig({ ...real, PSA_WHATSAPP_ACCESS_TOKEN: "local-only-mock-token" }),
-    ).toThrow("PSA_WHATSAPP_ACCESS_TOKEN holds a placeholder from the example file");
-    expect(() =>
-      readConfig({ ...real, PSA_WHATSAPP_ACCESS_TOKEN: "local-only-mock-token" }),
-    ).not.toThrow("local-only-mock");
+    // K3: one placeholder secret in the list of keys refuses it; no secret is shown.
+    const mixed = `${real.PSA_CREDENTIAL_KEYS},k2:local-only-credential-key-0000000000000000`;
+    expect(() => readConfig({ ...real, PSA_CREDENTIAL_KEYS: mixed })).toThrow(
+      "PSA_CREDENTIAL_KEYS holds a placeholder from the example file",
+    );
+    expect(() => readConfig({ ...real, PSA_CREDENTIAL_KEYS: mixed })).not.toThrow(
+      "local-only-cred",
+    );
+    expect(() => readConfig({ ...real, PSA_CREDENTIAL_KEYS: mixed })).not.toThrow("abcdefgh");
+    // A list that is wrong stops the worker, naming the setting and what is wrong, never a secret.
+    for (const [value, problem] of [
+      [undefined, "worker: PSA_CREDENTIAL_KEYS is not set"],
+      ["k1:tooshort", "whose secret is shorter than 32 bytes"],
+      ["abcdefghijklmnopqrstuvwxyz012345", "that is not written id:secret"],
+    ] as const) {
+      const wrong = () => readConfig({ ...complete, PSA_CREDENTIAL_KEYS: value });
+      expect(wrong, problem).toThrow(problem);
+      expect(wrong).not.toThrow("abcdefgh");
+    }
   });
 });

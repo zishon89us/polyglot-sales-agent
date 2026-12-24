@@ -157,7 +157,7 @@ describe("the email settings", () => {
     PSA_WHATSAPP_APP_SECRET: "secret",
     PSA_WHATSAPP_BASE_URL: "http://127.0.0.1:4010",
     PSA_WHATSAPP_API_VERSION: "v27.0",
-    PSA_WHATSAPP_ACCESS_TOKEN: "token",
+    PSA_CREDENTIAL_KEYS: "k1:abcdefghijklmnopqrstuvwxyz012345",
     PSA_MODEL_ADAPTER: "stand-in-echo",
     PSA_PROMPT_CANARY: "canary0123456789",
   };

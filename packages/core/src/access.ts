@@ -14,6 +14,13 @@ export const INVITATION_EMAIL_JOB = "invitation-email";
  */
 export const CHANNEL_UNVERIFIED_JOB = "channel-unverified";
 export const CHANNEL_NUMBER_HELD_JOB = "channel-number-held";
+/**
+ * Why a message was not sent, when the fault is the tenant's stored
+ * credentials and no call was made (design note m4-u9, K17): none that
+ * are verified, or a stored value the worker cannot read.
+ */
+export const CREDENTIALS_UNVERIFIED = "credentials-unverified";
+export const CREDENTIALS_UNREADABLE = "credentials-unreadable";
 /** A tenant may enter credentials or ask for a check this many times in an hour (design note m4-u9, K12; the agent's figure, decisions row 74). The table's check (migration 0024, `channel_check_counts.calls`) holds the same number: a change here needs a migration. */
 export const CHANNEL_CHECKS_PER_HOUR = 10;
 /** A hint of a token, its last four characters, is kept only for a token at least this long (K14). */

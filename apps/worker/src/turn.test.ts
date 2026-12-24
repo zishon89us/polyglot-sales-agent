@@ -13,7 +13,6 @@ import {
   type LlmRequest,
   loadPrompt,
 } from "@polyglot-sales-agent/ai";
-import { MOCK_ACCESS_TOKEN } from "@polyglot-sales-agent/channel-mock";
 import {
   BATCH_MAX_MS,
   type BusinessProfile,
@@ -32,7 +31,13 @@ import {
   storeInbound,
   workOnce,
 } from "@polyglot-sales-agent/db";
-import { adopt, createTestDatabase, type TestDatabase } from "@polyglot-sales-agent/db/testing";
+import {
+  adopt,
+  createTestDatabase,
+  mockCredentials,
+  TEST_CREDENTIAL_KEYS,
+  type TestDatabase,
+} from "@polyglot-sales-agent/db/testing";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { createHandlers } from "./handlers.ts";
@@ -97,10 +102,8 @@ beforeAll(async () => {
       [`Salon ${key}`, pack],
     );
     tenant[key] = made.rows[0]?.id as string;
-    await administrator.query(
-      "INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id) VALUES ($1, 'mock', $2)",
-      [tenant[key], NUMBER[key]],
-    );
+    // With verified credentials for the mock channel: the worker sends with the tenant's own token.
+    await mockCredentials(appPool, tenant[key], NUMBER[key]);
     if (key !== "b") {
       await replaceProfile(app, tenant[key], SALON, { operator: "test" });
     }
@@ -296,7 +299,7 @@ function scripted(script: FakeStep[], tools: Record<string, TurnTool> = {}) {
     deliveryWaitMs: 0,
     app,
     channels: {},
-    accessToken: MOCK_ACCESS_TOKEN,
+    keys: TEST_CREDENTIAL_KEYS,
     report: (event, code) => reported.push(`${event} ${code}`),
     model,
   });
@@ -536,7 +539,7 @@ describe("a turn (sections 6 to 8)", () => {
       deliveryWaitMs: 0,
       app,
       channels: {},
-      accessToken: MOCK_ACCESS_TOKEN,
+      keys: TEST_CREDENTIAL_KEYS,
       model: {
         ...model,
         packs: {
@@ -559,7 +562,7 @@ describe("a turn (sections 6 to 8)", () => {
       deliveryWaitMs: 0,
       app,
       channels: {},
-      accessToken: MOCK_ACCESS_TOKEN,
+      keys: TEST_CREDENTIAL_KEYS,
       model: {
         ...model,
         packs: {
@@ -609,7 +612,7 @@ describe("a turn (sections 6 to 8)", () => {
       deliveryWaitMs: 0,
       app,
       channels: {},
-      accessToken: MOCK_ACCESS_TOKEN,
+      keys: TEST_CREDENTIAL_KEYS,
       model: {
         ...model,
         client: bounded(adapter, { record: () => Promise.reject(new Error("away")) }),
@@ -662,7 +665,7 @@ describe("a turn (sections 6 to 8)", () => {
       deliveryWaitMs: 0,
       app,
       channels: {},
-      accessToken: MOCK_ACCESS_TOKEN,
+      keys: TEST_CREDENTIAL_KEYS,
       model: { ...model, client },
     });
     expect(await turn(handlers)).toBe("done");

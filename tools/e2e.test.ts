@@ -87,7 +87,6 @@ beforeAll(async () => {
     PSA_WHATSAPP_VERIFY_TOKEN: "local-only-verify-value",
     PSA_WHATSAPP_BASE_URL: mockUrl,
     PSA_WHATSAPP_API_VERSION: "v27.0",
-    PSA_WHATSAPP_ACCESS_TOKEN: "local-only-mock-token",
     PSA_CREDENTIAL_KEYS: "dev:local-only-credential-key-0000000000000000",
     // The token the stand-in accepts, under the name the set-up script reads it by.
     PSA_DEMO_ACCESS_TOKEN: "local-only-mock-token",
@@ -581,7 +580,9 @@ describe("in production the programs themselves refuse (issue #165)", () => {
       event: "could-not-start",
       code: "not-for-production",
     });
-    expect(JSON.parse(worker.text).names).toContain("shared-channel-credential");
+    // The one channel credential for every tenant is gone (M4 unit U9); the key of each tenant's own is a placeholder here.
+    expect(JSON.parse(worker.text).names).toContain("PSA_CREDENTIAL_KEYS");
+    expect(JSON.parse(worker.text).names).toContain("logging-notice-writer");
     // The stand-in for the model is refused on its own account.
     expect(JSON.parse(worker.text).names).toContain("stand-in-model");
     expect(`${api.text}${worker.text}`).not.toMatch(/local-only|psa_app:|127\.0\.0\.1/);

@@ -1457,12 +1457,25 @@ M0 Inception met its exit criteria on 2026-11-16; see
   yet but its own test. About fifteen older fixtures, and the evals'
   runner, still make their account as the server's administrator;
   they move to the helpers when the worker needs verified credentials.
-- **Still to come in part one:** the worker sends with the tenant's
-  token and `PSA_WHATSAPP_ACCESS_TOKEN` goes (K17, K18, K21); a tenant
-  whose credentials are not verified is not answering, in the worker
-  and in what the API and `ops tenant list` show (D7, K16); the evals'
-  runner stores credentials; the scan of every output for a token
-  (E22). Part two, the daily check, waits for decisions row 74.
+- **M4 unit U9, part one, eighth slice: the worker sends with the
+  tenant's token** (#415; the note's K17 and section 6; case E17).
+  The message to send is picked together with its tenant's stored
+  credentials, and the worker opens the token with the deployment's
+  keys. An account with no verified credentials sends nothing
+  (`credentials-unverified`); a stored value under a key the worker
+  lacks sends nothing (`credentials-unreadable`); neither changes the
+  credentials or tells anybody. `PSA_WHATSAPP_ACCESS_TOKEN` and the
+  production rule about one credential for every tenant are gone; the
+  worker needs `PSA_CREDENTIAL_KEYS`, refuses a placeholder key in
+  production and names its key ids at start. The evals' runner and the
+  worker's fixtures store credentials by the product's own function.
+- **Still to come in part one:** a send the channel refuses for the
+  token unverifies the credentials (K18); a tenant whose credentials
+  are not verified is not answering, in the worker and in what the
+  API and `ops tenant list` show (D7, K16, K21): **until then such a
+  tenant's turn still runs and calls the model, and only its send
+  fails**; the scan of every output for a token (E22). Part two, the
+  daily check, waits for decisions row 74.
 
 ## Next
 
