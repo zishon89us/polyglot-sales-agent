@@ -1477,12 +1477,20 @@ M0 Inception met its exit criteria on 2026-11-16; see
   the account's: one audit row and one `channel-unverified` notice,
   which the worker already handles. A send held open while new
   credentials are stored changes nothing of the new ones.
-- **Still to come in part one:** a tenant whose credentials are not
-  verified is not answering, in the worker and in what the API and
-  `ops tenant list` show (D7, K16, K21): **until then such a tenant's
-  turn still runs and calls the model, and only its send fails**; the
-  scan of every output for a token (E22). Part two, the daily check,
-  waits for decisions row 74.
+- **M4 unit U9, part one, tenth slice: without verified credentials
+  a tenant is not answering** (#415; the note's D7, K16 and K21;
+  cases E15 and the rest of E18). The worker's test of "answering" is
+  now every required setting and verified credentials for the
+  tenant's channel: a customer's message to a tenant without them is
+  kept and marked, no model is called and nothing is queued; the mark
+  reads both again in its own transaction. `getTenant`, a save's
+  answer and `ops tenant list` say `channel-credentials` in what is
+  missing; `ops profile show` says it of the channel. The emergency
+  text and an opt-out's confirmation are not sent either: the first
+  is stored and fails as `credentials-unverified`, the second is not
+  queued.
+- **Still to come in part one:** the scan of every output for a token
+  (E22). Part two, the daily check, waits for decisions row 74.
 
 ## Next
 

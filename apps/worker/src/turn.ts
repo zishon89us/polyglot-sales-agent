@@ -28,6 +28,7 @@ import {
   type FixedTextSet,
   findEmergency,
   type HandoverReason,
+  isAnswering,
   LANGUAGE_UNKNOWN,
   MODEL_CALL_TIMEOUT_MS,
   MODEL_OUTPUT_TOKENS_MAX,
@@ -379,7 +380,7 @@ export async function runTurn(
     const now = clock?.();
     // No confirmation beside an emergency (nothing is queued before its
     // text), nor for a tenant that is not answering (US-C7, 6).
-    const confirms = !emergency && (await answering(app, tenantId)).settingsMissing.length === 0;
+    const confirms = !emergency && isAnswering(await answering(app, tenantId));
     taken = await takeConsent(
       app,
       tenantId,
@@ -605,7 +606,10 @@ async function turnItself(
     const unreadable = at.messages.some((message) => UNREADABLE_KINDS.includes(message.kind));
     const says = hasText || tapped || unreadable;
     // Asked once: steps 8 and 9 both turn on it.
-    let silent = (await answering(app, tenantId)).settingsMissing.length > 0;
+    // Not answering: a required setting is missing, or the tenant's channel
+    // credentials are not verified (design note m4-u9, D7 and K21): there
+    // would be nothing to send a reply with, so no model is called for one.
+    let silent = !isAnswering(await answering(app, tenantId));
     if (says && silent) {
       // Step 8: the customer said something to a tenant that is not
       // answering. The batch is marked, and the assistant does not come

@@ -589,8 +589,19 @@ export type RequiredSetting = (typeof REQUIRED_SETTINGS)[number];
 export interface Answering {
   /** The required settings that are not set. Set is not the same as open: hours with no period count. */
   readonly settingsMissing: readonly RequiredSetting[];
-  /** The tenant has a channel account, of any channel. Not that its credentials were verified. */
+  /** The tenant has a channel account, of any channel. */
   readonly channelConnected: boolean;
+  /**
+   * That account has credentials the channel last accepted (design note
+   * m4-u9, D7 and K16). Without them nothing can be sent, so the tenant
+   * is not answering. False with no account.
+   */
+  readonly credentialsVerified: boolean;
+}
+
+/** Whether a tenant is answering: every required setting set, and verified credentials for its channel. */
+export function isAnswering(state: Answering): boolean {
+  return state.settingsMissing.length === 0 && state.credentialsVerified;
 }
 
 /** A profile as the database's one query returns it. */

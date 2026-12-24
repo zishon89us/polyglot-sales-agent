@@ -375,8 +375,8 @@ settings of setup are read and changed; the save's own answer also
 carries `answering` and `missing`, read in its transaction; a setting
 that is not set is left out of what is read; the four later settings are
 refused by name until their units build them; `missing` holds `channel`
-while no number is connected, and the check of credentials joins it in
-U9.
+while no number is connected, and `channel-credentials` while one is and
+its credentials are not verified (M4 unit U9).
 
 **Channel credentials** (US-D6; built in M4 unit U9, design note
 `notes/m4-u9-channel-credentials.md`). `setChannelCredentials` checks them
@@ -391,8 +391,9 @@ an hour for a tenant: 429 with `Retry-After`. The 409 codes:
 the number), and for `checkChannel` `not-connected`. `checkChannel`
 answers the status; its `last_check_result` is `unreadable` when this
 deployment cannot read the stored value, and then nothing is changed.
-**Not yet:** credentials that are not verified do not stop a tenant
-from answering until the worker sends with them.
+A tenant whose credentials are not verified is not answering: its
+customers' messages are kept and marked, no model is called, and
+nothing is sent.
 
 **Deleting a service.** A service with bookings is deactivated, not deleted
 (data model). Both answer 204.

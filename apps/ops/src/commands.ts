@@ -150,8 +150,10 @@ owner invite
             With --owner-email, these commands also need PSA_DB_APP_URL.
 tenant list
             shows every tenant and whether it is answering; if it is not,
-            what it lacks: a setting, or "channel" for a tenant with no
-            number connected. It also needs PSA_DB_APP_URL.
+            what it lacks: a setting, "channel" for a tenant with no
+            number connected, or "channel-credentials" for one whose
+            credentials the channel has not accepted or has since refused.
+            It also needs PSA_DB_APP_URL.
 channel connect
             connects a receiving number to a tenant with the credentials the
             assistant sends with, so that messages to it reach that tenant
@@ -860,7 +862,15 @@ export function prepare(argv: readonly string[], readFile: FileReader): Prepared
             ? "settings to answer: complete"
             : `settings to answer: missing ${state.settingsMissing.join(", ")}`,
         );
-        output.out(`channel: ${state.channelConnected ? "connected" : "not connected"}`);
+        output.out(
+          `channel: ${
+            !state.channelConnected
+              ? "not connected"
+              : state.credentialsVerified
+                ? "connected, credentials verified"
+                : "connected, credentials not verified: not answering"
+          }`,
+        );
       },
       true,
     );

@@ -2476,8 +2476,9 @@ components:
             - notification_email
             - business_hours
             - channel
-            description: A required setting that is not set, or `channel` when no number is connected. Whether the
-              channel's credentials are verified joins this list in unit U9.
+            - channel-credentials
+            description: A required setting that is not set; `channel` when no number is connected;
+              `channel-credentials` when one is and its credentials are not verified.
         settings:
           $ref: '#/components/schemas/Settings'
       additionalProperties: false
@@ -2600,6 +2601,7 @@ components:
             - notification_email
             - business_hours
             - channel
+            - channel-credentials
       additionalProperties: false
       required:
       - settings

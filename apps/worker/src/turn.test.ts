@@ -520,6 +520,39 @@ describe("a turn (sections 6 to 8)", () => {
     expect(reported).toEqual(["turn-skipped not-answering"]);
   });
 
+  test.each([
+    ["the channel has refused", "verified_at = NULL, last_check_result = 'rejected'"],
+    [
+      "were never entered",
+      `business_account_id = NULL, credentials_encrypted = NULL, credentials_id = NULL,
+       token_hint = NULL, verified_at = NULL, last_check_at = NULL, last_check_result = NULL`,
+    ],
+  ])(
+    "K21: a tenant with every setting whose channel credentials %s is not answering: no call to the model, no reply, the batch marked (design note m4-u9, D7)",
+    async (_what, change) => {
+      await administrator.query(`UPDATE channel_accounts SET ${change} WHERE tenant_id = $1`, [
+        tenant.a,
+      ]);
+      try {
+        await arrives("hello");
+        const { adapter, handlers } = scripted([]);
+        expect(await turn(handlers)).toBe("done");
+        expect(adapter.calls).toEqual([]);
+        expect(await replies()).toEqual([]);
+        expect(await unhandled()).toBe(0);
+        expect(
+          await rows(
+            "SELECT received_while_not_answering AS marked FROM messages WHERE direction = 'inbound' AND body = 'hello'",
+          ),
+        ).toEqual([{ marked: true }]);
+        expect(await leaseFree()).toBe(true);
+        expect(reported).toEqual(["turn-skipped not-answering"]);
+      } finally {
+        await mockCredentials(appPool, tenant.a, NUMBER.a);
+      }
+    },
+  );
+
   test("R8: a tenant whose pack this deployment does not have: the job fails with unknown-pack, and no call is made", async () => {
     await arrives("hello", "c");
     const { adapter, handlers } = scripted([]);

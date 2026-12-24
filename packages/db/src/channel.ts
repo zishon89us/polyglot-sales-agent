@@ -27,6 +27,14 @@ import { enqueueJob } from "./jobs.ts";
 import { stamp } from "./sessions.ts";
 import { type Tx, withTenant } from "./tenant.ts";
 
+/**
+ * K16's test, as SQL over a tenant `t`: its account has verified
+ * credentials. One text for the worker's test of "answering", for where
+ * a batch is marked, and for what the API and `ops` show.
+ */
+export const VERIFIED =
+  "EXISTS (SELECT 1 FROM channel_accounts a WHERE a.tenant_id = t.id AND a.verified_at IS NOT NULL)";
+
 /** What a check found, as it is stored. */
 export type CheckResult = "ok" | "rejected" | "indeterminate";
 /** What made a result: an owner entering or asking, the command of ops, the daily check, or a send the channel refused for the token. */

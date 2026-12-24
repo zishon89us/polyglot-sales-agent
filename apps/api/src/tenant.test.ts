@@ -15,6 +15,7 @@ import { APP_ROLE, CROSS_ROLE, type Database, replaceProfile } from "@polyglot-s
 import {
   adopt,
   createTestDatabase,
+  mockCredentials,
   type SeededTenant,
   seedTenant,
   type TestDatabase,
@@ -56,6 +57,9 @@ beforeAll(async () => {
   const seeding = await database.client(CROSS_ROLE);
   a = await seedTenant(seeding, appPool, "a", "+15550100");
   b = await seedTenant(seeding, appPool, "b", "+15550101");
+  // Verified credentials for both: without them a tenant is not answering, whatever its settings (M4 unit U9).
+  await mockCredentials(appPool, a.tenantId, a.receivingNumberId);
+  await mockCredentials(appPool, b.tenantId, b.receivingNumberId);
   const hasher = scryptHasher({ ln: 4, r: 8, p: 1 });
   const hash = await hasher.hash(PASSWORD);
   await administrator.query("UPDATE users SET password_hash = $1", [hash]);
@@ -176,6 +180,38 @@ describe("reading the tenant", () => {
         template_languages: ["ar"],
       },
     });
+  });
+
+  test("E15: a tenant whose number is connected and whose credentials are not verified lacks `channel-credentials`, in what is read and in a save's answer, until they are verified (design note m4-u9, K16)", async () => {
+    await administrator.query(
+      "UPDATE channel_accounts SET verified_at = NULL, last_check_result = 'rejected' WHERE tenant_id = $1",
+      [a.tenantId],
+    );
+    try {
+      const owner = await signIn("owner-a@example.com");
+      expect(JSON.parse((await read(owner)).body)).toMatchObject({
+        answering: false,
+        missing: [
+          "currency",
+          "support_contact",
+          "notification_email",
+          "business_hours",
+          "channel-credentials",
+        ],
+      });
+      expect(JSON.parse((await save(owner, FOUR)).body)).toMatchObject({
+        answering: false,
+        missing: ["channel-credentials"],
+      });
+      // Another tenant's credentials are its own matter.
+      expect(
+        JSON.parse((await read(await signIn("owner-b@example.com"))).body).missing,
+      ).not.toContain("channel-credentials");
+      await mockCredentials(appPool, a.tenantId, a.receivingNumberId);
+      expect(JSON.parse((await read(owner)).body)).toMatchObject({ answering: true, missing: [] });
+    } finally {
+      await mockCredentials(appPool, a.tenantId, a.receivingNumberId);
+    }
   });
 
   test("A2: a tenant with no number connected lacks `channel` after its settings, and is another tenant's to nobody", async () => {

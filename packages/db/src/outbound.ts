@@ -34,7 +34,7 @@ import {
   TURN_CAP,
   UNCONFIRMED,
 } from "@polyglot-sales-agent/core";
-import { writeCheckResultIn } from "./channel.ts";
+import { VERIFIED, writeCheckResultIn } from "./channel.ts";
 import { type Database, poolOf } from "./connect.ts";
 import { applyConsent, type ConsentAct, type ConsentResult, type ConsentTell } from "./consent.ts";
 import {
@@ -686,10 +686,17 @@ export function takeConsent(
 /**
  * Step 8 of the order of checks (design note M3 U10c, section 2): the
  * batch reached a tenant that is not answering. In one transaction the
- * settings are read again, with the tenant's row held; if one is still
- * missing the batch is marked as dealt with, `said` as received while not
- * answering, and the lease is released. If none is missing nothing is
- * marked, the lease is kept, and the turn goes on.
+ * settings are read again, with the tenant's row held, and whether its
+ * channel credentials are verified (M4 unit U9, K16); if a setting is
+ * still missing or they are not, the batch is marked as dealt with,
+ * `said` as received while not answering, and the lease is released.
+ * Else nothing is marked, the lease is kept, and the turn goes on.
+ *
+ * **The account's row is not held.** Credentials refused a moment after
+ * this read leave the batch to be answered: the model is called, and the
+ * reply's send fails as `credentials-unverified`. Nothing is sent; the
+ * cost is one call, and one message that is not marked (Gate 4 of this
+ * slice, G5; accepted).
  */
 export function markNotAnswering(
   app: Database,
@@ -707,7 +714,8 @@ export function markNotAnswering(
     }
     const missing = await tx.query(
       `SELECT 1 FROM tenants t
-       WHERE t.id = $1 AND (${REQUIRED_SETTINGS.map((name) => `t.${name} IS NULL`).join(" OR ")})
+       WHERE t.id = $1 AND (${REQUIRED_SETTINGS.map((name) => `t.${name} IS NULL`).join(" OR ")}
+                            OR NOT ${VERIFIED})
        FOR SHARE`,
       [tenantId],
     );

@@ -19,6 +19,7 @@ import {
   adopt,
   createTestDatabase,
   MIGRATIONS_DIRECTORY,
+  mockCredentials,
   type SeededTenant,
   seedTenant,
   type TestDatabase,
@@ -142,7 +143,31 @@ describe("reading and saving", () => {
     });
     // The time zone was Asia/Riyadh already.
     expect(saved.changed).toEqual(["currency", "business_hours"]);
-    expect(saved.missing).toEqual(["support_contact", "notification_email"]);
+    // A tenant with no account lacks `channel`, last, and not the credentials of an account it does not have.
+    const none = (
+      await administrator.query<{ id: string }>(
+        `INSERT INTO tenants (name, pack, time_zone, default_language)
+         VALUES ('No number', 'booking', 'UTC', 'en') RETURNING id`,
+      )
+    ).rows[0]?.id as string;
+    expect((await readTenantSetup(app, none)).missing).toEqual([
+      "currency",
+      "support_contact",
+      "notification_email",
+      "business_hours",
+      "channel",
+    ]);
+    // The seeded account has no credentials: connected, and not verified (M4 unit U9, K16).
+    expect(saved.missing).toEqual(["support_contact", "notification_email", "channel-credentials"]);
+    await mockCredentials(pool, a.tenantId, a.receivingNumberId);
+    expect((await readTenantSetup(app, a.tenantId)).missing).toEqual([
+      "support_contact",
+      "notification_email",
+    ]);
+    await administrator.query(
+      "UPDATE channel_accounts SET verified_at = NULL, last_check_result = 'rejected' WHERE tenant_id = $1",
+      [a.tenantId],
+    );
     expect(saved.settings).toMatchObject({ currency: "PKR", business_hours: hours });
     expect(await readTenantSetup(app, a.tenantId)).toEqual({
       id: saved.id,
