@@ -277,6 +277,7 @@ describe("giving an invitation its link", () => {
       kind: "issued",
       email: NEW,
       tenantName: expect.any(String),
+      role: "owner",
       expiresAt: new Date(NOW.getTime() + INVITATION_LIFETIME_MS),
     });
     expect(INVITATION_LIFETIME_MS).toBe(604_800_000);

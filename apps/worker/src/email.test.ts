@@ -756,6 +756,19 @@ describe("an owner's invitation, sent (US-D10, 1)", () => {
     expect(await stored()).toBeNull();
   });
 
+  test("P19 (unit U10): the invitation says to manage to an owner and to work with to an agent, and nothing else differs", () => {
+    const owner = invitationEmail(NEW, "Noor Dental", linkOf(1), "owner");
+    const agent = invitationEmail(NEW, "Noor Dental", linkOf(1), "agent");
+    expect(owner.text.split("\n")[0]).toBe(
+      "You have been invited to manage Noor Dental on Polyglot Sales Agent.",
+    );
+    expect(agent.text.split("\n")[0]).toBe(
+      "You have been invited to work with Noor Dental on Polyglot Sales Agent.",
+    );
+    expect(agent.text.split("\n").slice(1)).toEqual(owner.text.split("\n").slice(1));
+    expect(agent.subject).toBe(owner.subject);
+  });
+
   test("W9: a tenant's name adds no header, no hidden mark and no encoded word to the subject", () => {
     const name = `Noor${String.fromCodePoint(0x0d, 0x0a)}Bcc: other@example.com${String.fromCodePoint(0x202e)} =?utf-8?q?x?=`;
     const email = invitationEmail(NEW, name, linkOf(1));

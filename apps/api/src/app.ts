@@ -14,6 +14,7 @@ import { type Hasher, scryptHasher } from "./password.ts";
 import { createApiServer, type ServerOptions } from "./server.ts";
 import { createSink } from "./sink.ts";
 import { registerTenant } from "./tenant.ts";
+import { registerUsers } from "./users.ts";
 import { registerWebhook } from "./webhook.ts";
 
 /** One line for the log: what happened, and a short code. Never anything of a request. */
@@ -95,6 +96,7 @@ export async function buildApi(options: ApiOptions): Promise<FastifyInstance> {
     });
     // The tenant's own routes need a session, so they are served only with signing in.
     await registerTenant(server, { app: options.app });
+    await registerUsers(server, { app: options.app });
     if (options.credentialKeys !== undefined) {
       await registerChannel(server, {
         app: options.app,

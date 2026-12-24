@@ -67,12 +67,19 @@ const PUBLIC: Readonly<Record<string, string>> = {
 /**
  * I6, section 5: for each route with an identifier in its path, how the
  * test calls it. Each case is run below with an identifier of another
- * tenant's and with one that is nobody's: one 404, the same body. Empty
- * until a unit adds such a route.
+ * tenant's and with one that is nobody's: one 404, the same body. The
+ * routes here are an owner's, so the test calls them as tenant a's owner.
  */
 const CROSS_TENANT: Readonly<
   Record<string, (other: SeededTenant) => Promise<{ theirs: string; body?: unknown }>>
-> = {};
+> = {
+  // M4 unit U10: another tenant's user is nobody (the note's P15).
+  "PATCH /api/v1/users/:userId": async (other) => ({
+    theirs: await ownerOf(other),
+    body: { role: "agent" },
+  }),
+  "DELETE /api/v1/users/:userId": async (other) => ({ theirs: await ownerOf(other) }),
+};
 
 /** G4: the one route the session's count never refuses. */
 const NEVER_LIMITED = "POST /api/v1/auth/sign-out";
@@ -228,6 +235,11 @@ beforeAll(async () => {
     "INSERT INTO users (tenant_id, email, password_hash, role) VALUES ($1, 'agent-a@example.com', $2, 'agent')",
     [a.tenantId, await hasher.hash(PASSWORD)],
   );
+  // And tenant a's owner can sign in with the same password, for the routes that take an identifier.
+  await administrator.query("UPDATE users SET password_hash = $2 WHERE email = $1", [
+    "owner-a@example.com",
+    await hasher.hash(PASSWORD),
+  ]);
   const cross = adopt(CROSS_ROLE, crossPool);
   // As `main.ts` builds it, with a channel that reaches nothing.
   api = await buildApi({
@@ -262,12 +274,21 @@ afterAll(async () => {
 });
 
 /** Signs the agent in, and answers the cookie and the forgery token. */
-async function signInAsAgent(): Promise<{ cookie: string; csrf: string }> {
+/** The identifier of a tenant's first user: its owner, as the seed made it. */
+async function ownerOf(tenant: SeededTenant): Promise<string> {
+  const found = await administrator.query<{ id: string }>(
+    "SELECT id FROM users WHERE tenant_id = $1 AND role = 'owner' ORDER BY created_at LIMIT 1",
+    [tenant.tenantId],
+  );
+  return found.rows[0]?.id as string;
+}
+const signInAsAgent = () => signInAs("agent-a@example.com");
+async function signInAs(email: string): Promise<{ cookie: string; csrf: string }> {
   const sent = await api.inject({
     method: "POST",
     url: "/api/v1/auth/sign-in",
     headers: { origin: ORIGIN, "content-type": "application/json" },
-    payload: JSON.stringify({ email: "agent-a@example.com", password: PASSWORD }),
+    payload: JSON.stringify({ email, password: PASSWORD }),
   });
   expect(sent.statusCode).toBe(200);
   const set = sent.headers["set-cookie"];
@@ -283,7 +304,7 @@ const filled = (path: string): string =>
 describe("the routes the API serves, and the OpenAPI file", () => {
   test("I1 to I7: every route is in the file with its role and its answers, the public ones are exactly the list, and none takes an identifier without a case", () => {
     expect(inventoryProblems(routes, spec(), CROSS_TENANT, PUBLIC)).toEqual([]);
-    // What is served today: the eight public routes, five for anybody signed in, and three for an owner.
+    // What is served today: the eight public routes, five for anybody signed in, and seven for an owner.
     expect(routes.map(key).sort()).toEqual(
       [
         ...Object.keys(PUBLIC),
@@ -295,6 +316,10 @@ describe("the routes the API serves, and the OpenAPI file", () => {
         "GET /api/v1/tenant/channel",
         "PUT /api/v1/tenant/channel",
         "POST /api/v1/tenant/channel/check",
+        "GET /api/v1/users",
+        "POST /api/v1/users",
+        "PATCH /api/v1/users/:userId",
+        "DELETE /api/v1/users/:userId",
       ].sort(),
     );
     expect(
@@ -303,8 +328,12 @@ describe("the routes the API serves, and the OpenAPI file", () => {
         .map(key)
         .sort(),
     ).toEqual([
+      "DELETE /api/v1/users/:userId",
+      "GET /api/v1/users",
       "PATCH /api/v1/tenant/settings",
+      "PATCH /api/v1/users/:userId",
       "POST /api/v1/tenant/channel/check",
+      "POST /api/v1/users",
       "PUT /api/v1/tenant/channel",
     ]);
   });
@@ -343,12 +372,12 @@ describe("the routes the API serves, and the OpenAPI file", () => {
         called += 1;
       }
     }
-    // Nine changes refused without an Origin; eight routes need a session, each called with none; three are an owner's.
-    expect(called).toBe(20);
+    // Twelve changes refused without an Origin; twelve routes need a session, each called with none; seven are an owner's.
+    expect(called).toBe(31);
   });
 
   test("I6: each route with an identifier answers another tenant's and nobody's alike, 404", async () => {
-    const agent = await signInAsAgent();
+    const agent = await signInAs("owner-a@example.com");
     for (const [name, make] of Object.entries(CROSS_TENANT)) {
       const [method, path] = name.split(" ") as ["GET", string];
       const given = await make(b);
@@ -370,8 +399,13 @@ describe("the routes the API serves, and the OpenAPI file", () => {
       expect(answers[0], name).toEqual(answers[1]);
       expect(answers[0]?.status, name).toBe(404);
     }
-    // None yet: the table is empty, and I6 above fails when a route with an identifier is served without a case.
-    expect(Object.keys(CROSS_TENANT)).toEqual([]);
+    // I1 to I7 above fail when a route with an identifier is served without a case here.
+    expect(Object.keys(CROSS_TENANT)).toHaveLength(2);
+    // And the other tenant's owner is as they were: neither call reached them.
+    const theirs = await administrator.query("SELECT role, removed_at FROM users WHERE id = $1", [
+      await ownerOf(b),
+    ]);
+    expect(theirs.rows).toEqual([{ role: "owner", removed_at: null }]);
   });
 
   test("O1 to O4: every operation in the file, built or not, has a role, its security and the answers the guard can give it", () => {
