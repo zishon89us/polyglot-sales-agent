@@ -31,7 +31,7 @@ The code is built in two parts, each its own pull request. **Part one**
 is everything but the daily check: storing, checking, sending, the
 refused send, the notice (sections 3 to 9). **Part two** is the daily
 check (section 10). Part one alone is safe to run: a token that dies
-is caught at the next send.
+is caught at the next send. Both are built.
 
 ## 2. What was read, and what is assumed
 
@@ -236,6 +236,40 @@ answer 401 with code 190 for a wrong token, as K9 expects.
 | F4 | An unreadable value: nothing changes, one alert, the next in 24 hours |
 | F5 | The start-up sweep: a verified account with no job gets one; one with a job gets no second; an unverified one gets none |
 | F6 | Storing twice in a row leaves, after both old jobs have run, one chain |
+
+**As built (part two), where it says more than the rules above:**
+
+- **K24's alert is raised at the sixth result in a row that could not
+  tell and at every one after it,** not once. The checks are then a day
+  apart, so that is one alert a day for as long as the channel does not
+  answer. It is so because the alert is queued by another role, after
+  the result is written: were it raised only at the sixth, a run that
+  failed between the two would be tried again as the seventh and the
+  alert lost.
+- **A refusal that is not a 401** (K8, `refused`) is one of those that
+  could not tell: half an hour later, and the operator's alert from the
+  sixth. The alert's words cover both: the channel did not answer, or
+  answered with something other than yes or no.
+- **The next check is not queued when one already waits for the tenant.**
+  A run that is tried again therefore does not start a second chain
+  (K27). The one that waits may be of credentials since replaced; it
+  ends at its run (K23), and the account is then without a check until
+  the store that replaced them queued its own, which it always has.
+- **K25's alert is queued before the next check is,** so a run that
+  fails between the two alerts twice and never queues twice.
+- **K26's job is due at once,** not a day later: nothing says when such
+  an account was last checked by anything but an owner.
+- **An account whose channel this worker does not have** ends its check
+  dead (`channel-unknown`), which alerts as any dead job does; the sweep
+  gives it a job again at the next start, which ends the same way.
+- **An unverified account keeps its chain** (K24: `rejected` queues the
+  next a day later), and an `ok` verifies it again with an audit row
+  whose `found` is `daily`. The sweep gives an unverified account
+  nothing (F5): if its chain is lost, entering credentials starts one.
+- **Not bounded, as H10 says:** the application role can queue
+  `channel-check` jobs for its own tenant. Each that names the
+  account's current credentials is one call to the channel and, from
+  the sixth that cannot tell, one alert; decisions row 74 (i) is open.
 
 ## 11. Threats
 

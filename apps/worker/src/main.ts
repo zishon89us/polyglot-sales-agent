@@ -16,6 +16,7 @@ import {
   DEFAULT_SEND_TIMEOUT_MS,
 } from "@polyglot-sales-agent/channel-whatsapp";
 import {
+  CHANNEL_CHECK_JOB,
   errorCode,
   FIXED_TEXTS_VERSION,
   logTo,
@@ -29,8 +30,10 @@ import {
   closeDatabase,
   databaseReady,
   openDatabase,
+  queueMissingChecks,
 } from "@polyglot-sales-agent/db";
 import { PACKS } from "@polyglot-sales-agent/packs-registry";
+import { channelCheckHandler } from "./channel-check.ts";
 import { readConfig } from "./config.ts";
 import { emailHandlers, senderOf } from "./email.ts";
 import { createHandlers } from "./handlers.ts";
@@ -181,7 +184,18 @@ try {
     },
   });
   // One record of every job the worker runs, for the queue and for the log's names.
-  const all = { ...handlers, ...emails };
+  const all = {
+    ...handlers,
+    ...emails,
+    [CHANNEL_CHECK_JOB]: channelCheckHandler({
+      app,
+      cross,
+      channels: { [whatsapp.name]: whatsapp },
+      keys: config.credentialKeys,
+    }),
+  };
+  // K26: an account whose credentials were stored before the daily check existed, or whose check ended dead, gets its job.
+  await queueMissingChecks(cross, app);
   await runWorker({
     cross,
     handlers: all,

@@ -92,7 +92,7 @@ constraints and again in the API.
 | `credentials_id` | A new identifier at every store of credentials. What a check found is written only if this is still the one that was checked |
 | `token_hint` | The token's last four characters, kept only for a token of 40 or more |
 | `verified_at`, `last_check_at`, `last_check_result` | `ok`, `rejected` or `indeterminate`. `verified_at` is null without credentials |
-| `indeterminate_run` | How many checks in a row could not tell. For the daily check, which is not built |
+| `indeterminate_run` | How many checks in a row could not tell. The daily check counts on it: from six, the next check is a day later and the operator is alerted (design note m4-u9, K24) |
 
 **The credentials are built in M4 unit U9** (migration 0024; design
 note `notes/m4-u9-channel-credentials.md`). **A tenant has at most one

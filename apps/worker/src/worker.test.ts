@@ -1432,7 +1432,11 @@ describe("the worker sends with the tenant's own token (design note m4-u9, K17; 
       ])
     ).rows[0];
   const notices = async () =>
-    (await administrator.query("SELECT type FROM jobs WHERE type LIKE 'channel-%'")).rows;
+    (
+      await administrator.query(
+        "SELECT type FROM jobs WHERE type LIKE 'channel-%' AND type <> 'channel-check'",
+      )
+    ).rows;
   /** Nothing the worker reported, queued or recorded holds a token, plain or as it is stored. */
   async function nothingOfAToken(): Promise<void> {
     const sealed = (
@@ -1597,7 +1601,7 @@ describe("a send the channel refuses for the token unverifies the credentials (d
   const notices = async () =>
     (
       await administrator.query(
-        "SELECT type, tenant_id, payload FROM jobs WHERE type LIKE 'channel-%' ORDER BY created_at",
+        "SELECT type, tenant_id, payload FROM jobs WHERE type LIKE 'channel-%' AND type <> 'channel-check' ORDER BY created_at",
       )
     ).rows;
   /** Tenant a's credentials hold a token the mock channel does not accept: its sends are answered `token-rejected`. */

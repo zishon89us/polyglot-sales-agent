@@ -16,6 +16,10 @@
 
 import { randomUUID } from "node:crypto";
 import {
+  CHANNEL_CHECK_AGAIN_MS,
+  CHANNEL_CHECK_EVERY_MS,
+  CHANNEL_CHECK_JOB,
+  CHANNEL_CHECK_RUN_LIMIT,
   CHANNEL_CHECKS_PER_HOUR,
   CHANNEL_NUMBER_HELD_JOB,
   CHANNEL_UNVERIFIED_JOB,
@@ -150,6 +154,14 @@ export function storeCredentials(
       return { kind: "number-held" };
     }
     await tx.query("RELEASE SAVEPOINT store_credentials");
+    // K23: the daily check of these credentials, and of no others. A job of the ones replaced ends at its next run.
+    await enqueueJob(tx, {
+      type: CHANNEL_CHECK_JOB,
+      tenantId,
+      payload: { accountId, credentialsId },
+      runAt: new Date(at),
+      runInMs: CHANNEL_CHECK_EVERY_MS,
+    });
     const numberChanged =
       existing !== undefined && existing.receiving_number_id !== given.receivingNumberId;
     await tx.query(
@@ -272,6 +284,8 @@ export interface ResultWritten {
   readonly applied: boolean;
   /** What became of `verified_at`, if it changed. */
   readonly changed?: "verified" | "unverified";
+  /** How many results in a row, this one included, could not tell (K24). Absent when nothing was written. */
+  readonly run?: number;
 }
 
 /** K15 inside a transaction the caller has open in the tenant's scope: for a send, the one that records the failed send (K18). */
@@ -295,16 +309,18 @@ export async function writeCheckResultIn(
     return { applied: false };
   }
   const at = await stamp(tx, now);
-  await tx.query(
+  const written = await tx.query<{ indeterminate_run: number }>(
     `UPDATE channel_accounts
      SET last_check_at = $2, last_check_result = $3,
          indeterminate_run = CASE WHEN $3 = 'indeterminate' THEN indeterminate_run + 1 ELSE 0 END,
          verified_at = CASE $3 WHEN 'ok' THEN coalesce(verified_at, $2::timestamptz)
                                WHEN 'rejected' THEN NULL
                                ELSE verified_at END
-     WHERE id = $1`,
+     WHERE id = $1
+     RETURNING indeterminate_run`,
     [checked.accountId, at, result],
   );
+  const run = written.rows[0]?.indeterminate_run ?? 0;
   const changed =
     result === "ok" && !before.verified
       ? "verified"
@@ -312,7 +328,7 @@ export async function writeCheckResultIn(
         ? "unverified"
         : undefined;
   if (changed === undefined) {
-    return { applied: true };
+    return { applied: true, run };
   }
   await tx.query(
     `INSERT INTO audit_log (tenant_id, action, subject_type, subject_id, actor_user_id, details)
@@ -334,7 +350,150 @@ export async function writeCheckResultIn(
       runAt: new Date(at),
     });
   }
-  return { applied: true, changed };
+  return { applied: true, changed, run };
+}
+
+/** What the daily check's run came to (K24). */
+export type DailyCheckOutcome =
+  /** The credentials have been replaced since, or the account is gone: nothing written, nothing queued (K23). */
+  | { readonly kind: "stale" }
+  | {
+      readonly kind: "recorded";
+      /** How long until the next check of these credentials. */
+      readonly nextInMs: number;
+      /** The channel has not been able to tell for `CHANNEL_CHECK_RUN_LIMIT` checks in a row or more: the caller alerts. */
+      readonly unreachable: boolean;
+    };
+
+/** The next daily check, unless one already waits for this tenant: a run that is tried again must not start a second chain. */
+async function queueNextCheck(
+  tx: Tx,
+  tenantId: string,
+  checked: { readonly accountId: string; readonly credentialsId: string },
+  at: string,
+  inMs: number,
+): Promise<void> {
+  // The job that is running now is not `queued`; one of replaced credentials that still waits ends at its run (K23),
+  // and the start-up sweep (K26) then gives the account its job again.
+  const waiting = await tx.query(
+    "SELECT 1 FROM jobs WHERE tenant_id = $1 AND type = $2 AND state = 'queued' LIMIT 1",
+    [tenantId, CHANNEL_CHECK_JOB],
+  );
+  if (waiting.rows.length === 0) {
+    await enqueueJob(tx, {
+      type: CHANNEL_CHECK_JOB,
+      tenantId,
+      payload: { accountId: checked.accountId, credentialsId: checked.credentialsId },
+      runAt: new Date(at),
+      runInMs: inMs,
+    });
+  }
+}
+
+/**
+ * K24: writes what the daily check found, as K15 writes any result, and
+ * queues the next check in the same transaction: a day later after `ok`
+ * or `rejected`; half an hour later after one that could not tell, and a
+ * day later from the sixth of those in a row.
+ */
+export function recordDailyCheck(
+  app: Database,
+  tenantId: string,
+  checked: { readonly accountId: string; readonly credentialsId: string },
+  result: CheckResult,
+  now?: Date,
+): Promise<DailyCheckOutcome> {
+  return withTenant(poolOf(app), tenantId, async (tx): Promise<DailyCheckOutcome> => {
+    const written = await writeCheckResultIn(
+      tx,
+      tenantId,
+      checked,
+      result,
+      "daily",
+      undefined,
+      now,
+    );
+    if (!written.applied) {
+      return { kind: "stale" };
+    }
+    const unreachable = result === "indeterminate" && (written.run ?? 0) >= CHANNEL_CHECK_RUN_LIMIT;
+    const nextInMs =
+      result === "indeterminate" && !unreachable ? CHANNEL_CHECK_AGAIN_MS : CHANNEL_CHECK_EVERY_MS;
+    await queueNextCheck(tx, tenantId, checked, await stamp(tx, now), nextInMs);
+    return { kind: "recorded", nextInMs, unreachable };
+  });
+}
+
+/**
+ * K25: the stored value could not be read by this deployment. Nothing of
+ * the account changes; the next check is a day later, if the credentials
+ * are still these. False when they are not: the chain ends.
+ */
+export function deferDailyCheck(
+  app: Database,
+  tenantId: string,
+  checked: { readonly accountId: string; readonly credentialsId: string },
+  now?: Date,
+): Promise<boolean> {
+  return withTenant(poolOf(app), tenantId, async (tx) => {
+    const held = await tx.query(
+      `SELECT 1 FROM channel_accounts
+       WHERE id = $1 AND tenant_id = $2 AND credentials_id = $3 FOR NO KEY UPDATE`,
+      [checked.accountId, tenantId, checked.credentialsId],
+    );
+    if (held.rows.length === 0) {
+      return false;
+    }
+    await queueNextCheck(tx, tenantId, checked, await stamp(tx, now), CHANNEL_CHECK_EVERY_MS);
+    return true;
+  });
+}
+
+/**
+ * K26: gives a daily check to each verified account that has none
+ * waiting or running, as when credentials were stored before the daily
+ * check existed, or a check's job ended dead. The tenants are listed by
+ * the cross-tenant role; each account is read, and its job queued, by
+ * the application role in that tenant's scope, which alone reads
+ * `verified_at` and `credentials_id`. Returns how many were queued.
+ */
+export async function queueMissingChecks(
+  cross: Database,
+  app: Database,
+  now?: Date,
+): Promise<number> {
+  const tenants = await poolOf(cross).query<{ id: string }>("SELECT id FROM tenants ORDER BY id");
+  let queued = 0;
+  for (const { id: tenantId } of tenants.rows) {
+    queued += await withTenant(poolOf(app), tenantId, async (tx) => {
+      // The account is held, so a store or another worker's sweep goes before or after this, not between.
+      const account = await tx.query<{ id: string; credentials_id: string }>(
+        `SELECT id, credentials_id FROM channel_accounts
+         WHERE tenant_id = $1 AND verified_at IS NOT NULL AND credentials_id IS NOT NULL
+         FOR NO KEY UPDATE`,
+        [tenantId],
+      );
+      const row = account.rows[0];
+      if (row === undefined) {
+        return 0;
+      }
+      const has = await tx.query(
+        "SELECT 1 FROM jobs WHERE tenant_id = $1 AND type = $2 AND state IN ('queued', 'running') LIMIT 1",
+        [tenantId, CHANNEL_CHECK_JOB],
+      );
+      if (has.rows.length > 0) {
+        return 0;
+      }
+      await enqueueJob(tx, {
+        type: CHANNEL_CHECK_JOB,
+        tenantId,
+        payload: { accountId: row.id, credentialsId: row.credentials_id },
+        ...(now === undefined ? {} : { runAt: now }),
+      });
+      return 1;
+    });
+  }
+  return queued;
 }
 
 /**

@@ -1513,7 +1513,7 @@ M0 Inception met its exit criteria on 2026-11-16; see
   nothing of it to search. A piece of a token shorter than the ones
   searched for, or a token transformed some other way, would not be
   found.
-- **Part one of U9 is built.** Rows 74 (h) to (j) are open.
+- **U9 is built, both parts.** Rows 74 (h) to (j) are open.
 - **M4 unit U18, first part: the setup page, design only** (US-D6's
   screen; `design/notes/m4-u18a-setup-page.md`; decisions row 76).
   One page, `/setup`: the tenant's state and what is missing, the
@@ -1539,6 +1539,19 @@ M0 Inception met its exit criteria on 2026-11-16; see
   refuses at a check with another status stays verified until a send
   is refused as the token's. The body of such an answer is not read,
   so an error code 190 under a 400 is not seen at a check.
+- **M4 unit U9, part two: the daily check** (#415; the note's K23 to
+  K27, cases F1 to F6). Storing credentials queues a check of them a
+  day later. The worker asks the channel, writes the result as any
+  check's and queues the next: a day later after a yes or a no, half
+  an hour later after one that could not tell, and a day later with
+  an alert to the operator from the sixth of those in a row. A stored
+  value the worker cannot read alerts the operator and changes
+  nothing. At its start the worker gives a check to each verified
+  account that has none. **Not the note's words exactly:** the alert
+  is raised at the sixth and at each one after, once a day, not once
+  (the note's "As built" says why). **Not bounded:** how many checks
+  the application's own role could queue for its tenant (decisions
+  row 74 (i)).
 
 ## Next
 

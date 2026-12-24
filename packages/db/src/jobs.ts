@@ -350,6 +350,10 @@ export type AlertSubject =
   | { readonly kind: "channel-unverified"; readonly tenantId: string }
   /** A tenant entered working credentials for a number another tenant holds. */
   | { readonly kind: "number-held"; readonly tenantId: string }
+  /** The daily check could not tell for six checks in a row or more (K24). */
+  | { readonly kind: "channel-unreachable"; readonly tenantId: string }
+  /** The daily check met a stored value this deployment cannot read (K25). */
+  | { readonly kind: "credentials-unreadable"; readonly tenantId: string }
   | { readonly kind: "unknown" };
 
 const ALERT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -361,6 +365,8 @@ export async function alertSubject(db: Database, job: Job): Promise<AlertSubject
     unparsedEventId?: unknown;
     unverifiedTenantId?: unknown;
     numberHeldTenantId?: unknown;
+    unreachableTenantId?: unknown;
+    unreadableTenantId?: unknown;
   };
   if (typeof payload.jobId === "string" && ALERT_ID.test(payload.jobId)) {
     const found = await poolOf(db).query<{ type: string; last_error: string | null }>(
@@ -395,6 +401,15 @@ export async function alertSubject(db: Database, job: Job): Promise<AlertSubject
   if (typeof payload.numberHeldTenantId === "string" && ALERT_ID.test(payload.numberHeldTenantId)) {
     return { kind: "number-held", tenantId: payload.numberHeldTenantId };
   }
+  if (
+    typeof payload.unreachableTenantId === "string" &&
+    ALERT_ID.test(payload.unreachableTenantId)
+  ) {
+    return { kind: "channel-unreachable", tenantId: payload.unreachableTenantId };
+  }
+  if (typeof payload.unreadableTenantId === "string" && ALERT_ID.test(payload.unreadableTenantId)) {
+    return { kind: "credentials-unreadable", tenantId: payload.unreadableTenantId };
+  }
   return { kind: "unknown" };
 }
 
@@ -402,6 +417,8 @@ export async function alertSubject(db: Database, job: Job): Promise<AlertSubject
 const CHANNEL_ALERT_KEY = {
   "channel-unverified": "unverifiedTenantId",
   "number-held": "numberHeldTenantId",
+  "channel-unreachable": "unreachableTenantId",
+  "credentials-unreadable": "unreadableTenantId",
 } as const;
 
 /**

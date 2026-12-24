@@ -79,7 +79,7 @@ const audit = async (tenantId: string) =>
 const notices = async () =>
   (
     await administrator.query(
-      "SELECT type, tenant_id, payload FROM jobs WHERE type LIKE 'channel-%' ORDER BY created_at, id",
+      "SELECT type, tenant_id, payload FROM jobs WHERE type LIKE 'channel-%' AND type <> 'channel-check' ORDER BY created_at, id",
     )
   ).rows;
 
@@ -422,12 +422,12 @@ describe("writing what a check found (K15)", () => {
 
   test("E12: rejected empties verified, with one audit row and one notice; ok sets it again with one audit row and no notice; ok twice writes nothing more; indeterminate writes the time and the result and counts, and nothing else", async () => {
     const checked = await stored();
-    expect(await writeCheckResult(app, a.tenantId, checked, "ok", "asked", owner)).toEqual({
+    expect(await writeCheckResult(app, a.tenantId, checked, "ok", "asked", owner)).toMatchObject({
       applied: true,
     });
     expect(await audit(a.tenantId)).toEqual([]);
 
-    expect(await writeCheckResult(app, a.tenantId, checked, "rejected", "daily")).toEqual({
+    expect(await writeCheckResult(app, a.tenantId, checked, "rejected", "daily")).toMatchObject({
       applied: true,
       changed: "unverified",
     });
@@ -448,12 +448,12 @@ describe("writing what a check found (K15)", () => {
       { type: "channel-unverified", tenant_id: a.tenantId, payload: checked },
     ]);
     // Rejected again: already unverified, so no second row and no second notice.
-    expect(await writeCheckResult(app, a.tenantId, checked, "rejected", "send")).toEqual({
+    expect(await writeCheckResult(app, a.tenantId, checked, "rejected", "send")).toMatchObject({
       applied: true,
     });
     expect(await notices()).toHaveLength(1);
 
-    expect(await writeCheckResult(app, a.tenantId, checked, "ok", "asked", owner)).toEqual({
+    expect(await writeCheckResult(app, a.tenantId, checked, "ok", "asked", owner)).toMatchObject({
       applied: true,
       changed: "verified",
     });
@@ -469,7 +469,7 @@ describe("writing what a check found (K15)", () => {
       const at = new Date(`2027-01-0${run}T08:00:00Z`);
       expect(
         await writeCheckResult(app, a.tenantId, checked, "indeterminate", "daily", undefined, at),
-      ).toEqual({ applied: true });
+      ).toMatchObject({ applied: true });
       expect(await account(a.tenantId)).toMatchObject({
         verified_at: verifiedAt,
         last_check_at: at,
@@ -505,7 +505,7 @@ describe("writing what a check found (K15)", () => {
         undefined,
         times[1],
       ),
-    ).toEqual({ applied: true });
+    ).toMatchObject({ applied: true });
     expect(await account(a.tenantId)).toMatchObject({
       verified_at: null,
       last_check_at: times[1],
@@ -514,7 +514,7 @@ describe("writing what a check found (K15)", () => {
     });
     expect(
       await writeCheckResult(app, a.tenantId, checked, "rejected", "daily", undefined, times[2]),
-    ).toEqual({ applied: true });
+    ).toMatchObject({ applied: true });
     expect(await account(a.tenantId)).toMatchObject({
       verified_at: null,
       last_check_at: times[2],
@@ -526,7 +526,7 @@ describe("writing what a check found (K15)", () => {
 
     expect(
       await writeCheckResult(app, a.tenantId, checked, "ok", "asked", owner, times[3]),
-    ).toEqual({ applied: true, changed: "verified" });
+    ).toMatchObject({ applied: true, changed: "verified" });
     expect(await account(a.tenantId)).toMatchObject({
       verified_at: times[3],
       last_check_at: times[3],
