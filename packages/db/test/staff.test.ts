@@ -6,7 +6,14 @@ import { createHash } from "node:crypto";
 import { INVITATION_EMAIL_JOB, INVITATION_LIFETIME_MS } from "@polyglot-sales-agent/core";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import { APP_ROLE, CROSS_ROLE, type Database, inviteOwner, issueLink } from "../src/index.ts";
+import {
+  APP_ROLE,
+  CROSS_ROLE,
+  type Database,
+  inviteOwner,
+  inviteOwnerAsOperator,
+  issueLink,
+} from "../src/index.ts";
 import {
   adopt,
   createTestDatabase,
@@ -19,6 +26,8 @@ let database: TestDatabase;
 let pool: pg.Pool;
 let app: Database;
 let administrator: pg.Client;
+let crossPool: pg.Pool;
+let cross: Database;
 let a: SeededTenant;
 let b: SeededTenant;
 
@@ -31,13 +40,16 @@ beforeAll(async () => {
   pool = new pg.Pool({ connectionString: database.url(APP_ROLE), max: 6 });
   app = adopt(APP_ROLE, pool);
   administrator = await database.administrator();
-  const cross = await database.client(CROSS_ROLE);
-  a = await seedTenant(cross, pool, "a", "+15550100");
-  b = await seedTenant(cross, pool, "b", "+15550101");
+  crossPool = new pg.Pool({ connectionString: database.url(CROSS_ROLE), max: 2 });
+  cross = adopt(CROSS_ROLE, crossPool);
+  const seeding = await database.client(CROSS_ROLE);
+  a = await seedTenant(seeding, pool, "a", "+15550100");
+  b = await seedTenant(seeding, pool, "b", "+15550101");
 }, 30_000);
 
 afterAll(async () => {
   await pool.end();
+  await crossPool.end();
   await database.drop();
 });
 
@@ -161,14 +173,24 @@ describe("inviting an owner", () => {
     expect(await jobs()).toEqual([]);
   });
 
-  test("I5: another tenant's address is refused by name, and nothing of the try is kept", async () => {
-    expect(await inviteOwner(app, a.tenantId, "owner-b@example.com", NOW)).toEqual({
-      kind: "address-taken",
-    });
+  test("I5 (since migration 0026): the command of ops is told that an address has an account with another tenant, and nothing of the try is kept; an address another tenant has only invited is invited here too", async () => {
+    expect(await inviteOwnerAsOperator(cross, app, a.tenantId, "owner-b@example.com", NOW)).toEqual(
+      { kind: "address-taken" },
+    );
+    expect(await users("owner-b@example.com")).toMatchObject([{ tenant_id: b.tenantId }]);
+    expect(await jobs()).toEqual([]);
+
     await inviteOwner(app, b.tenantId, NEW, NOW);
-    expect(await inviteOwner(app, a.tenantId, NEW, NOW)).toEqual({ kind: "address-taken" });
-    expect(await users(NEW)).toMatchObject([{ tenant_id: b.tenantId }]);
-    expect((await jobs()).map((job) => job.tenant_id)).toEqual([b.tenantId]);
+    expect(await inviteOwnerAsOperator(cross, app, a.tenantId, NEW, NOW)).toMatchObject({
+      kind: "invited",
+      again: false,
+    });
+    expect((await users(NEW)).map((row) => row.tenant_id).sort()).toEqual(
+      [a.tenantId, b.tenantId].sort(),
+    );
+    expect((await jobs()).map((job) => job.tenant_id).sort()).toEqual(
+      [a.tenantId, b.tenantId].sort(),
+    );
   });
 
   test("I6: a tenant that does not exist", async () => {
@@ -209,11 +231,13 @@ describe("inviting an owner", () => {
         if (same) {
           expect(result).toMatchObject({ kind: "invited", again: true });
           expect((await tokens(NEW)).length).toBe(1);
+          expect((await users(NEW)).length).toBe(1);
         } else {
-          expect(result).toEqual({ kind: "address-taken" });
-          expect(await tokens(NEW)).toEqual([]);
+          // Since migration 0026 another tenant's invitation of the address is nothing to wait for or meet.
+          expect(result).toMatchObject({ kind: "invited", again: false });
+          expect((await tokens(NEW)).length).toBe(1);
+          expect((await users(NEW)).length).toBe(2);
         }
-        expect((await users(NEW)).length).toBe(1);
       } finally {
         await other.query("ROLLBACK").catch(() => undefined);
         await other.end();

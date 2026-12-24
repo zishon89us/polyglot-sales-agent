@@ -142,7 +142,7 @@ characters" under it from the start)
 | --- | --- |
 | No token of the right form in the address; or 422 naming `token` | "This link is not complete. Open it again from the email." No form |
 | 204 | "Your password is set." and a link to `/sign-in`. For a reset also: "Every device that was signed in has been signed out." |
-| 410 `link-invalid` | "This link can no longer be used. It may have been used already, be too old, or have been replaced by a newer one. If you have just set a password here, sign in." with a link to `/sign-in`. For a reset, also a link to `/forgot`; for an invitation, "Otherwise ask whoever invited you for a new one." |
+| 410 `link-invalid` | "This link can no longer be used. It may have been used already, be too old, or have been replaced by a newer one. If you have just set a password here, sign in." with a link to `/sign-in`. For a reset, also a link to `/forgot`; for an invitation, "Otherwise ask whoever invited you for a new one.", and before "If you have just": "; or this email address already has an account here with another business" (unit U10's P1: an invitation has that fourth reason) |
 | 422 naming `password` | "A password is at least 12 characters, and not extremely long." |
 
 The figures in the sentences (12 characters, 15 minutes, one hour) are

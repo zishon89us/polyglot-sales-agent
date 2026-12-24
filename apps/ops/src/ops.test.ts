@@ -1948,6 +1948,10 @@ describe("an owner's invitation (US-D10, 1; M4 unit U3)", () => {
     await ops(...CREATE, "--owner-email", OWNER, "--as", "Zeeshan");
     await added();
     lines = [];
+    // The first owner has accepted: since migration 0026 only an address with an account elsewhere is refused.
+    await administrator.query("UPDATE users SET password_hash = $1", [
+      "$scrypt$ln=16,r=8,p=2$b3RoZXItc2FsdA$b3RoZXItaGFzaC1sb2NhbC1vbmx5",
+    ]);
     const failed = await ops(...CREATE, "--owner-email", OWNER, "--as", "Zeeshan").catch(
       (error: unknown) => error as { code: string; message: string },
     );

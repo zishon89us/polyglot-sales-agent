@@ -1514,6 +1514,18 @@ M0 Inception met its exit criteria on 2026-11-16; see
   searched for, or a token transformed some other way, would not be
   found.
 - **U9 is built, both parts.** Rows 74 (h) to (j) are open.
+- **M4 unit U10, first slice: which addresses are unique** (#416; the
+  note's P1, P2, P8 and P13; decisions row 75 (a) and (b), answered
+  2026-12-24). Migration 0026: an address is unique among users who
+  have a password, and within a tenant; the table's check is the rule
+  the code writes to; a tenant keeps an owner who can sign in. An
+  invitation is now always written, and a second account is refused
+  when the invited person sets a password: the link is answered as
+  one that cannot be used and is not spent. A user is found by
+  address only if they can sign in. The operator's commands still say
+  when an address has an account elsewhere. US-D10's criterion 2 and
+  the invitation page's sentence say the new case. **Not built:** the
+  four routes for an owner, the limits and the list (the next slice).
 - **M4 unit U18, first part: the setup page, design only** (US-D6's
   screen; `design/notes/m4-u18a-setup-page.md`; decisions row 76).
   One page, `/setup`: the tenant's state and what is missing, the

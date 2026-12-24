@@ -24,7 +24,7 @@ export type InviteOwnerResult =
   | { readonly kind: "has-account" }
   /** The address is a user of this tenant who is not an owner. */
   | { readonly kind: "not-an-owner" }
-  /** The address is a user of another tenant. */
+  /** The address has an account with another tenant. Only `inviteOwnerAsOperator` answers this. */
   | { readonly kind: "address-taken" }
   /** No such tenant. */
   | { readonly kind: "no-tenant" };
@@ -64,9 +64,10 @@ export function inviteOwner(
     let known = await own();
     let userId = known?.id ?? "";
     if (known === undefined) {
-      // Another tenant's user of that address is not seen above, and is
-      // met here as the index's refusal; so is this tenant's own, written
-      // by an invitation that ran at the same moment, which is then seen.
+      // This tenant's own user of that address, written by an invitation
+      // that ran at the same moment, is met here as the index's refusal
+      // and then seen. Another tenant's user of it is no refusal since
+      // migration 0026: an invitation is written whatever is so elsewhere.
       await tx.query("SAVEPOINT invite_owner");
       try {
         const made = await tx.query<{ id: string }>(
@@ -76,13 +77,14 @@ export function inviteOwner(
         userId = made.rows[0]?.id as string;
       } catch (error) {
         const refused = error as { code?: unknown; constraint?: unknown };
-        if (refused.code !== "23505" || refused.constraint !== "users_one_address") {
+        if (refused.code !== "23505" || refused.constraint !== "users_one_address_in_a_tenant") {
           throw error;
         }
         await tx.query("ROLLBACK TO SAVEPOINT invite_owner");
         known = await own();
         if (known === undefined) {
-          return { kind: "address-taken" } as const;
+          // The index refused a row that is then not there: removed in between. The caller may try again.
+          throw error;
         }
         userId = known.id;
       }
@@ -118,6 +120,33 @@ export function inviteOwner(
     });
     return { kind: "invited", userId, tokenId, again } as const;
   });
+}
+
+/**
+ * `inviteOwner` for the commands of ops, which alone are told when an
+ * address has an account with another tenant (ADR 0008; design note
+ * m4-u10, P1): without this whoever runs the service could
+ * give a new tenant a first owner who can never accept. The look is the
+ * cross-tenant role's and comes first, outside the invitation's
+ * transaction: an account made between the two is met when the person
+ * accepts, as for anybody.
+ */
+export async function inviteOwnerAsOperator(
+  cross: Database,
+  app: Database,
+  tenantId: string,
+  email: string,
+  now?: Date,
+): Promise<InviteOwnerResult> {
+  const elsewhere = await poolOf(cross).query(
+    `SELECT 1 FROM users
+     WHERE email = $1 AND removed_at IS NULL AND has_password AND tenant_id <> $2`,
+    [email, tenantId],
+  );
+  if (elsewhere.rows.length > 0) {
+    return { kind: "address-taken" };
+  }
+  return inviteOwner(app, tenantId, email, now);
 }
 
 export type IssueLinkResult =

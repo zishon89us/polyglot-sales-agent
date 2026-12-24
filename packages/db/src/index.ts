@@ -199,6 +199,7 @@ export {
   type InviteOwnerResult,
   type IssueLinkResult,
   inviteOwner,
+  inviteOwnerAsOperator,
   issueLink,
 } from "./staff.ts";
 export { type Tx, withTenant } from "./tenant.ts";

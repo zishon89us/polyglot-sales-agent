@@ -230,7 +230,9 @@ describe("as tenant A, tenant B's rows cannot be read or changed", () => {
          FROM ${table} src LIMIT 1`,
         [b.tenantId, column],
       );
-      expect(insert, `${table}: insert of a row for B`).toBe(REFUSED);
+      // `users` has a generated column (migration 0026), which a whole row cannot be written to: that
+      // refusal comes before the privilege's. A row for B written column by column is `users.test.ts`'s.
+      expect(insert, `${table}: insert of a row for B`).toBe(table === "users" ? "428C9" : REFUSED);
 
       const move = await asA(`UPDATE ${table} SET ${column} = $1`, [b.tenantId]);
       expect(move, `${table}: moving A's rows to B`).toBe(REFUSED);
@@ -580,7 +582,7 @@ describe("privileges", () => {
     expect(lookups.rows).toEqual([
       { t: "auth_tokens", held: "SELECT", columns: "id,tenant_id,token_hash" },
       { t: "user_sessions", held: "SELECT", columns: "id,session_id_hash,tenant_id" },
-      { t: "users", held: "SELECT", columns: "email,id,removed_at,tenant_id" },
+      { t: "users", held: "SELECT", columns: "email,has_password,id,removed_at,tenant_id" },
     ]);
     // A tenant's channel (migration 0024). The application role never chooses an
     // account's time, and of an account that exists never changes whose it is or its

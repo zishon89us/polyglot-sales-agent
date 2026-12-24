@@ -117,7 +117,11 @@ export function messageFor(page: Page, answer: Answer, sendsToken = false): Mess
   if (page === "reset" || page === "invitation") {
     if (status === 410 && code === "link-invalid") {
       return {
-        text: `This link can no longer be used. It may have been used already, be too old, or have been replaced by a newer one. If you have just set a password here, sign in.${page === "invitation" ? " Otherwise ask whoever invited you for a new one." : ""}`,
+        // An invitation has one more reason (design note m4-u10, P1): one address signs in to one business.
+        text:
+          page === "invitation"
+            ? "This link can no longer be used. It may have been used already, be too old, or have been replaced by a newer one; or this email address already has an account here with another business. If you have just set a password here, sign in. Otherwise ask whoever invited you for a new one."
+            : "This link can no longer be used. It may have been used already, be too old, or have been replaced by a newer one. If you have just set a password here, sign in.",
         links: page === "reset" ? ["sign-in", "forgot"] : ["sign-in"],
         noForm: true,
       };

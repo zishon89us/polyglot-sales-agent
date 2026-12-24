@@ -102,7 +102,7 @@ criterion 3).
 | 409 | `number-held` | The channel accepted the credentials, and another tenant here has the number; nothing was stored |
 | 409 | `not-connected` | `checkChannel` with no credentials stored |
 | 409 | `key-reused` | The idempotency key was used before with a different request |
-| 410 | `link-invalid` | An invitation or reset link is used, expired or unknown. One answer for all three |
+| 410 | `link-invalid` | An invitation or reset link is used, expired or unknown; or, for an invitation, the address already has an account with another tenant (M4 unit U10's P1). One answer for all four |
 | 413 | `too-large` | Webhook only |
 | 422 | `validation-failed` | A value is missing or outside its range |
 | 503 | `busy` | Too many passwords are being checked at once, or a row was waited for too long. `Retry-After` says how long to wait. Nothing the request asked for was done; a sign-in cut short this way may have left its entry in the audit log |
@@ -260,7 +260,9 @@ Decided in ADR 0008; gaps found by the threat model are in #156.
 - `acceptInvitation` and `confirmPasswordReset` take the token as the
   link carries it (43 characters) and a password of 12 characters or
   more; 410 `link-invalid` is one answer for every link that cannot be
-  used, and no password is hashed for one. Neither signs anybody in. No
+  used, and no password is hashed for one, but for an invitation whose
+  address has an account with another tenant: that is met only when the
+  password is stored, and the link is not spent by it. Neither signs anybody in. No
   limit by source applies to them: a token cannot be guessed, and a
   wrong one costs a lookup and no hash.
 - `requestPasswordReset` answers 202 before anybody is looked up; what

@@ -180,6 +180,28 @@ unless the acceptance has committed. The safe side.
 | Q6 | Two requests at once leave no owner | The trigger takes a lock for the tenant; V12 | — |
 | Q7 | A business invites another's future user first, perhaps under a name that looks like the other's, and the person accepts the wrong one | Either invitation can be accepted; the email names the business | **The person then cannot accept the right one, and has no way out by themselves:** an agent cannot leave a tenant, and the operator has no command that removes a user. Recovery is the wrong business's owner removing them, or the operator by hand in the database. This is no worse than today, when the wrong invitation would block the right one outright |
 
+## 5a. As built, first slice: the address rule
+
+Built before the routes, in its own pull request, after the maintainer's
+yes to decisions row 75 (a) and (b) on 2026-12-24: migration 0026 (P1's
+two indexes, `has_password`, P2's check, P13's trigger), finding a user
+by address, accepting a link, and the operator's commands.
+
+- **P2's check is four constraints,** named for what each refuses, plus
+  the length the table already had.
+- **The operator's look is `inviteOwnerAsOperator`,** which asks as the
+  cross-tenant role whether the address has an account with another
+  tenant, before and outside the invitation's transaction. An account
+  made between the two is met when the person accepts, as for anybody.
+- **The page's sentence** for an invitation's link that cannot be used
+  gains "or this email address already has an account here with another
+  business". It is told to whoever holds the link, who owns the address.
+- **Tested here at the database's functions** (V2 to V5, V8's last
+  sentence, V12, V18, V19). The routes, the limits and the list are the
+  next slice's, and V1, V6, V7, V9 to V11 and V13 to V17 with them.
+- **Not in this slice:** the audit log's index for P9's count; P19's
+  wording of the email.
+
 ## 6. What this unit does not do
 
 - No screen.
