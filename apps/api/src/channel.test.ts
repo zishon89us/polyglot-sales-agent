@@ -478,7 +478,7 @@ describe("a refusal that is not a 401 (decisions row 74 (g): only 401 means refu
     expect(await account(a.tenantId)).toEqual(before);
   });
 
-  test("on a check of stored credentials it unverifies nothing and tells nobody: the result is `indeterminate`", async () => {
+  test("on a check of stored credentials the route makes no special case of it: nothing is unverified, nobody is told, the result is `indeterminate`", async () => {
     const owner = await signIn("owner-a@example.com");
     await enter(owner, A_NUMBER);
     await administrator.query("DELETE FROM audit_log");
