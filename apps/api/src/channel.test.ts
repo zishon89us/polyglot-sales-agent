@@ -222,7 +222,11 @@ const audit = async () =>
     )
   ).rows;
 const notices = async () =>
-  (await administrator.query("SELECT type, tenant_id FROM jobs WHERE type LIKE 'channel-%'")).rows;
+  (
+    await administrator.query(
+      "SELECT type, tenant_id FROM jobs WHERE type LIKE 'channel-%' AND type <> 'channel-check'",
+    )
+  ).rows;
 const userId = async (email: string) =>
   (await administrator.query<{ id: string }>("SELECT id FROM users WHERE email = $1", [email]))
     .rows[0]?.id;

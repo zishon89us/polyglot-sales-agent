@@ -115,7 +115,7 @@ describe("a tenant's channel notices, handled (K19, K20; E19)", () => {
       throw new Error("not stored");
     }
     const checked = { accountId: stored.accountId, credentialsId: stored.credentialsId };
-    expect(await writeCheckResult(app, a.tenantId, checked, "rejected", "send")).toEqual({
+    expect(await writeCheckResult(app, a.tenantId, checked, "rejected", "send")).toMatchObject({
       applied: true,
       changed: "unverified",
     });

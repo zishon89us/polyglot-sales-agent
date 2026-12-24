@@ -239,6 +239,26 @@ export function alertEmail(about: AlertSubject, job: Job): { subject: string; te
       ].join("\n"),
     };
   }
+  if (about.kind === "channel-unreachable") {
+    return {
+      subject: "Operator alert: the channel has not answered a tenant's daily check",
+      text: [
+        "The daily check of this tenant's channel credentials could not tell whether they work, six times in a row or more: the channel did not answer, or answered with something other than yes or no. The credentials are unchanged, and the check now runs once a day.",
+        "",
+        `Tenant: ${about.tenantId}`,
+      ].join("\n"),
+    };
+  }
+  if (about.kind === "credentials-unreadable") {
+    return {
+      subject: "Operator alert: a tenant's stored credentials cannot be read",
+      text: [
+        "The worker cannot read this tenant's stored channel credentials: the key they were stored under is not in its list (PSA_CREDENTIAL_KEYS). Nothing can be sent for the tenant until it is. The credentials are unchanged.",
+        "",
+        `Tenant: ${about.tenantId}`,
+      ].join("\n"),
+    };
+  }
   // An alert this program does not know how to describe is still an alert.
   return {
     subject: "Operator alert",

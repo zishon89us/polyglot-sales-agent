@@ -27,9 +27,9 @@ credentials (`m4-u9-channel-credentials.md`).
 - **The page cannot clear a setting**, since the API cannot (no null; an
   empty text is refused). An emptied field of a setting that has a value
   is sent, and the API's refusal is shown.
-- **The daily check is not built** (U9, part two). The page shows when
-  credentials were last checked and what was found; it does not say
-  they are checked every day.
+- **The page does not say credentials are checked every day,** though
+  they are (U9, part two). It shows when they were last checked and
+  what was found.
 
 ## 2. The page
 

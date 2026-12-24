@@ -15,6 +15,18 @@ export const INVITATION_EMAIL_JOB = "invitation-email";
 export const CHANNEL_UNVERIFIED_JOB = "channel-unverified";
 export const CHANNEL_NUMBER_HELD_JOB = "channel-number-held";
 /**
+ * The daily check of an account's stored credentials (design note m4-u9,
+ * part two, K23 to K27). One job for the credentials an account now
+ * has, carrying `accountId` and `credentialsId`.
+ */
+export const CHANNEL_CHECK_JOB = "channel-check";
+/** After a check that found `ok` or `rejected`, the next is this long later (K24). */
+export const CHANNEL_CHECK_EVERY_MS = 24 * 60 * 60 * 1000;
+/** After one that could not tell, this long later (K24; US-D6, 6: "within the hour"). */
+export const CHANNEL_CHECK_AGAIN_MS = 30 * 60 * 1000;
+/** From this many in a row that could not tell, the next is a day later and the operator is alerted (K24). */
+export const CHANNEL_CHECK_RUN_LIMIT = 6;
+/**
  * Why a message was not sent, when the fault is the tenant's stored
  * credentials and no call was made (design note m4-u9, K17): none that
  * are verified, or a stored value the worker cannot read.

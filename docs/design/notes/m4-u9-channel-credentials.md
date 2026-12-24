@@ -31,7 +31,7 @@ The code is built in two parts, each its own pull request. **Part one**
 is everything but the daily check: storing, checking, sending, the
 refused send, the notice (sections 3 to 9). **Part two** is the daily
 check (section 10). Part one alone is safe to run: a token that dies
-is caught at the next send.
+is caught at the next send. Both are built.
 
 ## 2. What was read, and what is assumed
 
@@ -225,7 +225,7 @@ answer 401 with code 190 for a wrong token, as K9 expects.
 | K23 | **One job for an account's current credentials** (`channel-check`), carrying `accountId` and `credentialsId`. It is queued for 24 hours later whenever credentials are stored. A job whose `credentialsId` is not the account's ends and queues nothing: storing again starts a new chain, and the old one dies at its next run |
 | K24 | When it runs, the check is made with no transaction open and the result written as K15. `ok` or `rejected`: the next is queued for 24 hours later. `indeterminate`: for 30 minutes later (criterion 6, "within the hour"); **after six of those in a row, for 24 hours later, with an operator's alert (a third kind, `unreachableTenantId`, queued as the cross-tenant role, as K19's),** the run being counted in a column of the account, `indeterminate_run`, which K15's transaction raises on `indeterminate` and sets to zero on `ok`, `rejected` and a store, so a channel that never answers is not asked every half hour for ever (review D6) |
 | K25 | A value that is unreadable: nothing changes, an operator's alert (a fourth kind, `unreadableTenantId`, queued as the cross-tenant role), and the next is queued for 24 hours later. The chain does not end on it |
-| K26 | **Accounts that have no job** when part two is first run (credentials stored under part one) are given one at the worker's start: the sweep goes tenant by tenant as the application role, which alone reads `verified_at` and `credentials_id`, and for each verified account whose tenant has no waiting `channel-check` (told by the job's type: that role cannot read a payload) it queues one |
+| K26 | **Accounts that have no job** (none of their current credentials that waits or runs) when part two is first run (credentials stored under part one) are given one at the worker's start: the sweep goes tenant by tenant as the application role, which alone reads `verified_at` and `credentials_id`, and for each verified account whose tenant has no waiting `channel-check` (told by the job's type: that role cannot read a payload) it queues one |
 | K27 | A job that fails for another reason (the database) is retried as any job is; a dead one alerts the operator as any dead job does, and K26 gives the account a job again at the next start |
 
 | Case | What it shows |
@@ -236,6 +236,54 @@ answer 401 with code 190 for a wrong token, as K9 expects.
 | F4 | An unreadable value: nothing changes, one alert, the next in 24 hours |
 | F5 | The start-up sweep: a verified account with no job gets one; one with a job gets no second; an unverified one gets none |
 | F6 | Storing twice in a row leaves, after both old jobs have run, one chain |
+
+**As built (part two), where it says more than the rules above:**
+
+- **K24's alert is raised at the sixth result in a row that could not
+  tell and at every one after it,** not once. The checks are then a day
+  apart, so that is one alert a day for as long as the channel does not
+  answer. It is so because the alert is queued by another role, after
+  the result is written: were it raised only at the sixth, a run that
+  failed between the two would be tried again as the seventh and the
+  alert lost.
+- **A refusal that is not a 401** (K8, `refused`) is one of those that
+  could not tell: half an hour later, and the operator's alert from the
+  sixth. The alert's words cover both: the channel did not answer, or
+  answered with something other than yes or no.
+- **The next check is not queued when one of the same credentials
+  already waits.** A run that is tried again therefore does not start a
+  second chain (K27). A job is about its credentials: their identifier
+  is the job's `subject_id`, and a waiting job of credentials since
+  replaced is not counted, here or by the sweep. (The first version
+  counted any waiting check of the tenant; its Gate 4 review showed an
+  order in which the current credentials then lost their chain: G1.) One
+  way to lose the chain is left, and it needs a worker that is down for
+  over half an hour: a run waiting to be tried again while the next
+  check it queued has already run, which then ends dead. The next
+  start's sweep gives the account its check back.
+- **K25's alert is queued before the next check is,** so a run that
+  fails between the two alerts twice and never queues twice.
+- **K26's job is due at once,** not a day later: nothing says when such
+  an account was last checked by anything but an owner. "No job" is no
+  check of the account's current credentials that waits or runs. **If
+  the sweep fails the worker starts all the same** and writes one
+  `loop-error` line that names the job's type: every other job matters
+  more, and the next start tries again.
+- **An account whose channel this worker does not have** ends its check
+  dead (`channel-unknown`), which alerts as any dead job does; the sweep
+  gives it a job again at the next start, which ends the same way.
+  **That is one dead job and one alert for each start of a worker,
+  with no bound:** a worker that restarts in a loop alerts at each.
+- **An unverified account keeps its chain** (K24: `rejected` queues the
+  next a day later), and an `ok` verifies it again with an audit row
+  whose `found` is `daily`. The sweep gives an unverified account
+  nothing (F5): if its chain is lost, entering credentials starts one.
+- **Not bounded, as H10 says:** the application role can queue
+  `channel-check` jobs for its own tenant. Each that names the
+  account's current credentials is one call to the channel and, from
+  the sixth that cannot tell, one alert; decisions row 74 (i) is open.
+  The same role can delete its tenant's waiting check, which ends the
+  chain until the next start's sweep.
 
 ## 11. Threats
 
