@@ -122,7 +122,10 @@ describe("the WhatsApp channel sending to mock-whatsapp over HTTP", () => {
     });
     const inject = (status: number, code: number) => call("/mock/fail-next", { status, code });
     await inject(404, 100);
-    expect(await channel.checkCredentials(FROM)).toEqual({ result: "rejected", code: "refused" });
+    expect(await channel.checkCredentials(FROM)).toEqual({
+      result: "indeterminate",
+      code: "refused",
+    });
     await inject(503, 2);
     expect(await channel.checkCredentials(FROM)).toEqual({
       result: "indeterminate",

@@ -1513,8 +1513,7 @@ M0 Inception met its exit criteria on 2026-11-16; see
   nothing of it to search. A piece of a token shorter than the ones
   searched for, or a token transformed some other way, would not be
   found.
-- **Part one of U9 is built.** Part two, the daily check, waits for
-  decisions row 74 (g); rows 74 (h) to (j) are open too.
+- **Part one of U9 is built.** Rows 74 (h) to (j) are open.
 - **M4 unit U18, first part: the setup page, design only** (US-D6's
   screen; `design/notes/m4-u18a-setup-page.md`; decisions row 76).
   One page, `/setup`: the tenant's state and what is missing, the
@@ -1527,6 +1526,19 @@ M0 Inception met its exit criteria on 2026-11-16; see
   review checked the four. **No code yet:** the note waits for the
   maintainer's reading of its ten choices.
   The users screen, the rest of U18, waits for U10.
+- **Three answers from the maintainer, 2026-12-24** (decisions rows
+  74 (g), 75 (a) and (b), 76): only a 401 at a check means the
+  credentials are refused; U10's rule about addresses is as designed;
+  the setup page is built as proposed.
+- **Only a 401 unverifies at a check** (#415; the note's K8 and C6).
+  Any other 4xx but 408 and 429 is now `indeterminate` with the code
+  `refused`: stored credentials stay verified and nobody is emailed.
+  Where credentials are being entered, at the API or by the
+  operator's command, that code is still answered "not accepted" and
+  nothing is stored. **What this gives up:** a token the channel
+  refuses at a check with another status stays verified until a send
+  is refused as the token's. The body of such an answer is not read,
+  so an error code 190 under a 400 is not seen at a check.
 
 ## Next
 

@@ -449,6 +449,12 @@ describe("each command writes its two rows", () => {
       code: "channel-unavailable",
       message: "ops: the channel could not be asked; nothing was stored",
     });
+    // A refusal that is not a 401 is not stored either, and is said as a refusal (decisions row 74 (g)).
+    nextCheck = { result: "indeterminate", code: "refused" };
+    await expect(connect(second, "100000000000003")).rejects.toMatchObject({
+      code: "credentials-rejected",
+      message: "ops: the channel rejected these credentials; nothing was stored",
+    });
     nextCheck = { result: "ok" };
     await expect(connect(second, "100000000000002")).rejects.toMatchObject({
       code: "number-held",
@@ -462,6 +468,8 @@ describe("each command writes its two rows", () => {
       "credentials-rejected",
       null,
       "channel-unavailable",
+      null,
+      "credentials-rejected",
       null,
       "number-held",
       null,

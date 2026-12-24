@@ -9,7 +9,7 @@
 // so one that is written wrongly is refused with nothing recorded or done.
 
 import { createHash } from "node:crypto";
-import type { CredentialCheck, SendFrom } from "@polyglot-sales-agent/channel";
+import { CHECK_REFUSED, type CredentialCheck, type SendFrom } from "@polyglot-sales-agent/channel";
 import {
   CHANNEL_IDENTIFIER,
   CHANNEL_TOKEN,
@@ -586,7 +586,10 @@ export function prepare(argv: readonly string[], readFile: FileReader): Prepared
       async (_cross, app) => {
         const { keys, token, check } = held as Connecting;
         const checked = await check({ receivingNumberId, accessToken: token });
-        if (checked.result === "rejected") {
+        if (
+          checked.result !== "ok" &&
+          (checked.result === "rejected" || checked.code === CHECK_REFUSED)
+        ) {
           throw refusal("credentials-rejected", "the channel rejected these credentials");
         }
         if (checked.result !== "ok") {

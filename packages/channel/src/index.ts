@@ -248,12 +248,26 @@ export type SendResult =
 export const TOKEN_REJECTED = "token-rejected";
 
 /**
+ * The code of a check that the channel answered with a refusal that is
+ * not about the token for certain: a 4xx other than 401, 408 and 429.
+ * It is `indeterminate` (the maintainer's answer to decisions row 74 (g),
+ * 2026-12-24: only 401 means refused), so stored credentials stay
+ * verified; but the channel did answer and did not accept, so
+ * credentials that are being entered are not stored and the answer says
+ * they were not accepted.
+ */
+export const CHECK_REFUSED = "refused";
+
+/**
  * What a check of credentials found (design note m4-u9, K6 to K8). `ok`:
  * the channel answered for this number with this token. `rejected`: the
- * channel answered, and the answer is no; or the values are ones no call
+ * channel answered that the token is not valid (HTTP 401, and no other
+ * status); or the values are ones no call
  * can be made with (a number's identifier that is not digits, a token
  * that cannot be put in a header), which is `rejected` without a call.
- * `indeterminate`: it could not be told, and nothing may be concluded. The code is one of a fixed list,
+ * `indeterminate`: it could not be told, and nothing may be concluded
+ * about stored credentials; with the code `CHECK_REFUSED` the channel
+ * answered with another refusal. The code is one of a fixed list,
  * never the channel's own words.
  */
 export type CredentialCheck =

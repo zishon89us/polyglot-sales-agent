@@ -3,7 +3,12 @@
 // K8, and its section 2 for what was read and what is assumed). One GET
 // of the number by its identifier. Nothing is sent to anybody.
 
-import { type CredentialCheck, type SendFrom, TOKEN_REJECTED } from "@polyglot-sales-agent/channel";
+import {
+  CHECK_REFUSED,
+  type CredentialCheck,
+  type SendFrom,
+  TOKEN_REJECTED,
+} from "@polyglot-sales-agent/channel";
 import { answerOf, type SendOptions } from "./send.ts";
 
 /** A check waits this long for the channel, whatever a send's limit is (K6; the agent's figure, decisions row 74). */
@@ -13,12 +18,16 @@ const rejected = (code: string): CredentialCheck => ({ result: "rejected", code 
 const indeterminate = (code: string): CredentialCheck => ({ result: "indeterminate", code });
 
 /**
- * K6 to K8. `ok` only for a 200 that names this number. `rejected` when
- * the channel has answered and the answer is no: 401, or any other 4xx
- * but 408 and 429; and, with no call made, for a number's identifier or
- * a token that could not be sent at all (`bad-sender`, `bad-credentials`). Everything else is `indeterminate`: no answer in time,
- * a connection that fails, a redirect (never followed), 408, 429, a 5xx,
- * a 200 that is not what was asked for. Never throws; no code or error
+ * K6 to K8. `ok` only for a 200 that names this number. `rejected` only
+ * for a 401 (decisions row 74 (g)); and, with no call made, for a
+ * number's identifier or a token that could not be sent at all
+ * (`bad-sender`, `bad-credentials`). Everything else is `indeterminate`:
+ * no answer in time, a connection that fails, a redirect (never
+ * followed), 408, 429, a 5xx, a 200 that is not what was asked for, and
+ * any other 4xx, with the code `CHECK_REFUSED`: the channel is known to
+ * answer passing faults that way, and a healthy tenant must not be
+ * unverified by one. The body of such an answer is not read, so an
+ * error code 190 under a 400 is not seen here; a send sees it (K9). Never throws; no code or error
  * holds the token or anything the channel wrote.
  */
 export async function checkCredentials(
@@ -64,7 +73,7 @@ export async function checkCredentials(
     return indeterminate("rate-limited");
   }
   if (status >= 400 && status < 500 && status !== 408) {
-    return rejected("refused");
+    return indeterminate(CHECK_REFUSED);
   }
   if (status >= 300 && status < 400) {
     return indeterminate("redirected");

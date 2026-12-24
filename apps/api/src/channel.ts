@@ -10,7 +10,7 @@
 // encrypted form** (K14): the token goes from the body to the channel's
 // call and to `storeCredentials`, and nowhere else.
 
-import type { Channel } from "@polyglot-sales-agent/channel";
+import { CHECK_REFUSED, type Channel } from "@polyglot-sales-agent/channel";
 import { type CredentialProblem, readChannelCredentials } from "@polyglot-sales-agent/core";
 import {
   type ChannelStatus,
@@ -111,8 +111,12 @@ export async function registerChannel(
         accessToken,
       });
       if (checked.result !== "ok") {
-        // D8: what was stored before is untouched either way.
-        return send(reply, checked.result === "rejected" ? REJECTED : UNAVAILABLE);
+        // D8: what was stored before is untouched either way. A refusal that is not a 401 is not stored
+        // either, and the channel did answer: "not accepted", not "could not be reached".
+        return send(
+          reply,
+          checked.result === "rejected" || checked.code === CHECK_REFUSED ? REJECTED : UNAVAILABLE,
+        );
       }
       const stored = await storeCredentials(app, keys, session.tenantId, session.user.id, {
         channel: channel.name,
