@@ -31,7 +31,7 @@ import {
   type CredentialKeys,
   type Database,
   type InviteOwnerResult,
-  inviteOwner,
+  inviteOwnerAsOperator,
   loadBusinessProfile,
   readCredentialKeys,
   readTenantSetup,
@@ -450,7 +450,7 @@ export function prepare(argv: readonly string[], readFile: FileReader): Prepared
           // A second transaction, as the other role: the tenant stays if
           // this is refused or fails, and the operator is told its identifier.
           try {
-            const invited = await inviteOwner(app(), id, ownerEmail);
+            const invited = await inviteOwnerAsOperator(cross, app(), id, ownerEmail);
             if (invited.kind !== "invited") {
               throw new NotInvited(invited.kind, "the owner was not invited: ");
             }
@@ -482,8 +482,8 @@ export function prepare(argv: readonly string[], readFile: FileReader): Prepared
     }
     return ready(
       { tenant: tenantId },
-      async (_cross, app) => {
-        const invited = await inviteOwner(app(), tenantId, ownerEmail);
+      async (cross, app) => {
+        const invited = await inviteOwnerAsOperator(cross, app(), tenantId, ownerEmail);
         if (invited.kind !== "invited") {
           throw new NotInvited(invited.kind, "the owner was not invited: ");
         }

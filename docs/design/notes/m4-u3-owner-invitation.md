@@ -72,9 +72,9 @@ which posts it in a request's body (the API's design, section 4).
 | I2 | This tenant's owner with no password (invited before) | invited, `again` | The unused invitation is deleted and a new one written; one more job. The earlier job finds no row |
 | I3 | This tenant's user with a password | `has-account` | Nothing |
 | I4 | This tenant's user who is not an owner, with no password | `not-an-owner` | Nothing |
-| I5 | Another tenant's user | `address-taken` | Nothing |
+| I5 | Another tenant's user | **Since migration 0026 (unit U10):** invited, as I1, unless that user has a password; then the operator's command, and nothing else, is told `address-taken` and nothing is written | As I1, or nothing |
 | I6 | (the tenant does not exist) | `no-tenant` | Nothing |
-| I7 | New here, and written a moment before by another invitation that is not yet kept | This tenant's: invited, `again`. Another tenant's: `address-taken` | One user; one invitation, or none |
+| I7 | New here, and written a moment before by another invitation that is not yet kept | This tenant's: invited, `again`. Another tenant's: since migration 0026 nothing is met or waited for, and it is invited as I1 | One user here and one invitation |
 | I8 | A removed user's | invited | A new user; the removed one stays removed, and its invitation gets no link |
 
 Each invitation writes one row in the tenant's audit log, `user.invited`

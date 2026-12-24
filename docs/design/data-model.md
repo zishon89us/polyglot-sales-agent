@@ -134,25 +134,31 @@ builds each.
 
 | Column | Notes |
 | --- | --- |
-| `email` ⚑ | Staff personal data, in lower case, **printable ASCII only in this version** (the database is not relied on to fold other letters or to tell two spellings of one accented letter apart; a stated limit). **Unique across all tenants among users who are not removed:** a removed person's address may be invited again, as a new user (#101, #193). Null only for a removed user, once the retention rule has emptied it |
+| `email` ⚑ | Staff personal data, in lower case, **printable ASCII only in this version** (the database is not relied on to fold other letters or to tell two spellings of one accented letter apart; a stated limit). **Unique across all tenants among users who are not removed and have a password** (one address signs in to one tenant), **and unique within a tenant among users who are not removed** (migration 0026; M4 unit U10's P1; decisions row 75, answered 2026-12-24). So one address can be invited by several tenants, and the first to set a password holds it. A removed person's address may be invited again, as a new user (#101, #193). The table's own check is the rule the code writes to (`isStaffAddress`): lower-case letters, digits and a few signs before the `@`, at most 64 of them, a host name of at least two parts, none longer than 63. Null only for a removed user, once the retention rule has emptied it |
+| `has_password` | Generated: whether `password_hash` is set. The cross-tenant role, which finds a user by address before a tenant is known, reads this and never the hash; the index above is written with it (migration 0026) |
 | `password_hash` | One string that names its algorithm and parameters (ADR 0008's amendment). Null until the invitation is accepted, **and again once the user is removed** (#193): a check refuses a removed user with one |
 | `role` | `owner` or `agent` |
 | `removed_at` | Soft removal, so audit entries keep their actor. The application's role cannot delete a user, and **a removed user stays removed** |
 
-**The unique address tells one tenant that an address is another's.** An
-insert or a change of address that meets it is refused by the index, by
-name, whichever tenant holds the address. The table cannot hide that;
-the code that invites must answer alike either way (ADR 0008's
-amendment; #224; M4 unit U10).
+**An invitation no longer tells one tenant that an address is
+another's** (#224). Until migration 0026 the address was unique among
+all users not removed, so an invitation of another tenant's user could
+not be written, and the inviting owner's own list showed it. Now the
+row is written whatever is so elsewhere, and the second account is
+refused where the invited person sets a password: the index refuses
+that update by name, the link is not spent, and the answer is the one
+for any link that cannot be used. Only the operator's commands are
+told that an address has an account elsewhere (ADR 0008).
 
 Rules the tables keep by themselves:
 
 - **A tenant keeps an owner** (US-D7): the last owner who is not removed
   can be neither removed nor made an agent. A trigger, with a lock for
   each tenant, so that two owners who demote each other at one moment
-  are not both let through. An owner who was invited and has not
-  accepted counts as an owner here; whether that is right is M4 unit
-  U10's design note's.
+  are not both let through. **Since migration 0026 the owner kept is
+  one who can sign in** (M4 unit U10's P13): an owner who was invited
+  and has not accepted does not count, and can be taken back or made an
+  agent whoever else there is.
 - **A session is made only for a user who is not removed and has a
   password,** and an invitation or reset only for a user who is not
   removed. The user's row is held while either is made.

@@ -233,7 +233,11 @@ routes are not among them; the webhook has its signature.
   one address cannot be used to keep a person's working link from them.
 - An invitation is answered alike whether or not the address already
   has an account anywhere (#224, #197); what the owner is shown
-  afterwards is U10's design note's. **Not so for the operator** (M4
+  afterwards is U10's design note's. **Decided there and built
+  (migration 0026; decisions row 75, 2026-12-24):** the invitation is
+  always written and listed, and a second account is refused when the
+  invited person sets a password, with the answer for a link that
+  cannot be used. **Not so for the operator** (M4
   unit U3): `ops owner invite` says whether the address has an account
   in the tenant or is another tenant's. The operator can read every
   tenant already (ADR 0011).

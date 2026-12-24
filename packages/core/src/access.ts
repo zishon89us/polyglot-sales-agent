@@ -53,9 +53,9 @@ const ADDRESS =
 
 /**
  * Whether `text` is an address a user may be stored with and written to.
- * Narrower than the users' table's own check (migration 0021), which a
- * later migration brings into line (M4 unit U10): an address that passes
- * the table and not this could be stored and never be written to.
+ * The users' table's own check is the same rule since migration 0026
+ * (M4 unit U10, P2), as several constraints; a test of the database
+ * holds the two together at their edges.
  */
 export function isStaffAddress(text: unknown): text is string {
   if (typeof text !== "string" || Buffer.byteLength(text, "utf8") > STAFF_ADDRESS_MAX_BYTES) {

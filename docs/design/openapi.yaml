@@ -340,7 +340,7 @@ paths:
         '503':
           $ref: '#/components/responses/Busy'
         '410':
-          description: The link is used, expired or unknown.
+          description: The link is used, expired or unknown, or the address already has an account with another tenant.
           content:
             application/problem+json:
               schema:

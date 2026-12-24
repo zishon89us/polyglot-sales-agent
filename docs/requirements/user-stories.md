@@ -511,7 +511,7 @@ Persona P1 · Milestone M4 · Issue [#69](https://github.com/zishon89us/polyglot
 As a business owner, I want to receive an invitation and set my own password, so that I can reach my business's dashboard without anyone else knowing my password.
 
 1. **Given** an operator creates a tenant with an owner email address, **when** it is created, **then** an invitation link is emailed that expires after 7 days and can be used once.
-2. **Given** an invited person opens a valid link, **when** they set a password of at least 12 characters, **then** their account is active.
+2. **Given** an invited person opens a valid link, **when** they set a password of at least 12 characters, **then** their account is active; **unless** their address already has an account with another business on the service, when the link is answered as one that cannot be used (decisions row 75 (b), 2026-12-24: one address signs in to one business).
 3. **Given** anyone, **when** they look for a way to create an account without an invitation, **then** there is none.
 4. **Given** a user who forgot their password, **when** they request a reset, **then** a link valid for 1 hour and usable once is emailed, and the response is the same whether or not the address has an account.
 

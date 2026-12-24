@@ -775,7 +775,12 @@ describe("migration 0025: the cross-tenant role makes no account", () => {
       const client = await scratch.client(MIGRATE_ROLE);
       const other = await scratch.client(CROSS_ROLE);
       const all = loadMigrations(MIGRATIONS_DIRECTORY);
-      expect(all.at(-1)?.name).toBe("account_by_application_role");
+      const at = all.findIndex((migration) => migration.name === "account_by_application_role");
+      expect(at).toBe(24);
+      // Down to just above it: later migrations do not touch this right.
+      for (let step = all.length; step > at + 1; step -= 1) {
+        await migrateDown(client, all);
+      }
       const tenant = (
         await admin.query<{ id: string }>(
           `INSERT INTO tenants (name, pack, time_zone, default_language)

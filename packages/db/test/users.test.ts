@@ -155,13 +155,38 @@ describe("a user", () => {
     expect(await user("invited@example.com", "agent", null)).toMatch(/^[0-9a-f-]{36}$/);
   });
 
-  test("one address is one user across every tenant, and a removed user's address may be invited again", async () => {
+  test("one address is one user who can sign in across every tenant, and one user within a tenant (migration 0026); a removed user's address may be invited again", async () => {
+    // Another tenant's active user's address, with a password here too: refused. Without one: written.
+    expect(
+      await asA(
+        "INSERT INTO users (tenant_id, email, password_hash, role) VALUES ($1, 'owner-b@example.com', $2, 'agent')",
+        [a.tenantId, HASH],
+      ),
+    ).toBe(UNIQUE);
     expect(
       await asA(
         "INSERT INTO users (tenant_id, email, role) VALUES ($1, 'owner-b@example.com', 'agent')",
         [a.tenantId],
       ),
+    ).toBe(OK);
+    // Setting a password on it is where the second account is refused.
+    expect(
+      await asA(
+        "UPDATE users SET password_hash = $2 WHERE tenant_id = $1 AND email = 'owner-b@example.com'",
+        [a.tenantId, HASH],
+      ),
     ).toBe(UNIQUE);
+    // And within the tenant the address is that one user.
+    expect(
+      await asA(
+        "INSERT INTO users (tenant_id, email, role) VALUES ($1, 'owner-b@example.com', 'owner')",
+        [a.tenantId],
+      ),
+    ).toBe(UNIQUE);
+    await administrator.query(
+      "DELETE FROM users WHERE tenant_id = $1 AND email = 'owner-b@example.com'",
+      [a.tenantId],
+    );
     const first = await user("comes-back@example.com");
     expect(
       await asA("UPDATE users SET removed_at = now(), password_hash = NULL WHERE id = $1", [first]),

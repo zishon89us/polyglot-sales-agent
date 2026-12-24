@@ -31,6 +31,8 @@ import { stamp } from "./sessions.ts";
 import { type Tx, withTenant } from "./tenant.ts";
 
 const MS = "::bigint * interval '1 millisecond'";
+/** The index that holds one address to one user who can sign in, across tenants (migration 0026). */
+const ONE_ADDRESS = "users_one_address";
 
 /** One entry in the tenant's audit log, with the user as its subject (section 10). Never an address. */
 async function audit(
@@ -50,13 +52,19 @@ async function audit(
 // ---------------------------------------------------------------------
 // Before a tenant is known (section 3).
 
-/** The user of an address who is not removed, and their tenant. A removed user's row is never the one found. */
+/**
+ * The user of an address who can sign in, and their tenant: not removed,
+ * and with a password. At most one such row exists (migration 0026: one
+ * address signs in to one tenant). A person who is only invited, by one
+ * tenant or by several, is not found, and neither is a removed user
+ * (design note m4-u10, P1).
+ */
 export async function findUserByAddress(
   cross: Database,
   email: string,
 ): Promise<{ tenantId: string; userId: string } | undefined> {
   const found = await poolOf(cross).query<{ tenant_id: string; id: string }>(
-    "SELECT tenant_id, id FROM users WHERE email = $1 AND removed_at IS NULL",
+    "SELECT tenant_id, id FROM users WHERE email = $1 AND removed_at IS NULL AND has_password",
     [email],
   );
   const row = found.rows[0];
@@ -506,6 +514,11 @@ export function readLink(
  * A reset also ends every session of the user, deletes their other
  * unused resets and lifts the lockout (K6). An invitation signs nobody
  * in. False: the link cannot be used (one answer for every reason: T3).
+ *
+ * **One more reason since migration 0026** (design note m4-u10, P1 and
+ * P8): the address has an account with another tenant, so the password
+ * cannot be set here. Nothing is written and the link is not spent: it
+ * works again if that other account is removed while the link lasts.
  */
 export function useLink(
   app: Database,
@@ -537,7 +550,19 @@ export function useLink(
     if (held.rowCount !== 1) {
       return false;
     }
-    await tx.query("UPDATE users SET password_hash = $2 WHERE id = $1", [userId, passwordHash]);
+    // Nothing has been written yet, so going back to here leaves the link as it was.
+    await tx.query("SAVEPOINT set_password");
+    try {
+      await tx.query("UPDATE users SET password_hash = $2 WHERE id = $1", [userId, passwordHash]);
+    } catch (error) {
+      const refused = error as { code?: unknown; constraint?: unknown };
+      if (refused.code !== "23505" || refused.constraint !== ONE_ADDRESS) {
+        throw error;
+      }
+      await tx.query("ROLLBACK TO SAVEPOINT set_password");
+      return false;
+    }
+    await tx.query("RELEASE SAVEPOINT set_password");
     await tx.query("UPDATE auth_tokens SET used_at = $2 WHERE id = $1", [tokenId, at]);
     if (kind === "reset") {
       await tx.query("DELETE FROM user_sessions WHERE user_id = $1", [userId]);

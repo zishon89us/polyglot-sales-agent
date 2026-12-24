@@ -329,7 +329,7 @@ describe("an invitation", () => {
     await submit(page).click();
     await notice(page).waitFor();
     expect(await notice(page).textContent()).toBe(
-      "This link can no longer be used. It may have been used already, be too old, or have been replaced by a newer one. If you have just set a password here, sign in. Otherwise ask whoever invited you for a new one. Sign in",
+      "This link can no longer be used. It may have been used already, be too old, or have been replaced by a newer one; or this email address already has an account here with another business. If you have just set a password here, sign in. Otherwise ask whoever invited you for a new one. Sign in",
     );
     expect(await page.locator("form").count()).toBe(0);
 

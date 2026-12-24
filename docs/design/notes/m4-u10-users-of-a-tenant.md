@@ -166,7 +166,7 @@ unless the acceptance has committed. The safe side.
 | V16 | An agent, a signed-out browser and a request without the forgery token reach none of the four |
 | V17 | The list: by `created_at` then `id`; no removed user; the fields of P16 and no other |
 | V18 | The migration: forward with rows; the cross-tenant role reads `has_password` and still not `password_hash`; an address the new check would refuse stops it with a message that names the user's id and not the address. **Its way back** fails, naming ids, once two tenants hold one address among users not removed; without such rows it restores the old index |
-| V19 | `ops owner invite` and `ops tenant create --owner-email` for an address that is another tenant's active user: refused with the message it has today, nothing written. For an address another tenant has only invited: invited |
+| V19 | `ops owner invite` and `ops tenant create --owner-email` for an address that is another tenant's active user: refused with the message it has today; no user, invitation or job is written (for `tenant create` the tenant itself is made and stays, as it does today when its owner cannot be invited). For an address another tenant has only invited: invited |
 
 ## 5. Threats
 
@@ -179,6 +179,40 @@ unless the acceptance has committed. The safe side.
 | Q5 | A removed user keeps working | P10: sessions ended in the removing transaction; the guard reads the user on every request | A request already past the guard completes (US-D7, 5 asks for this) |
 | Q6 | Two requests at once leave no owner | The trigger takes a lock for the tenant; V12 | — |
 | Q7 | A business invites another's future user first, perhaps under a name that looks like the other's, and the person accepts the wrong one | Either invitation can be accepted; the email names the business | **The person then cannot accept the right one, and has no way out by themselves:** an agent cannot leave a tenant, and the operator has no command that removes a user. Recovery is the wrong business's owner removing them, or the operator by hand in the database. This is no worse than today, when the wrong invitation would block the right one outright |
+
+## 5a. As built, first slice: the address rule
+
+Built before the routes, in its own pull request, after the maintainer's
+yes to decisions row 75 (a) and (b) on 2026-12-24: migration 0026 (P1's
+two indexes, `has_password`, P2's check, P13's trigger), finding a user
+by address, accepting a link, and the operator's commands.
+
+- **P2's check is four constraints,** named for what each refuses, plus
+  the length the table already had.
+- **The operator's look is `inviteOwnerAsOperator`,** which asks as the
+  cross-tenant role whether the address has an account with another
+  tenant, before and outside the invitation's transaction. An account
+  made between the two is met when the person accepts, as for anybody.
+- **The page's sentence** for an invitation's link that cannot be used
+  gains "or this email address already has an account here with another
+  business". It is told to whoever holds the link, who owns the address.
+- **Tested here at the database's functions** (V2 to V5, V8's last
+  sentence, V12, V18, V19). The routes, the limits and the list are the
+  next slice's, and V1, V6, V7, V9 to V11 and V13 to V17 with them.
+- **Not in this slice:** the audit log's index for P9's count; P19's
+  wording of the email.
+- **What the table does not keep by itself** (Gate 4, G6): P13's
+  trigger fires on a change of role or a removal. The application's
+  role may also empty a password without removing the user, and that
+  is not seen: no code does it, and code that did could leave a tenant
+  with no owner who can sign in.
+- **Deploying:** the API and the commands of ops go out with the
+  migration, not after it. Old code on the new table finds a user by
+  address without asking for a password, and could meet an invited row
+  of another tenant first.
+- **V3's "no error line" and V5's sign-in and reset request** are held
+  here through the function that finds a user; the routes' own log
+  lines are not looked for by a test of this slice.
 
 ## 6. What this unit does not do
 

@@ -68,7 +68,8 @@ tenant is known, the exact boundaries, and the order of steps.
 - **The limit of 300 requests a minute for one session is not here:**
   the plan gives a 429 on a signed-in route to U5.
 - **An invited person whose invitation has run out gets nothing from
-  the reset page** (Q3): the same 202, and no email. The operator, or
+  the reset page** (Q3): the same 202, and no email. (Since unit U10
+  such a person is not found by address, as an unknown one is not.) The operator, or
   from U10 an owner, invites them again.
 
 ## 2. Parts
@@ -247,7 +248,7 @@ As ADR 0008 has it. What it left open:
 | A4 | Any password while locked | 401 | 1 (dummy) | Source | Nothing (ADR 0008) |
 | A5 | Unknown address, or not an address | 401 | 1 (dummy) | Source | Nothing; a log line without the address |
 | A6 | A removed user's old address, which nobody present holds | 401 | 1 (dummy) | Source | Nothing |
-| A7 | Invited, no password yet | 401 | 1 (dummy) | Source | Nothing |
+| A7 | Invited, no password yet | 401 | 1 (dummy) | Source | Nothing. **Since unit U10 (migration 0026) such a person is not found by address at all,** so this is A5's path and its log line, `unknown-address`: an address may be invited by several tenants, and only a user with a password is looked for |
 | A8 | A source with 20 counted | 429 | 0 | Not counted | Nothing |
 | A9 | The queue is full | 503 | 0 | Source | Nothing |
 | A10 | The user is removed between steps 4 and 5 | 401 | 1 | Source | Nothing: step 5 reads the row again |

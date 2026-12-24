@@ -154,7 +154,7 @@ describe("looking across tenants before a tenant is known (section 3)", () => {
     expect(await findUserByAddress(cross, "nobody@example.com")).toBeUndefined();
   });
 
-  test("A13: a removed user's row is never the one found; the person invited again is", async () => {
+  test("A13: a removed user's row is never the one found; the person invited again is, once they have a password", async () => {
     const first = await inviteOwner(app, a.tenantId, NEW);
     await administrator.query(
       "ALTER TABLE users DISABLE TRIGGER USER; UPDATE users SET removed_at = now() WHERE email = 'noor@example.com'; ALTER TABLE users ENABLE TRIGGER USER",
@@ -163,6 +163,12 @@ describe("looking across tenants before a tenant is known (section 3)", () => {
     expect(await findUserByAddress(cross, NEW)).toBeUndefined();
     const second = await inviteOwner(app, b.tenantId, NEW);
     expect(first.kind === "invited" && second.kind === "invited").toBe(true);
+    // Invited is not yet found (migration 0026: only a user who can sign in is); with a password, found.
+    expect(await findUserByAddress(cross, NEW)).toBeUndefined();
+    await administrator.query("UPDATE users SET password_hash = $2 WHERE id = $1", [
+      second.kind === "invited" ? second.userId : "",
+      OTHER_HASH,
+    ]);
     expect(await findUserByAddress(cross, NEW)).toEqual({
       tenantId: b.tenantId,
       userId: second.kind === "invited" ? second.userId : "",
