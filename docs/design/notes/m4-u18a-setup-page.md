@@ -116,7 +116,7 @@ one, plus two times five.
 | --- | --- |
 | none, `ok`, `unreadable` | Nothing |
 | `rejected` | "WhatsApp did not accept the credentials when they were last checked or used." |
-| `indeterminate` | "The last check could not reach WhatsApp." |
+| `indeterminate` | "The last check got no clear answer from WhatsApp." (not "could not reach": since decisions row 74 (g) a refusal that is not a 401 is this result too) |
 
 With either connected sentence come the facts the answer holds, each
 only if it is there: the number's identifier; the business account's

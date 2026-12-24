@@ -464,6 +464,34 @@ describe("entering credentials (K10, K11)", () => {
   );
 });
 
+describe("a refusal that is not a 401 (decisions row 74 (g): only 401 means refused)", () => {
+  const REFUSED: CredentialCheck = { result: "indeterminate", code: "refused" };
+
+  test("on entering it is 409 `credentials-rejected` and nothing is stored: the channel answered, and did not accept", async () => {
+    const owner = await signIn("owner-a@example.com");
+    await enter(owner, A_NUMBER);
+    const before = await account(a.tenantId);
+    mock.answerNextCheck(REFUSED);
+    expect(
+      await call(owner, "PUT", "channel", entering("300000000000002", OTHER_TOKEN)),
+    ).toMatchObject({ status: 409, body: { code: "credentials-rejected" } });
+    expect(await account(a.tenantId)).toEqual(before);
+  });
+
+  test("on a check of stored credentials it unverifies nothing and tells nobody: the result is `indeterminate`", async () => {
+    const owner = await signIn("owner-a@example.com");
+    await enter(owner, A_NUMBER);
+    await administrator.query("DELETE FROM audit_log");
+    mock.answerNextCheck(REFUSED);
+    expect((await call(owner, "POST", "channel/check")).body).toMatchObject({
+      verified: true,
+      last_check_result: "indeterminate",
+    });
+    expect(await audit()).toEqual([]);
+    expect(await notices()).toEqual([]);
+  });
+});
+
 describe("asking for a check (K13, K15)", () => {
   test("E12: ok on unverified credentials verifies them with one audit row that names the owner; rejected empties it with one audit row and one notice; indeterminate writes the time and the result and nothing else; ok twice writes one audit row", async () => {
     const owner = await signIn("owner-a@example.com");

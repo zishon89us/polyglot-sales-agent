@@ -97,7 +97,7 @@ criterion 3).
 | 409 | `booking-state` | The booking is cancelled or already has an outcome |
 | 409 | `last-owner` | The only owner cannot remove or demote themselves |
 | 409 | `already-user` | The address already belongs to a user of this tenant |
-| 409 | `credentials-rejected` | The channel refused the credentials; nothing was stored |
+| 409 | `credentials-rejected` | The channel answered and did not accept the credentials (a 401, or another 4xx but 408 and 429); nothing was stored |
 | 409 | `channel-unavailable` | The check on entering could not complete; nothing was stored, and what was stored before is unchanged |
 | 409 | `number-held` | The channel accepted the credentials, and another tenant here has the number; nothing was stored |
 | 409 | `not-connected` | `checkChannel` with no credentials stored |
