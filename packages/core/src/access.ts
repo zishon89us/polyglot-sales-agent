@@ -38,6 +38,15 @@ export const CHANNEL_CHECKS_PER_HOUR = 10;
 /** A hint of a token, its last four characters, is kept only for a token at least this long (K14). */
 export const TOKEN_HINT_MIN_LENGTH = 40;
 
+/**
+ * How many invitations a tenant's owners may write in an hour, and how
+ * many of those to one user (design note m4-u10, P9; the agent's
+ * figures, decisions row 75). The second keeps inviting again from
+ * sending one mailbox twenty emails.
+ */
+export const USER_INVITES_PER_HOUR = 20;
+export const USER_INVITES_TO_ONE_PER_HOUR = 3;
+
 /** An invitation's link works for 7 days (the glossary; US-D10, 1). */
 export const INVITATION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 

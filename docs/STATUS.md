@@ -1526,6 +1526,17 @@ M0 Inception met its exit criteria on 2026-11-16; see
   when an address has an account elsewhere. US-D10's criterion 2 and
   the invitation page's sentence say the new case. **Not built:** the
   four routes for an owner, the limits and the list (the next slice).
+- **M4 unit U10, second slice: the four operations, in the database**
+  (#416; the note's P3 to P17). `listUsers`, `inviteUser`,
+  `changeUserRole`, `removeUser`, and migration 0027 for the count
+  behind the limits: 20 invitations an hour for a tenant, 3 to one
+  user. A removal ends the user's sessions in its own transaction;
+  an invitation taken back empties the address at once; the last
+  owner who can sign in can be neither removed nor demoted. **Not
+  built:** the routes (the next slice), so nothing can reach these
+  yet. **A limit that does less than it says:** taking an invitation
+  back and inviting again makes a new user, so the three an hour to
+  one user do not hold; the tenant's twenty do.
 - **M4 unit U18, first part: the setup page, design only** (US-D6's
   screen; `design/notes/m4-u18a-setup-page.md`; decisions row 76).
   One page, `/setup`: the tenant's state and what is missing, the
