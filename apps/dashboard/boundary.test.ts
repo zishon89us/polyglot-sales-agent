@@ -93,7 +93,7 @@ function featureProblems(sources: readonly { name: string; text: string }[]): st
     }
     if (
       name === "lib/api.ts" &&
-      /\bcall\((?!\s*"(GET|POST|PATCH|PUT)",\s*"\/api\/v1\/[a-z/-]+"\s*[,)])/.test(
+      /\bcall\s*(?:<[^>]*>)?\s*\((?!\s*"(GET|POST|PATCH|PUT)",\s*"\/api\/v1\/[a-z/-]+"\s*[,)])/.test(
         text.replace(/function call\(/, ""),
       )
     ) {
@@ -306,6 +306,9 @@ describe("the checks fail when they should", () => {
       "a call whose address is not written out",
     ],
     ["lib/api.ts", 'call("HEAD", "/api/v1/tenant")', "a call whose address is not written out"],
+    // Written with a space or a type before the bracket, a call is still a call (Gate 4, G10).
+    ["lib/api.ts", "call (method, path)", "a call whose address is not written out"],
+    ["lib/api.ts", "call<Tenant>(method, path)", "a call whose address is not written out"],
     ["lib/api.ts", "fetch(path, {}); fetch(other);", "more than one fetch"],
     [
       "components/a.tsx",

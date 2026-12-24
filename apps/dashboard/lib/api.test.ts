@@ -345,7 +345,70 @@ describe("what a page is given of each 200 (P1a)", () => {
     expect(JSON.stringify(entered)).not.toContain("local-only");
   });
 
+  test("what the API really sends where a value may be absent, empty or null is taken (Gate 4, G2)", async () => {
+    // A channel as it is before any check, and after each kind of result.
+    for (const result of [null, "ok", "rejected", "indeterminate", "unreadable"]) {
+      const body = {
+        ...CHANNEL,
+        business_account_id: null,
+        token_hint: null,
+        last_checked_at: null,
+        last_check_result: result,
+      };
+      answering(200, body);
+      expect((await api.readChannel()).value, String(result)).toEqual({
+        connected: true,
+        phoneNumberId: "100000000000001",
+        businessAccountId: null,
+        verified: true,
+        tokenHint: null,
+        lastCheckedAt: null,
+        lastCheckResult: result,
+      });
+    }
+    // A tenant that lacks nothing, with an empty week and both template languages.
+    answering(200, {
+      ...TENANT,
+      answering: true,
+      missing: [],
+      settings: { ...SETTINGS, template_languages: ["ar", "en"], business_hours: [] },
+    });
+    expect((await api.readTenant()).value).toMatchObject({
+      state: { answering: true, missing: [] },
+      settings: { template_languages: ["ar", "en"], business_hours: [] },
+    });
+  });
+
   test.each([
+    // Gate 4, G5: a text that is not a hint under the hint's name, a time that is none, a weekday that is none.
+    ["a hint longer than four characters", "readChannel", { ...CHANNEL, token_hint: TOKEN }],
+    [
+      "a last check that is not a time",
+      "readChannel",
+      { ...CHANNEL, last_checked_at: "yesterday" },
+    ],
+    [
+      "a weekday of 8",
+      "readTenant",
+      {
+        ...TENANT,
+        settings: {
+          ...SETTINGS,
+          business_hours: [{ weekday: 8, opens: "09:00", closes: "17:00" }],
+        },
+      },
+    ],
+    [
+      "a weekday and a half",
+      "readTenant",
+      {
+        ...TENANT,
+        settings: {
+          ...SETTINGS,
+          business_hours: [{ weekday: 1.5, opens: "09:00", closes: "17:00" }],
+        },
+      },
+    ],
     ["the tenant with no settings", "readTenant", { ...TENANT, settings: undefined }],
     [
       "the tenant with a state that is not a truth value",

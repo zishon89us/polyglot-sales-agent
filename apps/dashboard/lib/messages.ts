@@ -47,7 +47,7 @@ const PASSWORD_REFUSED = `A password is at least ${FIGURES.passwordCharacters} c
 const none = (text: string): Message => ({ text, links: [] });
 
 /** "in N minutes", from `Retry-After`, rounded up; "later" without one. */
-function wait(answer: Answer): string {
+export function wait(answer: Answer): string {
   if (answer.retryAfter === undefined) {
     return "later";
   }

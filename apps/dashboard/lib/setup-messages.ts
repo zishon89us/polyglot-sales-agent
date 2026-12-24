@@ -1,14 +1,15 @@
 // What the setup page says (design note m4-u18a, sections 4 and 5): each
 // sentence is one of a fixed list, chosen by a code, a status or the
 // field a refusal names. Nothing of an answer's own words is shown, and
-// nothing here holds or builds a sentence from a value an answer gave.
+// no sentence is built from a value an answer gave, but for the minutes
+// of a wait, which are a number worked out from `Retry-After`.
 //
 // The lists of languages and the identifier's form are copies of the
 // core's, which the dashboard's pages may not import; a test holds each
 // to the core.
 
 import type { Answer, Channel } from "./api.ts";
-import { BUSY, GENERIC, OUT_OF_DATE, TOO_MANY } from "./messages.ts";
+import { BUSY, GENERIC, OUT_OF_DATE, SIGNED_OUT, TOO_MANY, wait } from "./messages.ts";
 
 export const ANSWERING = "The assistant is answering customers.";
 export const NOT_ANSWERING = "The assistant is not answering customers yet.";
@@ -86,15 +87,6 @@ export const LANGUAGES = [
 ] as const;
 export const TEMPLATE_LANGUAGES = ["ar", "en"] as const;
 
-/** "in N minutes", from `Retry-After`, rounded up; "later" without one. */
-function wait(answer: Answer): string {
-  if (answer.retryAfter === undefined) {
-    return "later";
-  }
-  const minutes = Math.ceil(answer.retryAfter / 60);
-  return minutes === 1 ? "in 1 minute" : `in ${minutes} minutes`;
-}
-
 /** What a refusal comes to on this page: one sentence for the form, and one for each field it names. */
 export interface Refusal {
   readonly text: string;
@@ -102,6 +94,8 @@ export interface Refusal {
   readonly fields: Readonly<Record<string, string>>;
   /** P5: the answer says the person is no longer an owner; the page asks who is signed in. */
   readonly notAnOwner?: true;
+  /** The session has ended while the page was open: trying again cannot work, signing in does. */
+  readonly signedOut?: true;
 }
 
 const only = (text: string): Refusal => ({ text, fields: {} });
@@ -112,6 +106,9 @@ function shared(answer: Answer): Refusal | undefined {
   if (status === 403 && code === "csrf-failed") {
     return only(OUT_OF_DATE);
   }
+  if (status === 401) {
+    return { text: SIGNED_OUT, fields: {}, signedOut: true };
+  }
   if (status === 403 && code === "forbidden-role") {
     return { text: ONLY_AN_OWNER_THIS, fields: {}, notAnOwner: true };
   }
@@ -121,9 +118,22 @@ function shared(answer: Answer): Refusal | undefined {
   return undefined;
 }
 
-export const SOME_REFUSED = "Some of this was not saved. See each field.";
+/** With any problem the API saves nothing (U8's S2): the form's own notice says so, and points at the fields. */
+export const NOTHING_SAVED = "Nothing was saved. See each field marked.";
+const HOURS_REFUSED = `Nothing was saved. ${SETTING_REFUSED.business_hours}`;
 
-/** A save of settings or of hours that was not answered 200 (P6, section 4). */
+/**
+ * A save of the hours that was not answered 200 (P6a, section 4). The
+ * API names the setting and not the period, so the one sentence is the
+ * form's own and no field is marked.
+ */
+export function hoursRefusal(answer: Answer): Refusal {
+  return answer.status === 422 && answer.fields.includes("business_hours")
+    ? only(HOURS_REFUSED)
+    : saveRefusal(answer);
+}
+
+/** A save of settings that was not answered 200 (P6, section 4). */
 export function saveRefusal(answer: Answer): Refusal {
   const common = shared(answer);
   if (common !== undefined) {
@@ -135,12 +145,13 @@ export function saveRefusal(answer: Answer): Refusal {
   if (answer.status === 422) {
     const fields: Record<string, string> = {};
     for (const field of answer.fields) {
-      if (Object.hasOwn(SETTING_REFUSED, field)) {
+      // The hours are another form's: named here, they are a field this form does not have.
+      if ((SETTING_FIELDS as readonly string[]).includes(field)) {
         fields[field] = SETTING_REFUSED[field as SettingField];
       }
     }
     // A field the page does not know, `settings` among them: the page sent something it should not have.
-    return Object.keys(fields).length === 0 ? only(GENERIC) : { text: SOME_REFUSED, fields };
+    return Object.keys(fields).length === 0 ? only(GENERIC) : { text: NOTHING_SAVED, fields };
   }
   return only(GENERIC);
 }
@@ -157,6 +168,8 @@ export const CREDENTIAL_REFUSED: Readonly<Record<string, string>> = {
 /** T5a: a field of these that is refused is emptied, not kept. */
 export const EMPTIED_WHEN_REFUSED = ["phone_number_id", "business_account_id"] as const;
 
+/** A 422 on entering is answered before any check or store: nothing was changed. */
+export const NOTHING_ENTERED = "Nothing was changed. See each field marked.";
 export const ENTERED = "Connected. WhatsApp accepted these credentials.";
 export const CHECKED_OK = "WhatsApp accepted the stored credentials.";
 export const REPLACE_QUESTION =
@@ -192,7 +205,7 @@ export function enterRefusal(answer: Answer): Refusal {
         fields[field] = CREDENTIAL_REFUSED[field] as string;
       }
     }
-    return Object.keys(fields).length === 0 ? only(GENERIC) : { text: SOME_REFUSED, fields };
+    return Object.keys(fields).length === 0 ? only(GENERIC) : { text: NOTHING_ENTERED, fields };
   }
   return only(GENERIC);
 }

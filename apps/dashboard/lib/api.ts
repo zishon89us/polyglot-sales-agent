@@ -186,7 +186,10 @@ function settingsOf(value: unknown): Settings | undefined {
           business_hours.every(
             (one) =>
               isRecord(one) &&
-              typeof one["weekday"] === "number" &&
+              // A weekday is 1 to 7, as the API's rule has it.
+              Number.isInteger(one["weekday"]) &&
+              (one["weekday"] as number) >= 1 &&
+              (one["weekday"] as number) <= 7 &&
               typeof one["opens"] === "string" &&
               typeof one["closes"] === "string",
           )
@@ -294,6 +297,8 @@ export type Channel =
 
 const orNull = (value: unknown): value is string | null =>
   value === null || typeof value === "string";
+/** A hint is four characters and no more: a longer text under its name is not shown as one. */
+const HINT = /^[!-~]{4}$/;
 
 function channelOf(body: unknown): Channel | undefined {
   if (!isRecord(body) || typeof body["connected"] !== "boolean") {
@@ -314,8 +319,12 @@ function channelOf(body: unknown): Channel | undefined {
     typeof phoneNumberId !== "string" ||
     !orNull(businessAccountId) ||
     typeof verified !== "boolean" ||
-    !orNull(tokenHint) ||
-    !orNull(lastCheckedAt) ||
+    !(tokenHint === null || (typeof tokenHint === "string" && HINT.test(tokenHint))) ||
+    // A time the page can format, or none.
+    !(
+      lastCheckedAt === null ||
+      (typeof lastCheckedAt === "string" && !Number.isNaN(Date.parse(lastCheckedAt)))
+    ) ||
     !(result === null || (CHECK_RESULTS as readonly unknown[]).includes(result))
   ) {
     return undefined;

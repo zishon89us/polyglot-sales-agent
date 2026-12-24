@@ -44,7 +44,7 @@ client components. `/` gains a link to it.
 
 | # | Rule |
 | --- | --- |
-| P1 | U7's R1 to R13 hold, with two changes said here. **R1:** the six addresses are written out in `lib/api.ts`, whose `call` gains `PATCH` and `PUT`; the guard's pattern gains the two, and its rows that must fail keep `DELETE` and a built address. **R2:** this page shows values from an answer's body (P8 says which and how); every sentence is still chosen in `lib/messages.ts` by status, `code` and the `field` of an error, and nothing of an answer's `title`, `detail`, `message` or `allowed` is shown. The rest as U7: no move to an address from a value; one request at a time for a form; no form the browser can submit itself |
+| P1 | U7's R1 to R13 hold, with two changes said here. **R1:** the six addresses are written out in `lib/api.ts`, whose `call` gains `PATCH` and `PUT`; the guard's pattern gains the two, and its rows that must fail keep `DELETE` and a built address. **R2:** this page shows values from an answer's body (P8 says which and how); every sentence is still chosen by fixed code in the dashboard's `lib` (`lib/messages.ts` and, for this page, `lib/setup-messages.ts`) by status, `code` and the `field` of an error, and nothing of an answer's `title`, `detail`, `message` or `allowed` is shown. The rest as U7: no move to an address from a value; one request at a time for a form; no form the browser can submit itself |
 | P1a | **A 200 whose body is not the shape expected is no answer** (status 0, the generic sentence), decided in `lib/api.ts` by a check written for each of the four bodies: the tenant, a save, the channel's status, a check. Only the checked values leave that file |
 | P2 | **Nothing of the tenant is shown before `GET /session` has answered 200**, and nothing of it is in the markup the server sends. Then the tenant and the channel are asked for, each once. The page has four regions, each with its own answer: the state, the settings, the hours, the channel. An answer other than 200 shows the generic sentence and "Try again" in the regions it feeds and nowhere else. **No form for credentials is shown until `GET /tenant/channel` has answered 200:** the question of T4 needs what is connected |
 | P3 | **The state comes first:** a heading, then "The assistant is answering customers." or "The assistant is not answering customers yet.", and under the second a list of what is missing. Each item is a fixed sentence chosen by the code in `missing` (section 4). A code the page does not know is one item, "Something else is missing. Ask whoever runs this service.", however many unknown codes there are; the code is not shown |
@@ -88,6 +88,15 @@ client components. `/` gains a link to it.
 
 - A save that is answered 200: "Saved." with any warning; the fields now
   hold what the answer holds.
+- A save answered 422 that names fields: the form's own notice is
+  "Nothing was saved. See each field marked." (the API saves nothing
+  when anything is refused: U8's S2), with each field's sentence at
+  the field. For the hours' form, which has one sentence and no field
+  to mark, "Nothing was saved." comes before that sentence.
+- With nothing changed, the button's notice is "Nothing was changed."
+- A session that has ended while the page was open (401): "You were
+  signed out. Sign in again.", U7's sentence, and the forms are taken
+  away as for a person who is not signed in.
 - The warning `default-language-has-no-templates` (its code as
   the core has it): "Messages the business sends first exist in Arabic
   and English. In another default language they are sent in a language
@@ -139,7 +148,7 @@ identifier, the access token; and, apart from it, a form of one button,
 | T2 | The field is named `channel-access-token` and has `autocomplete="off"`, `spellCheck={false}`, `autoCapitalize="none"`, `autoCorrect="off"`, the attributes by which three password managers are asked to leave a field alone (`data-1p-ignore`, `data-lpignore="true"`, `data-bwignore`), and no "show" control: a token is pasted, not composed, and is never shown on a screen by this page. **A browser or a manager may still offer to save it, or fill the field with a saved password of this site;** all of these attributes are requests. A filled password of 20 characters or more would be sent to WhatsApp as a token and refused there. That is said in section 8, not solved (section 9, f) |
 | T3 | The two identifiers are text fields with `autocomplete="off"`, `inputMode="numeric"` and `spellCheck={false}`, filled with what is connected when something is (the business account's is empty when it is null). The page draws the token's field empty; what a browser then puts in it is T2's limit |
 | T4 | **Replacing a number is asked for, and the token is pasted again.** If a number is connected and the identifier submitted is another **and is 5 to 20 digits** (a copy of the API's rule, held to the core by a test; anything else is sent as an ordinary entering, which the API refuses with a 422 before any check, so that T5a empties it: a token pasted as the identifier never meets the question), that submit sends nothing: the token's field is emptied as at every submit (T1), and the page says "This replaces the connected number. Messages to the old number will then reach nobody here, and a reply still waiting will go out from the new number. To go on, paste the token again and press Replace the number." The button becomes "Replace the number", for that identifier and for the next submit only: a submit with any other identifier asks again or, with the connected one, is an ordinary entering; and after the confirmed submit is answered, whatever the answer, or the status is read again, the question is asked anew. No dialog of the browser is used |
-| T5 | The answers: 200, "Connected. WhatsApp accepted these credentials." and the status as answered; 409 `credentials-rejected`, "WhatsApp did not accept these credentials for this number. Nothing was changed."; 409 `channel-unavailable`, "WhatsApp could not be reached. Nothing was changed. Try again in a moment."; 409 `number-held`, "This number is connected to another business on this service. Nothing was changed. If that is a mistake, ask whoever runs this service."; 422 by field (identifiers: "An identifier is 5 to 20 digits, as WhatsApp shows it."; token: "That does not look like an access token: it has no spaces and is at least 20 characters."); 429, "Too many requests. Try again in N minutes." from `Retry-After`, a sentence true of both limits that answer so, the session's and the tenant's ten checks an hour |
+| T5 | The answers: 200, "Connected. WhatsApp accepted these credentials." and the status as answered; 409 `credentials-rejected`, "WhatsApp did not accept these credentials for this number. Nothing was changed."; 409 `channel-unavailable`, "WhatsApp could not be reached. Nothing was changed. Try again in a moment."; 409 `number-held`, "This number is connected to another business on this service. Nothing was changed. If that is a mistake, ask whoever runs this service."; 422 by field (identifiers: "An identifier is 5 to 20 digits, as WhatsApp shows it."; token: "That does not look like an access token: it has no spaces and is at least 20 characters."; the form's own notice: "Nothing was changed. See each field marked."); 429, "Too many requests. Try again in N minutes." from `Retry-After` ("Try again later." when the answer carries none), a sentence true of both limits that answer so, the session's and the tenant's ten checks an hour |
 | T5a | **A refused identifier is emptied, not kept:** on a 422 naming `phone_number_id` or `business_account_id` that field is emptied, since the likeliest wrong value there is a token pasted into the wrong field, and it would otherwise stay on the screen in clear |
 | T6 | "Check now", shown when the status has a last result: 200 shows the status answered by section 4's sentences, with for `ok` "WhatsApp accepted the stored credentials."; 409 `not-connected`, "There are no stored credentials to check."; 429 as T5 |
 | T7 | After an entering or a check that was answered at all, the state is asked for again (P4, P4a) |
@@ -294,16 +303,28 @@ decisions row 76 was given on 2026-12-24.
   on only as the values a shape check has read, under the page's own
   names; a 200 of another shape is status 0 (P1a). The file's stated
   rule about what leaves it is rewritten for that (P1).
-- **`lib/setup-messages.ts`** holds every sentence of sections 4 and 5,
-  each chosen by a code, a status or a field: what is missing (P3), a
-  refused setting (P6), the warning (P7), the channel's two sentences
-  for all eleven statuses, the refusals of entering and of a check
-  (T5, T6), and the test for T4's question.
+- **`lib/setup-messages.ts`** holds the sentences of sections 4 and 5
+  that are chosen by a code, a status or a field: what is missing
+  (P3), a refused setting (P6), the warning (P7), the channel's two
+  sentences for all eleven statuses, the refusals of entering and of a
+  check (T5, T6), and the test for T4's question. **Not in it,** and
+  the page's own when it is built: the labels of the facts ("Access
+  token ending in", "Last checked"), "Closed", the buttons' words and
+  P6a's sentence about an empty week.
 - **The boundary's guard** takes the two methods and still refuses a
   built address with either, and any other method.
-- **One sentence the note did not have:** a 422 that names fields shows
-  "Some of this was not saved. See each field." as the form's own
-  notice, with each field's sentence at the field.
+- **Sentences the note did not have, now in sections 4 and 5:** the
+  form's own notice for a 422 that names fields ("Nothing was saved."
+  or "Nothing was changed.", then "See each field marked."); "Nothing
+  was changed." for a save with nothing to send; "Try again later."
+  for a 429 with no time; and U7's sentence for a 401. The first
+  version of the 422's notice said "Some of this was not saved", which
+  is false: nothing is (Gate 4, G1).
+- **The shape checks are by type, with three bounds** (G5): a hint is
+  four characters, a last check is a time that can be read, a weekday
+  is 1 to 7. An identifier is any text: the API answers whatever the
+  account holds. A setting present as null is refused; the API leaves
+  an unset one out and sends no null (G6).
 - **Tested:** `lib/setup-messages.test.ts` and `lib/api.test.ts`. The
   missing codes are held to the API's design file, and the languages,
   the warning's code, the settings' names and an identifier's form to

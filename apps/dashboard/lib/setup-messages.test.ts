@@ -13,7 +13,7 @@ import {
 } from "@polyglot-sales-agent/core";
 import { describe, expect, test } from "vitest";
 import type { Answer, Channel, CheckResult } from "./api.ts";
-import { BUSY, GENERIC, OUT_OF_DATE, TOO_MANY } from "./messages.ts";
+import { BUSY, GENERIC, OUT_OF_DATE, SIGNED_OUT, TOO_MANY } from "./messages.ts";
 import {
   asksToReplace,
   CREDENTIAL_REFUSED,
@@ -21,12 +21,14 @@ import {
   checkRefusal,
   EMPTIED_WHEN_REFUSED,
   enterRefusal,
+  hoursRefusal,
   IDENTIFIER,
   LANGUAGES,
   MISSING_UNKNOWN,
   missingSentences,
+  NOTHING_ENTERED,
+  NOTHING_SAVED,
   SETTING_FIELDS,
-  SOME_REFUSED,
   saveRefusal,
   TEMPLATE_LANGUAGES,
   warningSentences,
@@ -80,18 +82,43 @@ describe("what is missing (P3)", () => {
 });
 
 describe("a save that is refused (P6, P7)", () => {
-  test("each setting the API takes has its sentence at its field; the fields are the core's eight", () => {
+  test("each setting of the form has its sentence at its field, and the form's own notice says nothing was saved; the fields and the hours are the core's eight", () => {
     expect([...SETTING_FIELDS, "business_hours"]).toEqual([...SETUP_SETTINGS]);
-    const refused = saveRefusal(answer(422, "validation-failed", [...SETUP_SETTINGS]));
-    expect(refused.text).toBe(SOME_REFUSED);
-    expect(Object.keys(refused.fields)).toEqual([...SETUP_SETTINGS]);
-    expect(new Set(Object.values(refused.fields)).size).toBe(8);
-    expect(refused.fields["support_contact"]).toBe(
-      "That is not a phone number in international form (a plus and 8 to 15 digits) or an email address.",
-    );
-    // One field named: that one alone.
-    expect(saveRefusal(answer(422, "validation-failed", ["currency"])).fields).toEqual({
+    const refused = saveRefusal(answer(422, "validation-failed", [...SETTING_FIELDS]));
+    // With any problem the API saves nothing (U8's S2): the notice must not say some of it was.
+    expect(refused.text).toBe("Nothing was saved. See each field marked.");
+    expect(refused.text).toBe(NOTHING_SAVED);
+    expect(refused.fields).toEqual({
+      name: "A name is one line of 1 to 100 characters with a letter or a digit.",
+      time_zone: "That is not a time zone the service knows, such as Asia/Riyadh.",
+      default_language: "Choose one of the languages listed.",
+      template_languages: "Choose Arabic, English or both.",
       currency: "That is not a currency code the service knows, such as SAR.",
+      support_contact:
+        "That is not a phone number in international form (a plus and 8 to 15 digits) or an email address.",
+      notification_email: "That is not an email address the service knows how to read.",
+    });
+    // One field named: that one alone.
+    expect(saveRefusal(answer(422, "validation-failed", ["currency"]))).toEqual({
+      text: NOTHING_SAVED,
+      fields: { currency: "That is not a currency code the service knows, such as SAR." },
+    });
+  });
+
+  test("the hours are a form of their own: a refusal is one sentence at the form, which says nothing was saved and marks no field", () => {
+    expect(hoursRefusal(answer(422, "validation-failed", ["business_hours"]))).toEqual({
+      text: "Nothing was saved. Hours are written like 09:00 to 17:00, two digits each. A closing is later than its opening. 24:00 can only be a closing. Hours past midnight are two periods, one on each day. Periods of one day do not overlap, and a day has at most four.",
+      fields: {},
+    });
+    // Anything else is answered as a save is; and the settings form has no field for the hours.
+    expect(hoursRefusal(answer(503, "busy"))).toEqual({ text: BUSY, fields: {} });
+    expect(hoursRefusal(answer(422, "validation-failed", ["settings"]))).toEqual({
+      text: GENERIC,
+      fields: {},
+    });
+    expect(saveRefusal(answer(422, "validation-failed", ["business_hours"]))).toEqual({
+      text: GENERIC,
+      fields: {},
     });
   });
 
@@ -102,13 +129,21 @@ describe("a save that is refused (P6, P7)", () => {
         fields: {},
       });
     }
-    expect(saveRefusal(answer(422, "validation-failed", ["settings", "name"])).fields).toEqual({
-      name: "A name is one line of 1 to 100 characters with a letter or a digit.",
+    expect(saveRefusal(answer(422, "validation-failed", ["settings", "name"]))).toEqual({
+      text: NOTHING_SAVED,
+      fields: { name: "A name is one line of 1 to 100 characters with a letter or a digit." },
     });
   });
 
   test("the answers every call shares: a forgery token out of date, a busy service, the session's limit, an owner who is one no longer, and anything else", () => {
-    for (const refusal of [saveRefusal, enterRefusal, checkRefusal]) {
+    for (const refusal of [saveRefusal, hoursRefusal, enterRefusal, checkRefusal]) {
+      // A session that ended while the page was open: the service did answer, and trying again cannot work.
+      expect(refusal(answer(401, "unauthenticated"))).toEqual({
+        text: "You were signed out. Sign in again.",
+        fields: {},
+        signedOut: true,
+      });
+      expect(SIGNED_OUT).toBe("You were signed out. Sign in again.");
       expect(refusal(answer(403, "csrf-failed"))).toEqual({ text: OUT_OF_DATE, fields: {} });
       expect(refusal(answer(503, "busy"))).toEqual({ text: BUSY, fields: {} });
       expect(refusal(answer(403, "forbidden-role"))).toEqual({
@@ -116,7 +151,13 @@ describe("a save that is refused (P6, P7)", () => {
         fields: {},
         notAnOwner: true,
       });
-      for (const other of [answer(0), answer(500), answer(404, "not-found"), answer(401)]) {
+      for (const other of [
+        answer(0),
+        answer(500),
+        answer(404, "not-found"),
+        answer(400, "malformed"),
+        answer(503, "unavailable"),
+      ]) {
         expect(refusal(other)).toEqual({ text: GENERIC, fields: {} });
       }
     }
@@ -158,8 +199,9 @@ describe("entering credentials and a check (T5, T6)", () => {
     const refused = enterRefusal(
       answer(422, "validation-failed", ["phone_number_id", "business_account_id", "access_token"]),
     );
+    expect(NOTHING_ENTERED).toBe("Nothing was changed. See each field marked.");
     expect(refused).toEqual({
-      text: SOME_REFUSED,
+      text: NOTHING_ENTERED,
       fields: {
         phone_number_id: "An identifier is 5 to 20 digits, as WhatsApp shows it.",
         business_account_id: "An identifier is 5 to 20 digits, as WhatsApp shows it.",
@@ -284,5 +326,47 @@ describe("replacing a number (T4)", () => {
   test("the form of an identifier is the core's", () => {
     expect(IDENTIFIER.source).toBe(CHANNEL_IDENTIFIER.source);
     expect(IDENTIFIER.flags).toBe(CHANNEL_IDENTIFIER.flags);
+  });
+});
+
+describe("every sentence is the note's (Gate 4, G3)", () => {
+  const flat = (text: string) => text.replace(/\s+/g, " ");
+  const note = flat(
+    readFileSync(
+      new URL("../../../docs/design/notes/m4-u18a-setup-page.md", import.meta.url),
+      "utf8",
+    ),
+  );
+  const source = readFileSync(new URL("./setup-messages.ts", import.meta.url), "utf8");
+  // Every text in double quotes that is a sentence: it has a space and ends as one does.
+  const sentences = [...source.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)]
+    .map((found) => found[1] as string)
+    .filter((text) => / /.test(text) && /[.]$/.test(text));
+
+  test("each sentence in the file is in the design note word for word, and there are as many as the note has for these parts", () => {
+    expect(sentences.length).toBeGreaterThanOrEqual(38);
+    for (const sentence of sentences) {
+      expect(note.includes(flat(sentence)), sentence).toBe(true);
+    }
+  });
+
+  test("the sentences nothing else here reads, word for word", async () => {
+    const all = await import("./setup-messages.ts");
+    expect(all.REPLACE_QUESTION).toBe(
+      "This replaces the connected number. Messages to the old number will then reach nobody here, and a reply still waiting will go out from the new number. To go on, paste the token again and press Replace the number.",
+    );
+    expect(all.ENTERED).toBe("Connected. WhatsApp accepted these credentials.");
+    expect(all.CHECKED_OK).toBe("WhatsApp accepted the stored credentials.");
+    expect(all.ANSWERING).toBe("The assistant is answering customers.");
+    expect(all.NOT_ANSWERING).toBe("The assistant is not answering customers yet.");
+    expect(all.ONLY_AN_OWNER).toBe("Only an owner can change these.");
+    expect(all.SAVED).toBe("Saved.");
+    expect(all.NOTHING_CHANGED).toBe("Nothing was changed.");
+    expect(all.NO_BUSINESS_ACCOUNT).toBe("No business account identifier is stored.");
+    expect(missingSentences(["business_hours", "support_contact", "notification_email"])).toEqual([
+      "Say when your staff are there to answer.",
+      "Give a contact customers can be pointed to.",
+      "Give the email address that is told when a customer needs a person.",
+    ]);
   });
 });
