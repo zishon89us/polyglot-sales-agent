@@ -134,6 +134,17 @@ export {
   type UnhandledMessage,
   type UnreadableReply,
 } from "./outbound.ts";
+export {
+  type ChangeRoleResult,
+  changeUserRole,
+  type InviteUserResult,
+  inviteUser,
+  listUsers,
+  type RemoveUserResult,
+  removeUser,
+  type TenantUser,
+  type UserRole,
+} from "./people.ts";
 export { findIsolationProblems, tenantColumn, tenantOwnedTables } from "./policy-check.ts";
 export {
   answering,

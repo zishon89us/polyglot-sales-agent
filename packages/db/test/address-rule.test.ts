@@ -384,7 +384,7 @@ describe("V18: migration 0026, with rows", () => {
         await migrateDown(client, all);
       }
     };
-    return { scratch, admin, client, all, tenant, down };
+    return { scratch, admin, client, all, at, tenant, down };
   }
   const indexes = async (admin: pg.Client) =>
     (
@@ -394,7 +394,7 @@ describe("V18: migration 0026, with rows", () => {
     ).rows;
 
   test("its way back restores the old index and rule and takes the column away, and forward again brings the new ones, with rows kept; the way back stops, naming the users and no address, once two tenants hold one address", async () => {
-    const { scratch, admin, client, all, tenant, down } = await scratchAt();
+    const { scratch, admin, client, all, at, tenant, down } = await scratchAt();
     try {
       const t1 = await tenant("One");
       const t2 = await tenant("Two");
@@ -445,6 +445,10 @@ describe("V18: migration 0026, with rows", () => {
           [t2],
         )
       ).rows[0]?.id as string;
+      // Down to just above it first: later migrations go back whatever the users hold.
+      for (let step = all.length; step > at + 1; step -= 1) {
+        await migrateDown(client, all);
+      }
       const refused = await migrateDown(client, all).then(
         () => undefined,
         (error: Error) => error,
