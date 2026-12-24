@@ -195,7 +195,11 @@ try {
     }),
   };
   // K26: an account whose credentials were stored before the daily check existed, or whose check ended dead, gets its job.
-  await queueMissingChecks(cross, app);
+  // If it cannot (a held row, a database that falters), the worker runs all the same: every other job
+  // matters more than this, and the next start tries again.
+  await queueMissingChecks(cross, app).catch((error: unknown) =>
+    log({ level: "warn", event: "loop-error", code: errorCode(error), names: [CHANNEL_CHECK_JOB] }),
+  );
   await runWorker({
     cross,
     handlers: all,

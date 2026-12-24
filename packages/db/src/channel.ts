@@ -158,6 +158,8 @@ export function storeCredentials(
     await enqueueJob(tx, {
       type: CHANNEL_CHECK_JOB,
       tenantId,
+      // The job is about these credentials: what tells it from a job of ones since replaced.
+      subjectId: credentialsId,
       payload: { accountId, credentialsId },
       runAt: new Date(at),
       runInMs: CHANNEL_CHECK_EVERY_MS,
@@ -365,7 +367,13 @@ export type DailyCheckOutcome =
       readonly unreachable: boolean;
     };
 
-/** The next daily check, unless one already waits for this tenant: a run that is tried again must not start a second chain. */
+/**
+ * The next daily check of these credentials, unless one of **these
+ * credentials** already waits: a run that is tried again must not start
+ * a second chain. A job of credentials since replaced that still waits
+ * is not counted (Gate 4, G1): it ends at its run and queues nothing, so
+ * counting it would leave the current credentials with no check.
+ */
 async function queueNextCheck(
   tx: Tx,
   tenantId: string,
@@ -373,16 +381,17 @@ async function queueNextCheck(
   at: string,
   inMs: number,
 ): Promise<void> {
-  // The job that is running now is not `queued`; one of replaced credentials that still waits ends at its run (K23),
-  // and the start-up sweep (K26) then gives the account its job again.
+  // The job that is running now is not `queued`.
   const waiting = await tx.query(
-    "SELECT 1 FROM jobs WHERE tenant_id = $1 AND type = $2 AND state = 'queued' LIMIT 1",
-    [tenantId, CHANNEL_CHECK_JOB],
+    `SELECT 1 FROM jobs
+     WHERE tenant_id = $1 AND type = $2 AND subject_id = $3 AND state = 'queued' LIMIT 1`,
+    [tenantId, CHANNEL_CHECK_JOB, checked.credentialsId],
   );
   if (waiting.rows.length === 0) {
     await enqueueJob(tx, {
       type: CHANNEL_CHECK_JOB,
       tenantId,
+      subjectId: checked.credentialsId,
       payload: { accountId: checked.accountId, credentialsId: checked.credentialsId },
       runAt: new Date(at),
       runInMs: inMs,
@@ -450,8 +459,9 @@ export function deferDailyCheck(
 }
 
 /**
- * K26: gives a daily check to each verified account that has none
- * waiting or running, as when credentials were stored before the daily
+ * K26: gives a daily check to each verified account whose current
+ * credentials have none waiting or running (a job of credentials since
+ * replaced is not one), as when credentials were stored before the daily
  * check existed, or a check's job ended dead. The tenants are listed by
  * the cross-tenant role; each account is read, and its job queued, by
  * the application role in that tenant's scope, which alone reads
@@ -478,8 +488,10 @@ export async function queueMissingChecks(
         return 0;
       }
       const has = await tx.query(
-        "SELECT 1 FROM jobs WHERE tenant_id = $1 AND type = $2 AND state IN ('queued', 'running') LIMIT 1",
-        [tenantId, CHANNEL_CHECK_JOB],
+        `SELECT 1 FROM jobs
+         WHERE tenant_id = $1 AND type = $2 AND subject_id = $3
+           AND state IN ('queued', 'running') LIMIT 1`,
+        [tenantId, CHANNEL_CHECK_JOB, row.credentials_id],
       );
       if (has.rows.length > 0) {
         return 0;
@@ -487,6 +499,7 @@ export async function queueMissingChecks(
       await enqueueJob(tx, {
         type: CHANNEL_CHECK_JOB,
         tenantId,
+        subjectId: row.credentials_id,
         payload: { accountId: row.id, credentialsId: row.credentials_id },
         ...(now === undefined ? {} : { runAt: now }),
       });

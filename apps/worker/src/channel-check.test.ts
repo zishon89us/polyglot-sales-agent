@@ -96,7 +96,7 @@ describe("the daily check of stored credentials (K23 to K27; F1 to F6)", () => {
     );
     return (await runNextJob(workerPool, using, {
       clock: () => new Date(Date.now() + 400 * DAY),
-    })) as { ran: boolean; result?: string };
+    })) as { ran: boolean; result?: string; job?: { attempts: number } };
   }
   /** The jobs of a type, with how far from now each is to run, in milliseconds. */
   const jobs = async (type = CHANNEL_CHECK_JOB) =>
@@ -155,6 +155,9 @@ describe("the daily check of stored credentials (K23 to K27; F1 to F6)", () => {
         in_ms: about(CHANNEL_CHECK_EVERY_MS),
       },
     ]);
+    // The job is about the credentials: that is what tells it from a job of ones since replaced.
+    const subject = await administrator.query("SELECT subject_id FROM jobs");
+    expect(subject.rows).toEqual([{ subject_id: stored.credentialsId }]);
   });
 
   test("F1: ok writes the time and queues the next a day later; rejected unverifies with one audit row and one notice and queues a day later; one that cannot tell changes the time and result only and queues half an hour later", async () => {
@@ -325,13 +328,80 @@ describe("the daily check of stored credentials (K23 to K27; F1 to F6)", () => {
     expect(await account(a.tenantId)).toMatchObject({ indeterminate_run: CHANNEL_CHECK_RUN_LIMIT });
     // The failed run, waiting to be tried again, and the next check it had queued before it failed.
     expect(await jobs()).toHaveLength(2);
+    expect(await jobs(OPERATOR_ALERT_JOB)).toEqual([]);
+    // The failed run again: it asks again, writes again, queues no second next check, and alerts.
+    await administrator.query("UPDATE jobs SET run_at = clock_timestamp() WHERE attempts > 0");
     mock.answerNextCheck(NO_ANSWER);
-    await run();
-    mock.answerNextCheck(NO_ANSWER);
-    await run();
-    expect(mock.checks.length).toBeGreaterThanOrEqual(2);
+    expect(await run()).toMatchObject({ result: "done", job: { attempts: 2 } });
+    expect(mock.checks).toHaveLength(2);
     expect(await jobs()).toHaveLength(1);
-    expect((await jobs(OPERATOR_ALERT_JOB)).length).toBeGreaterThanOrEqual(1);
+    expect(await jobs(OPERATOR_ALERT_JOB)).toHaveLength(1);
+  });
+
+  test("Gate 4, G1: a job of replaced credentials that still waits does not count as the next check: the current credentials' job queues its own, and the old one then ends leaving one chain", async () => {
+    const first = await mockCredentials(pool, a.tenantId, a.receivingNumberId);
+    const second = await mockCredentials(pool, a.tenantId, a.receivingNumberId);
+    // The old job failed once for another reason and waits to be tried again: a year off, so the new one runs first.
+    await administrator.query(
+      "UPDATE jobs SET attempts = 1, run_at = clock_timestamp() + interval '500 days' WHERE subject_id = $1",
+      [first.credentialsId],
+    );
+    mock.answerNextCheck(OK);
+    expect((await run()).result).toBe("done");
+    expect(mock.checks).toHaveLength(1);
+    expect((await jobs()).map((job) => job.payload)).toEqual([first, second]);
+
+    // The old one, when its time comes: stale, it ends and queues nothing; the new chain is whole.
+    await administrator.query("UPDATE jobs SET run_at = clock_timestamp() WHERE subject_id = $1", [
+      first.credentialsId,
+    ]);
+    await administrator.query(
+      "UPDATE jobs SET run_at = clock_timestamp() + interval '500 days' WHERE subject_id = $1",
+      [second.credentialsId],
+    );
+    expect((await run()).result).toBe("done");
+    expect(mock.checks).toHaveLength(1);
+    expect((await jobs()).map((job) => job.payload)).toEqual([second]);
+  });
+
+  test("Gate 4, G1 and G3: the sweep counts a check that is running, and does not count one of replaced credentials", async () => {
+    const first = await mockCredentials(pool, a.tenantId, a.receivingNumberId);
+    await administrator.query(
+      "UPDATE jobs SET state = 'running', locked_until = clock_timestamp() + interval '5 minutes'",
+    );
+    expect(await queueMissingChecks(cross, app)).toBe(0);
+
+    // New credentials whose own job is lost; the old credentials' job still waits.
+    const second = await mockCredentials(pool, a.tenantId, a.receivingNumberId);
+    await administrator.query("DELETE FROM jobs WHERE subject_id = $1", [second.credentialsId]);
+    await administrator.query("UPDATE jobs SET state = 'queued', locked_until = NULL");
+    expect((await jobs()).map((job) => job.payload)).toEqual([first]);
+    expect(await queueMissingChecks(cross, app)).toBe(1);
+    expect((await jobs()).map((job) => job.payload)).toEqual([first, second]);
+  });
+
+  test("K25, the order: when the next check cannot be queued the alert has been raised already, and the run that is tried again queues one next check", async () => {
+    await mockCredentials(pool, a.tenantId, a.receivingNumberId);
+    const others = readCredentialKeys({
+      [CREDENTIAL_KEYS_SETTING]: "k9:local-only-credential-secret-0000000009",
+    });
+    // No new check can be queued: a rule added for this test refuses a second row of the type.
+    await administrator.query(
+      "CREATE UNIQUE INDEX one_check_in_a_test ON jobs (tenant_id) WHERE type = 'channel-check'",
+    );
+    try {
+      expect((await run(handlers(others))).result).toBe("retry");
+    } finally {
+      await administrator.query("DROP INDEX one_check_in_a_test");
+    }
+    expect(await jobs(OPERATOR_ALERT_JOB)).toHaveLength(1);
+    expect(await jobs()).toHaveLength(1);
+    await administrator.query("UPDATE jobs SET run_at = clock_timestamp() WHERE type = $1", [
+      CHANNEL_CHECK_JOB,
+    ]);
+    expect((await run(handlers(others))).result).toBe("done");
+    expect(await jobs(OPERATOR_ALERT_JOB)).toHaveLength(2);
+    expect(await jobs()).toHaveLength(1);
   });
 
   test("a job that names no account, or another tenant's account, ends without asking anybody: the first dead, the second as stale", async () => {
