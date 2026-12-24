@@ -256,7 +256,11 @@ answer 401 with code 190 for a wrong token, as K9 expects.
   is the job's `subject_id`, and a waiting job of credentials since
   replaced is not counted, here or by the sweep. (The first version
   counted any waiting check of the tenant; its Gate 4 review showed an
-  order in which the current credentials then lost their chain: G1.)
+  order in which the current credentials then lost their chain: G1.) One
+  way to lose the chain is left, and it needs a worker that is down for
+  over half an hour: a run waiting to be tried again while the next
+  check it queued has already run, which then ends dead. The next
+  start's sweep gives the account its check back.
 - **K25's alert is queued before the next check is,** so a run that
   fails between the two alerts twice and never queues twice.
 - **K26's job is due at once,** not a day later: nothing says when such

@@ -76,3 +76,77 @@ G1 was High; a narrow review checked its fix, and its report follows. The others
 | G6 | Fixed: K26 says waits or runs. |
 | Question 2, the role deleting its own check | Stated in the note. |
 | Part B's two "incomplete" points on H9 | Not changed here: H9 is true as it reads. |
+
+---
+
+# Narrow review: Gate 4 finding G1 (stale `channel-check` job blocks the current chain)
+
+## Verdict: fixed
+
+I found no order in which the current credentials end with no waiting or running check because of a stale job, and none that leaves two chains for good. The working tree is clean (`git status --short` empty).
+
+## 1. Enqueues, queries, column
+
+- **Enqueues:** there are exactly three outside tests, all in `/tmp/review-b2/packages/db/src/channel.ts`, and each sets `subjectId` to the credentials' identifier:
+  - `storeCredentials` (line 159)
+  - `queueNextCheck` (line 392)
+  - `queueMissingChecks` (line 500)
+- **Other uses of the type:** only the handler registration in `apps/worker/src/main.ts` and the constant in `packages/core/src/access.ts`; nothing else queues one.
+- **Queries:** both filter on `subject_id = $3`.
+  - `queueNextCheck` (line 387) asks for `state = 'queued'`.
+  - `queueMissingChecks` (line 492) asks for `state IN ('queued','running')`.
+- **Column and rights** (`0002_jobs_and_lease.up.sql`):
+  - `jobs.subject_id` is `uuid`, nullable, and `credentials_id` comes from `gen_random_uuid()`.
+  - `psa_app` has INSERT and SELECT on `subject_id` and SELECT on `state`, and the row policies are scoped to the tenant.
+  - The partial index `jobs_subject (tenant_id, type, subject_id) WHERE state = 'queued'` serves the `queueNextCheck` query.
+  - Later migrations touching `jobs` (0010 is a comment only; 0020 adds a unique index on `type` for the provider-health job) do not affect this.
+- **Collisions:** none. Every other use of `subject_id` on jobs is filtered by its own type:
+  - `cancelJobs` / `replaceJob` in `jobs.ts`, whose only caller is `outbound.ts:1110` with a conversation;
+  - the `RETRY_TURN_JOB` delete and insert in `service.ts:151-160`.
+  - Nothing cancels `channel-check` jobs by subject.
+
+## 2. Orders walked (by reading the code, not by running them, except where a test covers them)
+
+All writers hold the account row `FOR NO KEY UPDATE` (`storeCredentials`, `writeCheckResultIn`, `deferDailyCheck`, the sweep), so the "does one wait?" check and the insert are serialised per account.
+
+| Order | Result |
+|---|---|
+| Store A, store B, A's job fails once and waits, B's job runs, A's job runs (the reviewer's order) | B's run sees no queued job with B's subject and queues B's next. A's run is stale in the handler and queues nothing. One chain, of B. Covered by the "Gate 4, G1" test. |
+| B's job is tried again after its result was written | The retry sees the next check (same subject) queued and adds none. One chain. Covered by the test at line 312. |
+| The same, but the next check is already running when the retry writes | The retry queues one; the running one then sees it and queues none. One chain. |
+| Sweep while a stale job waits and the current one is lost | The stale job is not counted, so one is queued for the current credentials; the stale job later ends queuing nothing. Covered by "Gate 4, G1 and G3". |
+| Sweep while the current job is running | Counted, so no second. |
+| Two jobs of the same subject both waiting (for example an operator requeues a dead one after a sweep) | The first to run queues nothing, the last queues one. Converges to one chain. |
+
+## 3. Tests and mutants
+
+Baseline: 14 of 14 pass.
+
+| Mutant | Result | Failing test |
+|---|---|---|
+| (a) `queueNextCheck` without `AND subject_id = $3` | killed, 1 failed / 13 passed | "Gate 4, G1: a job of replaced credentials that still waits does not count as the next check…" (`expected [ {…} ] to deeply equal [ {…}, {…} ]`) |
+| (b) `queueMissingChecks` without `AND subject_id = $3` | killed, 1 failed / 13 passed | "Gate 4, G1 and G3: the sweep counts a check that is running, and does not count one of replaced credentials" (`expected +0 to be 1`) |
+
+## 4. The note
+
+The "As built (part two)" bullet "The next check is not queued when one of the same credentials already waits…" is true of the code. So is the K26 bullet's "no check of the account's current credentials that waits or runs".
+
+## New findings (this fix only)
+
+- **Low, residual rather than introduced.** `queueNextCheck` still declines when another job of the same credentials waits. If the next check N ran while the original job J sat queued for a retry, and J then ended dead, the chain would be gone until the next start-up sweep. With the current constants this needs a worker outage of over half an hour plus J failing every remaining attempt: retries total about 62 s (2 s doubling, 5 retries), the claim is 5 min, and the shortest next check is 30 min. No action needed; a sentence in the note would do.
+- **Low, deployment only.** A `channel-check` job queued by the first version (null `subject_id`) is counted by neither query. After an upgrade with such jobs waiting, the sweep queues one extra check per account, due at once. It converges to one chain, at the cost of one extra call to the channel. This is moot if the first version never ran against a real database, which I could not tell from the single commit.
+
+## Not checked
+
+- The order in which due jobs are claimed, and the rest of the queue runner beyond the retry constants.
+- Real concurrency (two workers at once): reasoned from the row locks, not run.
+- The G1 test sets `attempts = 1` and `run_at` by hand rather than failing A's job through the worker.
+- Other findings of the first review (G2, G3 beyond the sweep's `running`, and the rest), the ops commands, the down migration, and any test file other than `channel-check.test.ts`.
+- Whether a deployed database holds `channel-check` jobs with a null subject.
+
+## Author's response to the narrow review
+
+| Finding | Answer |
+|---|---|
+| Low, residual: a run tried again that then ends dead, after the next check already ran | Stated in the note's "As built (part two)". |
+| Low, deployment: jobs of the first version with no subject | Moot: the first version was never merged or run anywhere but tests; it is the commit before this one in the same pull request. |
