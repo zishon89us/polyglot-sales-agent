@@ -1,10 +1,13 @@
 // The business's own people, as rows (M4; migration 0021): inviting an
 // owner, and giving an invitation its link. Signing in is M4 unit U4's.
 //
-// Everything here runs as the application's role inside one tenant. An
-// address that another tenant holds is refused by the table's index, by
-// name; what a caller may tell whom about that is the caller's to decide
-// (the operator is told; an owner must not be: #224).
+// Everything here but one look runs as the application's role inside one
+// tenant. Since migration 0026 an address that another tenant holds is
+// no refusal: an invitation is written whatever is so elsewhere, and a
+// second account is refused when the invited person sets a password
+// (`useLink`). Only the commands of ops are told that an address has an
+// account elsewhere, by `inviteOwnerAsOperator`; an owner must not be
+// (#224).
 
 import { INVITATION_EMAIL_JOB, LINK_LIFETIME_MS, type LinkKind } from "@polyglot-sales-agent/core";
 import { type Database, poolOf } from "./connect.ts";

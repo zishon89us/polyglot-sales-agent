@@ -52,7 +52,8 @@ export const TEXT_MAX_CHARS = 20_000;
 // or parenthesis: the SMTP library reads each of those as more than a
 // part of one address (a second recipient, a group, a display name, a
 // comment), and a message would go where its caller did not say. It is
-// narrower than the users' table (migration 0021) too, so whatever stores
+// narrower than the users' table was until migration 0026, which holds a
+// stored address to the lower-case form of this rule; whatever else stores
 // an address that is to be written to should ask `emailProblem` first.
 const ADDRESS =
   /^[A-Za-z0-9](?:[A-Za-z0-9._+-]*[A-Za-z0-9_+-])?@(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?[.])+[A-Za-z]{2,}$/;

@@ -393,7 +393,7 @@ describe("V18: migration 0026, with rows", () => {
       )
     ).rows;
 
-  test("its way back restores the old index, column grants and rule, and forward again brings the new ones, with rows kept; the way back stops, naming the users and no address, once two tenants hold one address", async () => {
+  test("its way back restores the old index and rule and takes the column away, and forward again brings the new ones, with rows kept; the way back stops, naming the users and no address, once two tenants hold one address", async () => {
     const { scratch, admin, client, all, tenant, down } = await scratchAt();
     try {
       const t1 = await tenant("One");

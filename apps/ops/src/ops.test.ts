@@ -1985,6 +1985,45 @@ describe("an owner's invitation (US-D10, 1; M4 unit U3)", () => {
     expect(lines).toEqual(["owner invited: the worker sends the link"]);
   });
 
+  test("V19: owner invite for an address that has an account with another tenant is refused by code and message, with no user and no job written; an address another tenant has only invited is invited", async () => {
+    await ops(...CREATE, "--owner-email", OWNER, "--as", "Zeeshan");
+    await ops(...CREATE, "--as", "Zeeshan");
+    const tenants = await administrator.query<{ id: string }>(
+      "SELECT id FROM tenants ORDER BY created_at",
+    );
+    const second = tenants.rows[1]?.id as string;
+    const invite = (email: string) =>
+      ops("owner", "invite", "--tenant", second, "--owner-email", email, "--as", "Zeeshan");
+    await administrator.query("TRUNCATE jobs");
+
+    // Only invited elsewhere: invited here too.
+    lines = [];
+    await invite(OWNER);
+    expect(lines).toEqual(["owner invited: the worker sends the link"]);
+    expect((await users()).map((user) => user.tenant_id).sort()).toEqual(
+      tenants.rows.map((row) => row.id).sort(),
+    );
+
+    // That invitation is taken away again, and the first tenant's owner accepts theirs.
+    await administrator.query(
+      "ALTER TABLE auth_tokens DISABLE TRIGGER USER; DELETE FROM auth_tokens; ALTER TABLE auth_tokens ENABLE TRIGGER USER",
+    );
+    await administrator.query("DELETE FROM users WHERE tenant_id = $1", [second]);
+    await administrator.query("UPDATE users SET password_hash = $1", [
+      "$scrypt$ln=16,r=8,p=2$b3RoZXItc2FsdA$b3RoZXItaGFzaC1sb2NhbC1vbmx5",
+    ]);
+    await administrator.query("TRUNCATE jobs");
+    lines = [];
+    await expect(invite(OWNER)).rejects.toMatchObject({
+      code: "owner-address-taken",
+      message:
+        "ops: the owner was not invited: that address is a user of another tenant; an address signs in to one tenant",
+    });
+    expect(lines).toEqual([]);
+    expect((await users()).map((user) => user.tenant_id)).toEqual([tenants.rows[0]?.id]);
+    expect((await administrator.query("SELECT 1 FROM jobs")).rowCount).toBe(0);
+  });
+
   test("tenant create with an owner's address, when the invitation fails for a reason of the database: the tenant is still named, to the operator and in the record", async () => {
     await administrator.query("ALTER TABLE users ADD CONSTRAINT no_owner CHECK (role <> 'owner')");
     const failed = await ops(...CREATE, "--owner-email", OWNER, "--as", "Zeeshan")

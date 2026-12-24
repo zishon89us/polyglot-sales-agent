@@ -166,7 +166,7 @@ unless the acceptance has committed. The safe side.
 | V16 | An agent, a signed-out browser and a request without the forgery token reach none of the four |
 | V17 | The list: by `created_at` then `id`; no removed user; the fields of P16 and no other |
 | V18 | The migration: forward with rows; the cross-tenant role reads `has_password` and still not `password_hash`; an address the new check would refuse stops it with a message that names the user's id and not the address. **Its way back** fails, naming ids, once two tenants hold one address among users not removed; without such rows it restores the old index |
-| V19 | `ops owner invite` and `ops tenant create --owner-email` for an address that is another tenant's active user: refused with the message it has today, nothing written. For an address another tenant has only invited: invited |
+| V19 | `ops owner invite` and `ops tenant create --owner-email` for an address that is another tenant's active user: refused with the message it has today; no user, invitation or job is written (for `tenant create` the tenant itself is made and stays, as it does today when its owner cannot be invited). For an address another tenant has only invited: invited |
 
 ## 5. Threats
 
@@ -201,6 +201,18 @@ by address, accepting a link, and the operator's commands.
   next slice's, and V1, V6, V7, V9 to V11 and V13 to V17 with them.
 - **Not in this slice:** the audit log's index for P9's count; P19's
   wording of the email.
+- **What the table does not keep by itself** (Gate 4, G6): P13's
+  trigger fires on a change of role or a removal. The application's
+  role may also empty a password without removing the user, and that
+  is not seen: no code does it, and code that did could leave a tenant
+  with no owner who can sign in.
+- **Deploying:** the API and the commands of ops go out with the
+  migration, not after it. Old code on the new table finds a user by
+  address without asking for a password, and could meet an invited row
+  of another tenant first.
+- **V3's "no error line" and V5's sign-in and reset request** are held
+  here through the function that finds a user; the routes' own log
+  lines are not looked for by a test of this slice.
 
 ## 6. What this unit does not do
 
