@@ -66,3 +66,13 @@ G1 was High; a narrow review checked its fix, and its report follows. The others
 | G4 | Fixed here by wording ("part two"); the daily check, the next pull request of this stack, words its alert for a channel that does not answer or answers neither yes nor no, and keeps the half hour for a run of `refused`. |
 | G5 | Fixed: the question cell says (g) is answered. |
 | G6 | Fixed: the test's name says what it guards. |
+
+---
+
+# Narrow review of G1's fix (part B of the review of the next pull request, by another reviewer)
+
+## Part B: H9 after the rewrite
+
+H9 now says: at a send only 401 or code 190 counts; at a check only 401; a stale result is dropped. Its residual risk says a token refused at a check with another status stays verified until a send is refused as the token's, and that a 401 for a passing fault would still unverify. This is true of the code. `packages/channel-whatsapp/src/check.ts:69-77` returns `rejected` for a 401 alone, and every other 4xx is `indeterminate` (`rate-limited` or `refused`) with the body unread. `packages/channel-whatsapp/src/send.ts:191-202` classes 429, 408 and 5xx first and then returns `TOKEN_REJECTED` only for a 401 or code 190, as K9 and K18 say. The two `rejected` answers given with no call made (`bad-sender`, `bad-credentials`) are not channel errors, so they do not contradict the row. Two small things are incomplete, not untrue: since part two, a later daily check answering 401 also ends the "stays verified" state, and a daily `ok` also verifies again, where the row names only an owner's check or re-entry.
+
+**Verdict: fixed.**
