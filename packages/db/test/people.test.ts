@@ -287,6 +287,36 @@ describe("inviting (P3 to P7)", () => {
   });
 });
 
+describe("an invitation met at the index (Gate 4, G3)", () => {
+  test("a user of the address with a password, written by another at the same moment, is already-user and nothing more is written", async () => {
+    const other = await database.administrator();
+    try {
+      await other.query("BEGIN");
+      await other.query(
+        "INSERT INTO users (tenant_id, email, password_hash, role) VALUES ($1, $2, $3, 'agent')",
+        [a.tenantId, NEW, HASH],
+      );
+      const waiting = invite(NEW, "owner");
+      for (let tries = 0; tries < 100; tries += 1) {
+        const held = await administrator.query(
+          "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE 'INSERT INTO users%'",
+        );
+        if (held.rowCount === 1) {
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      await other.query("COMMIT");
+      expect(await waiting).toEqual({ kind: "already-user" });
+      expect(await audit()).toEqual([]);
+      expect(await jobs()).toEqual([]);
+    } finally {
+      await other.query("ROLLBACK").catch(() => undefined);
+      await other.end();
+    }
+  });
+});
+
 describe("V9: the limits (P9)", () => {
   test("the twenty-first invitation in an hour is refused with the seconds until the oldest is an hour old, and writes nothing; an hour after the first, one more is allowed; an already-user did not count; the invitation of ops is not counted", async () => {
     // Not counted: no actor.
@@ -329,15 +359,51 @@ describe("V9: the limits (P9)", () => {
     expect((await invite("other@example.com", "agent", 10 * MIN)).kind).toBe("invited");
   });
 
-  test("two owners at once for the twentieth: one is written, one is refused", async () => {
+  test("two owners at once for the twentieth: both wait for the tenant's row, then one is written and one is refused", async () => {
     for (let n = 0; n < USER_INVITES_PER_HOUR - 1; n += 1) {
       await invite(`p${n}@example.com`, "agent", 0);
     }
-    const both = await Promise.all([
-      invite("x@example.com", "agent", MIN),
-      invite("y@example.com", "agent", MIN),
-    ]);
-    expect(both.map((result) => result.kind).sort()).toEqual(["invited", "limited"]);
+    // The tenant's row is held by another, so that both invitations are in flight at one moment
+    // (Gate 4, G1: started one after the other they would pass without the lock too).
+    const holder = await database.administrator();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT 1 FROM tenants WHERE id = $1 FOR UPDATE", [a.tenantId]);
+      const both = [invite("x@example.com", "agent", MIN), invite("y@example.com", "agent", MIN)];
+      let waiting = 0;
+      for (let tries = 0; tries < 150 && waiting < 2; tries += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        waiting =
+          (
+            await administrator.query(
+              `SELECT 1 FROM pg_stat_activity
+               WHERE datname = current_database() AND wait_event_type = 'Lock'
+                 AND query LIKE 'SELECT 1 FROM tenants%'`,
+            )
+          ).rowCount ?? 0;
+      }
+      expect(waiting).toBe(2);
+      await holder.query("COMMIT");
+      expect((await Promise.all(both)).map((result) => result.kind).sort()).toEqual([
+        "invited",
+        "limited",
+      ]);
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      await holder.end();
+    }
+  });
+
+  test("the hour's edge: a second before the oldest is an hour old the wait is one second; at the hour exactly it no longer counts", async () => {
+    for (let n = 0; n < USER_INVITES_PER_HOUR; n += 1) {
+      await invite(`p${n}@example.com`, "agent", 0);
+    }
+    expect(await invite("late@example.com", "agent", 60 * MIN - 1000)).toEqual({
+      kind: "limited",
+      retryAfterSeconds: 1,
+    });
+    // All twenty are an hour old at once, and none is counted.
+    expect((await invite("late@example.com", "agent", 60 * MIN)).kind).toBe("invited");
   });
 });
 
@@ -467,6 +533,22 @@ describe("removing (P10, P11, P14, P15)", () => {
 
 describe("a role change (P12, P15)", () => {
   test("V13: the user is answered with the new role and one audit row says from and to; the same role again writes nothing; it works on an invited user; nobody of this tenant is not-found", async () => {
+    // The owner has a session: a change of somebody's role ends nobody's.
+    const session = { idHash: hashOf("role"), csrfToken: hashOf("role c") };
+    const stored = await administrator.query<{ password_hash: string }>(
+      "SELECT password_hash FROM users WHERE id = $1",
+      [owner],
+    );
+    const signed = await finishSignIn(
+      app,
+      a.tenantId,
+      owner,
+      { checked: stored.rows[0]?.password_hash as string, matched: true },
+      session,
+      { now: at(0) },
+    );
+    expect(signed.kind).toBe("signed-in");
+    const sessionId = signed.kind === "signed-in" ? signed.sessionId : "";
     const id = await invited(NEW, "agent");
     expect(await changeUserRole(app, a.tenantId, owner, id, "owner", at(MIN))).toEqual({
       kind: "done",
@@ -490,6 +572,10 @@ describe("a role change (P12, P15)", () => {
       kind: "not-found",
     });
     expect((await row(ownerOfB))?.role).toBe("owner");
+    expect(
+      await changeUserRole(app, a.tenantId, owner, "00000000-0000-4000-8000-000000000009", "agent"),
+    ).toEqual({ kind: "not-found" });
+    expect((await useSession(app, a.tenantId, sessionId, at(2 * MIN))).kind).toBe("live");
     await removeUser(app, a.tenantId, owner, id);
     expect(await changeUserRole(app, a.tenantId, owner, id, "agent")).toEqual({
       kind: "not-found",

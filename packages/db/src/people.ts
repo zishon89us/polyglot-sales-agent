@@ -6,6 +6,12 @@
 // elsewhere is neither asked nor answered here.
 //
 // No audit entry written here holds an address (P17).
+//
+// **What the callers hold, not these functions** (Gate 4, G6 and G8):
+// `actorUserId` is taken as an owner of the tenant who is signed in: the
+// route's guard says so. The table holds it to the tenant and to nothing
+// more. And `now` is for tests: a route passes none, since P9's hour is
+// counted by the time these functions write.
 
 import {
   INVITATION_EMAIL_JOB,
@@ -186,6 +192,7 @@ export function inviteUser(
         await tx.query("ROLLBACK TO SAVEPOINT invite_user");
         known = await own();
         if (known === undefined) {
+          // The index refused a row that is then gone: removed in between. The caller may try again.
           throw error;
         }
         if (known.has_password) {
@@ -307,11 +314,12 @@ export function removeUser(
   now?: Date,
 ): Promise<RemoveUserResult> {
   return withTenant(poolOf(app), tenantId, async (tx): Promise<RemoveUserResult> => {
-    const at = await stamp(tx, now);
     const held = await tx.query<{ has_password: boolean }>(
       "SELECT has_password FROM users WHERE id = $1 AND removed_at IS NULL FOR NO KEY UPDATE",
       [userId],
     );
+    // Read once the row is held: a sign-in or an acceptance this waited for is earlier than the removal.
+    const at = await stamp(tx, now);
     const before = held.rows[0];
     if (before === undefined) {
       return { kind: "not-found" };

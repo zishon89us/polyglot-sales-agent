@@ -233,9 +233,25 @@ No route yet: the API's slice is next, and P19's wording with it.
   and becomes "invited again" (P4), with the role the owner asked for.
 - **A role change of an invited owner to agent by P4 or P12** is not
   refused by P13's rule: such an owner has no password.
-- **Tested here at the functions** (V1's rows, V6, V7, V9, V10, V11,
-  V12, V13, V15, V17). The routes' own cases (V8's answers, V14's
-  requests, V16) and the email's wording are the next slice's.
+- **Tested here at the functions:** V1's rows, V6, V7, V9, V11, V13
+  (the role, the audit row, and that no session is ended), V15, V17;
+  of V10 the removal, the session's end and the row that stays (that
+  the person cannot sign in or reset is the routes' test); of V12 the
+  refusals, the second active owner and the two at once (an invited
+  owner taken back where nobody can sign in is the first slice's
+  test). The routes' own cases (V8's answers, V14's requests, V16) and
+  the email's wording are the next slice's.
+- **P9 rests on the audit entries' time, which the application's role
+  writes** (Gate 4, G5). That role has been able to write the column
+  since the table was made; what is new is that a limit counts by it.
+  Code running as that role in a tenant could back-date an entry and
+  so step round the limit, as it could write any entry of its tenant.
+- **The actor is not checked here** (G8): the functions take the acting
+  user's identifier as an owner's, and the route's guard is what says
+  so. The table holds it to the tenant.
+- **An invitation that meets a row removed in the same instant** throws
+  the index's refusal through (G9); the route answers 503 and the
+  owner tries again.
 
 ## 6. What this unit does not do
 
