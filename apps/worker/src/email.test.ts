@@ -590,10 +590,21 @@ describe("an owner's invitation, sent (US-D10, 1)", () => {
     expect(email?.subject).toMatch(/^You are invited to .+ on Polyglot Sales Agent$/);
     expect(email?.text.split("\n")).toContain(linkOf(1));
     expect(email?.text).toContain("once, and for 7 days");
+    // P19 (unit U10): an owner is invited to manage.
+    expect(email?.text.split("\n")[0]).toMatch(/^You have been invited to manage .+[.]$/);
     expect(await stored()).toEqual(hashOf(1));
     // The token is 32 bytes, as 43 characters, after the mark a browser keeps to itself.
     expect(linkOf(1)).toMatch(
       /^https:\/\/dashboard[.]example[.]com\/invitation#[A-Za-z0-9_-]{43}$/,
+    );
+  });
+
+  test("P19, through the job: a person who is an agent when the link is made is invited to work with the business, whatever they were invited as", async () => {
+    await administrator.query("UPDATE users SET role = 'agent' WHERE email = $1", [NEW]);
+    expect((await run()).result).toBe("done");
+    expect(sender.sent).toHaveLength(1);
+    expect(sender.sent[0]?.text.split("\n")[0]).toMatch(
+      /^You have been invited to work with .+ on Polyglot Sales Agent[.]$/,
     );
   });
 
@@ -771,16 +782,21 @@ describe("an owner's invitation, sent (US-D10, 1)", () => {
 
   test("W9: a tenant's name adds no header, no hidden mark and no encoded word to the subject", () => {
     const name = `Noor${String.fromCodePoint(0x0d, 0x0a)}Bcc: other@example.com${String.fromCodePoint(0x202e)} =?utf-8?q?x?=`;
-    const email = invitationEmail(NEW, name, linkOf(1));
+    const email = invitationEmail(NEW, name, linkOf(1), "owner");
     expect(emailProblem(email)).toBeUndefined();
     expect(email.subject).toBe(
       "You are invited to Noor Bcc: other@example.com = ?utf-8?q?x?= on Polyglot Sales Agent",
     );
-    expect(invitationEmail(NEW, " ", linkOf(1)).subject).toBe(
+    expect(invitationEmail(NEW, " ", linkOf(1), "owner").subject).toBe(
       "You are invited to a business on Polyglot Sales Agent",
     );
     // The longest name a tenant may have, in characters of two units each: cut between characters.
-    const long = invitationEmail(NEW, String.fromCodePoint(0x1f600).repeat(100), linkOf(1));
+    const long = invitationEmail(
+      NEW,
+      String.fromCodePoint(0x1f600).repeat(100),
+      linkOf(1),
+      "owner",
+    );
     expect(emailProblem(long)).toBeUndefined();
     expect(long.subject).toContain(String.fromCodePoint(0x1f600).repeat(60));
     expect(long.subject).not.toContain(String.fromCodePoint(0x1f600).repeat(61));

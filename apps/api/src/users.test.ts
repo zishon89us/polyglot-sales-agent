@@ -141,6 +141,11 @@ async function call(
     status: sent.statusCode,
     body: sent.body === "" ? undefined : JSON.parse(sent.body),
     retryAfter: sent.headers["retry-after"],
+    headers: {
+      "content-type": sent.headers["content-type"],
+      "retry-after": sent.headers["retry-after"],
+      "cache-control": sent.headers["cache-control"],
+    },
     raw: sent.body,
   };
 }
@@ -193,6 +198,17 @@ describe("inviting and listing", () => {
       { id: ownerA, email: "owner-a@example.com", role: "owner", status: "active" },
       made.body,
     ]);
+
+    // Once the link is made (the worker's job), the list says when it stops working.
+    const ends = "2100-01-08T00:00:00.000Z";
+    await administrator.query(
+      "UPDATE auth_tokens SET token_hash = sha256('local-only'::bytea), expires_at = $1",
+      [ends],
+    );
+    expect((await call(owner, "GET")).body[1]).toEqual({
+      ...made.body,
+      invitation_expires_at: ends,
+    });
   });
 
   test("V2: one answer. An address that is another tenant's active user, one another tenant has only invited, and one that is nobody's are each 201, equal but for the address and the identifier, each listed as invited with an email job", async () => {
@@ -202,22 +218,43 @@ describe("inviting and listing", () => {
     ).toBe(201);
     await administrator.query("TRUNCATE jobs");
 
+    // And an address tenant b removed.
+    const removed = await call(other, "POST", "", { email: "removed@example.com", role: "agent" });
+    await administrator.query("UPDATE users SET password_hash = $2 WHERE id = $1", [
+      removed.body.id,
+      hash,
+    ]);
+    expect((await call(other, "DELETE", `/${removed.body.id}`)).status).toBe(204);
+    await administrator.query("TRUNCATE jobs");
+
     const owner = await signIn("owner-a@example.com");
     const answers = [];
-    for (const email of ["owner-b@example.com", "only-invited@example.com", NEW]) {
+    for (const email of [
+      "owner-b@example.com",
+      "only-invited@example.com",
+      NEW,
+      "removed@example.com",
+    ]) {
       const made = await call(owner, "POST", "", { email, role: "agent" });
       expect(made.status, email).toBe(201);
       expect(made.body.email).toBe(email);
-      answers.push({ ...made.body, id: "", email: "" });
+      // The body but for the address and the identifier, and the headers that could tell one from another.
+      answers.push({ ...made.body, id: "", email: "", headers: made.headers });
     }
     expect(new Set(answers.map((answer) => JSON.stringify(answer))).size).toBe(1);
+    expect(answers[0]?.headers).toEqual({
+      "content-type": "application/json; charset=utf-8",
+      "retry-after": undefined,
+      "cache-control": "no-store",
+    });
     expect((await call(owner, "GET")).body.map((user: { status: string }) => user.status)).toEqual([
       "active",
       "invited",
       "invited",
       "invited",
+      "invited",
     ]);
-    expect(await jobs()).toHaveLength(3);
+    expect(await jobs()).toHaveLength(4);
     // Nothing of tenant b's own people changed, and b's list has nothing of a's.
     expect((await call(other, "GET")).body.map((user: { email: string }) => user.email)).toEqual([
       "owner-b@example.com",
@@ -283,9 +320,15 @@ describe("inviting and listing", () => {
     const owner = await signIn("owner-a@example.com");
     await call(owner, "POST", "", { email: "agent-a@example.com", role: "agent" });
     await call(owner, "POST", "", { email: "x", role: "agent" });
+    const bodies = [];
     for (let n = 0; n < USER_INVITES_TO_ONE_PER_HOUR; n += 1) {
-      expect((await call(owner, "POST", "", { email: NEW, role: "agent" })).status).toBe(201);
+      const made = await call(owner, "POST", "", { email: NEW, role: "agent" });
+      expect(made.status).toBe(201);
+      bodies.push(made.body);
     }
+    // P4: an invitation sent again is answered as the first was, the same user.
+    expect(bodies[1]).toEqual(bodies[0]);
+    expect(bodies[2]).toEqual(bodies[0]);
     const before = await audit();
     const refused = await call(owner, "POST", "", { email: NEW, role: "agent" });
     expect(refused).toMatchObject({ status: 429, body: { code: "rate-limited" } });
@@ -343,6 +386,17 @@ describe("changing a role and removing", () => {
       payload: JSON.stringify({ email: "agent-a@example.com", password: PASSWORD }),
     });
     expect(again.statusCode).toBe(401);
+    // Nor reset: the request is answered as any is, and no email is queued.
+    await administrator.query("TRUNCATE jobs");
+    const reset = await api.inject({
+      method: "POST",
+      url: "/api/v1/auth/password-reset/request",
+      headers: { origin: ORIGIN, "content-type": "application/json" },
+      payload: JSON.stringify({ email: "agent-a@example.com" }),
+    });
+    expect(reset.statusCode).toBe(202);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(await jobs()).toEqual([]);
     expect(
       (
         await administrator.query(
@@ -441,6 +495,17 @@ describe("V16: who reaches the four", () => {
     await call(owner, "POST", "", { email: NEW, role: "agent" });
     await call(owner, "POST", "", { email: "bad address@example.com", role: "agent" });
     await call(owner, "GET");
+    // And when the database refuses the write: a rule added for this test. The answer is the fault's, with no address.
+    await administrator.query(
+      "ALTER TABLE users ADD CONSTRAINT refused_in_a_test CHECK (email <> 'fails@example.com') NOT VALID",
+    );
+    try {
+      const failed = await call(owner, "POST", "", { email: "fails@example.com", role: "agent" });
+      expect(failed.status).toBe(503);
+      expect(failed.raw).not.toContain("@");
+    } finally {
+      await administrator.query("ALTER TABLE users DROP CONSTRAINT refused_in_a_test");
+    }
     expect(lines.length).toBeGreaterThan(0);
     expect(JSON.stringify(lines)).not.toContain("@");
   });

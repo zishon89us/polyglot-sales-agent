@@ -405,8 +405,8 @@ role and answers 201 with the user as `invited`, the same for a first
 invitation and for one sent again (which ends the earlier link and
 sets the role now asked for); it answers the same whatever is so of
 the address with another tenant. 409 `already-user` for an active user
-of this tenant; 422 naming `email` or `role`, the address never
-repeated; 429 with `Retry-After` over 20 invitations an hour for the
+of this tenant; 422 naming `email` or `role`, or `body` for a key that
+is not taken, the address never repeated; 429 with `Retry-After` over 20 invitations an hour for the
 tenant or 3 an hour to one user. `changeUserRole` answers 200 with the
 user and takes effect at that user's next request. `removeUser` answers
 204: the user's sessions end in the same transaction, and an invitation

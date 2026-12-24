@@ -286,6 +286,13 @@ describe("giving an invitation its link", () => {
     ]);
   });
 
+  test("L1, for an agent (unit U10's P19): the link's row is read with the role the user has when the link is made", async () => {
+    await administrator.query("UPDATE users SET role = 'agent' WHERE email = $1", [NEW]);
+    expect(
+      await issueLink(app, a.tenantId, tokenId, "invitation", hashOf("one"), NOW),
+    ).toMatchObject({ kind: "issued", email: NEW, role: "agent" });
+  });
+
   test("L2: a second run replaces the hash, so the first link is dead", async () => {
     await issueLink(app, a.tenantId, tokenId, "invitation", hashOf("one"), NOW);
     const later = new Date(NOW.getTime() + 60_000);

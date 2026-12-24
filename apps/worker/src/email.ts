@@ -314,7 +314,7 @@ export function invitationEmail(
   to: string,
   tenantName: string,
   link: string,
-  role: "owner" | "agent" = "owner",
+  role: "owner" | "agent",
 ): { to: string; subject: string; text: string } {
   const name = inSubject(tenantName);
   return {

@@ -267,6 +267,12 @@ to an agent (P19), from the role the link's row is read with.
 - **Not tested as a request:** the tenant's twenty an hour (the
   function's test holds it), and V1's last step, an agent who accepts
   a link and signs in: an agent is made directly by the test.
+- **P19 is tested through the worker's job** as well as at the email's
+  own function: the role is the one the user has when the link is
+  made, so a role changed between the invitation and its email gets
+  the new role's wording.
+- **An identifier in capitals** is 404: the guard takes an identifier
+  in lower case only (U5).
 - **Not built:** the screen (U18).
 
 ## 6. What this unit does not do
