@@ -113,3 +113,9 @@ G1 was High; a narrow review checked its fix, and its report follows. The others
 | G6, G8 | Stated at the head of `people.ts`: `now` is for tests, and the actor is the route's guard's to vouch for. |
 | G7 | Fixed: `removeUser` reads the clock once the user's row is held. |
 | G9 | Stated in 5b and in a comment: the refusal is thrown through and the owner tries again. |
+
+---
+
+# Narrow review of G1's fix (part B of the review of the next pull request, by another reviewer)
+
+**Verdict: fixed.** The rewritten test holds the tenant's row `FOR UPDATE` from an administrator connection, starts both invitations, and polls `pg_stat_activity` until two `SELECT 1 FROM tenants…` queries wait on a lock. It asserts `waiting` is 2, commits, and expects one `invited` and one `limited`. With the code as it is, `packages/db/test/people.test.ts` passes 16/16. With the lock statement removed from `inviteUser`, that test fails (`expected +0 to be 2`, after about 3.5 s) and the other 15 pass. It fails at the "both are waiting" assertion, before the outcome assertion is reached; that is still a failure tied to the lock. The file is restored.
