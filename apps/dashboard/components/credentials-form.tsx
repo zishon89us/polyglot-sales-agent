@@ -35,7 +35,7 @@ export interface ChannelMeans {
   readonly release: () => void;
   /** The API's answer of the status takes the page's place. */
   readonly onChannel: (channel: Channel) => void;
-  /** T7: the API answered, whatever it answered: the tenant's state is asked for again. */
+  /** T7: a request was answered or may have been, whatever the answer: the tenant's state is asked for again. */
   readonly onAnswered: () => void;
   /** Told of an answer that was not a 200; true if the page is being left for it. */
   readonly onAnswer: (answer: Answer, refusal: { notAnOwner?: true; signedOut?: true }) => boolean;
@@ -150,9 +150,10 @@ export function CredentialsForm({
         if (means.onAnswer(answer, refusal)) {
           return;
         }
-        if (answer.status !== 0) {
-          means.onAnswered();
-        }
+        // Also when nothing was understood of the answer: the API may have acted all the same.
+        means.onAnswered();
+        // Whatever was being asked about, an answer has come since: the question is asked anew.
+        setAsked(undefined);
         // T5a: a refused identifier may be a token pasted into the wrong field. It does not stay on the screen.
         empty(
           form,
@@ -255,9 +256,7 @@ export function CheckForm({ means }: { readonly means: ChannelMeans }) {
       if (means.onAnswer(answer, refusal)) {
         return;
       }
-      if (answer.status !== 0) {
-        means.onAnswered();
-      }
+      means.onAnswered();
       notice.show({ text: refusal.text, kind: "refused" });
     } finally {
       means.release();

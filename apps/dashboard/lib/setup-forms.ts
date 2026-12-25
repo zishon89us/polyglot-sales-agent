@@ -101,6 +101,8 @@ export function hoursChange(
 }
 
 /** A day has at most four periods (U8's S6): the form offers no fifth row. */
+export const PERIODS_A_DAY = 4;
+
 /**
  * T4: what a submit of the credentials form does. A replacement is asked
  * about first, once for each identifier: `confirmed` is the identifier
@@ -113,5 +115,3 @@ export function replaceStep(
 ): "ask" | "send" {
   return asksToReplace(channel, typedNumberId) && confirmed !== typedNumberId ? "ask" : "send";
 }
-
-export const PERIODS_A_DAY = 4;

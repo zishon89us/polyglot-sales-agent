@@ -129,6 +129,12 @@ describe("P6a: the hours' form", () => {
     });
   });
 
+  test("a day has at most four periods", () => {
+    expect(PERIODS_A_DAY).toBe(4);
+  });
+});
+
+describe("T4: the credentials form, replacing a number", () => {
   test("T4: a replacement is asked about once for each identifier; the connected number, no number, and a text that is no identifier are sent", () => {
     const channel: Channel = {
       connected: true,
@@ -154,9 +160,5 @@ describe("P6a: the hours' form", () => {
     for (const text of ["", "1234", "local-only-token-0123456789", "1".repeat(21), "12345 "]) {
       expect(replaceStep(channel, undefined, text), text).toBe("send");
     }
-  });
-
-  test("a day has at most four periods", () => {
-    expect(PERIODS_A_DAY).toBe(4);
   });
 });

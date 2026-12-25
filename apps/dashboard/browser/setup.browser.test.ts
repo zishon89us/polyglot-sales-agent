@@ -1028,6 +1028,40 @@ describe("an owner enters the number's credentials (section 5)", () => {
     }
   });
 
+  test("T4 (Gate 4, C3): a status that takes the old one's place between the question and the confirmation makes the question new", async () => {
+    const { page, context, enters } = await open({
+      check: () => [200, { ...CHANNEL, last_check_result: "indeterminate" }],
+    });
+    try {
+      const credentials = form(page, "credentials");
+      const notice = page.locator("#credentials-notice p");
+      await credentials.locator("#field-phone_number_id").fill(OTHER);
+      await token(page).fill(TOKEN);
+      await credentials.getByRole("button", { name: "Connect" }).click();
+      await expect
+        .poll(() => notice.textContent())
+        .toContain("This replaces the connected number.");
+      expect(await credentials.getByRole("button", { name: "Replace the number" }).count()).toBe(1);
+      // A check is answered: the status on the page is another.
+      await form(page, "check").getByRole("button", { name: "Check now" }).click();
+      await expect
+        .poll(() => page.locator("#check-notice p").textContent())
+        .toBe("The last check got no clear answer from WhatsApp.");
+      // The confirmation has lapsed: the button says so, and a submit asks again and sends nothing.
+      await expect.poll(() => credentials.getByRole("button", { name: "Connect" }).count()).toBe(1);
+      await token(page).fill(TOKEN);
+      await credentials.getByRole("button", { name: "Connect" }).click();
+      await expect.poll(() => focused(page)).toBe("credentials-notice");
+      await expect
+        .poll(() => credentials.getByRole("button", { name: "Replace the number" }).count())
+        .toBe(1);
+      await nowhere(page);
+      expect(enters).toHaveLength(0);
+    } finally {
+      await context.close();
+    }
+  });
+
   test("T5, T5a: a 422 marks each field named, with the page's own sentence, and empties a refused identifier; a 429 says when to try again; a 401 goes to the sign-in page", async () => {
     const answers: Answered[] = [
       [

@@ -15,7 +15,7 @@ const code = source
   .join("\n");
 
 describe("the token in the page's own code (T1)", () => {
-  test("it is read once from the form into a constant and used once, in the call that sends it", () => {
+  test("the constant it is read into is named twice in the code, where it is read and in the call that sends it; the code reads a form's field in no other way this scan knows", () => {
     const uses = code.split("\n").filter((line) => /\baccessToken\b/.test(line));
     expect(uses.map((line) => line.trim())).toEqual([
       "const accessToken = typed(form, TOKEN);",
@@ -24,13 +24,17 @@ describe("the token in the page's own code (T1)", () => {
     // The field is read by its name in that one place, and emptied on the next line, before anything else.
     expect(code.match(/typed\(form, TOKEN\)/g)).toHaveLength(1);
     expect(code).toContain("const accessToken = typed(form, TOKEN);\n    empty(form, [TOKEN]);\n");
+    // Between the handler's first line and the reading, nothing returns.
+    const first = code.indexOf("event.preventDefault();");
+    expect(first).toBeGreaterThan(-1);
+    expect(code.slice(first, code.indexOf("const accessToken"))).not.toMatch(/return|if \(/);
     const emptied = code.indexOf("empty(form, [TOKEN]);");
     for (const later of ["replaceStep(", "means.take()", "await ", "setAsked(", "notice.show("]) {
       expect(code.indexOf(later), later).toBeGreaterThan(emptied);
     }
   });
 
-  test("its field is the browser's own: no value, no default, no handler, no ref; and nothing of the file writes to a log or a store", () => {
+  test("its field is given no value, default, handler or ref; and the code names no log, store, address or attribute it could be written to", () => {
     const start = code.indexOf('id="field-access_token"');
     const field = code.slice(code.lastIndexOf("<input", start), code.indexOf("/>", start));
     expect(field).toContain("name={TOKEN}");
@@ -38,7 +42,9 @@ describe("the token in the page's own code (T1)", () => {
     for (const given of ["value=", "defaultValue", "onChange", "onInput", "onBlur", "ref="]) {
       expect(field, given).not.toContain(given);
     }
-    expect(code).not.toMatch(/useRef|console\.|localStorage|sessionStorage|document\.cookie/);
+    expect(code).not.toMatch(
+      /useRef|console\.|localStorage|sessionStorage|document\.cookie|FormData|namedItem|\.elements|dataset|setAttribute|history\.|location|fetch\(|\.value\b/,
+    );
     // Every state of the form, by what it is given at first: none is the token.
     const states = [...code.matchAll(/useState(?:<[^(]*>)?\(([^)]*)\)/g)].map((found) =>
       (found[1] ?? "").replace(/[\s,]/g, ""),

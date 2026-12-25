@@ -469,13 +469,14 @@ neither. With these the page has every form of section 2.
 - **One request about the number at a time,** entering and "Check now"
   together: a press of either while one is on its way sends nothing,
   says so with the sentence of 10c (and, at the credentials' form,
-  still empties the token's field).
+  still empties the token's field). A second press of "Check now"
+  during its own check is the one case that says nothing.
 - **A 200's status takes the page's place** (P4), and the identifiers'
   fields are drawn anew from it. A check answered `ok` says "WhatsApp
   accepted the stored credentials."; any other result says the
   status's own sentence of section 4 at the button.
-- **T7:** after an entering or a check that the API answered at all,
-  the tenant is asked for again, **without taking away what is shown
+- **T7:** after an entering or a check, whatever came of it, a
+  failed request included, the tenant is asked for again, **without taking away what is shown
   meanwhile**, so that a settings form somebody is typing in stays.
   What is shown meanwhile is still the API's last answer; if the new
   reading fails, the part has failed like any other, and typing in its
@@ -489,7 +490,20 @@ neither. With these the page has every form of section 2.
   by the test: what is sent, the token in no field, markup or storage
   of the page before the answer is in and after it, T4's three turns,
   T5a, the limits' sentences, and that a check leaves the credentials'
-  fields alone. **Not tested:** section 7's journey cases S1 to S9
+  fields alone. A scan of the form's own code is a weak check and
+  says so. **Known and not solved** (Gate 4, C1, C4, C7 to C10): a 200
+  whose body the page does not understand is shown as "The service
+  could not answer. Try again." though the API may have acted, and
+  the number's status is not read again by itself; when the question
+  about replacing lapses because the status changed, its sentence
+  stays on the page while the button says "Connect"; a quiet reading
+  of the tenant can be dropped for an older save's answer that came
+  later; the identifier a replacement was asked about is held in the
+  page's state, so a token of 5 to 20 digits pasted there would be,
+  which no WhatsApp token is; a token pasted as an identifier stays
+  on the screen after a refusal that is not a 422 naming that field.
+  **Not tested:** a reading of the tenant that fails after an
+  entering; section 7's journey cases S1 to S9
   against the real API and the stand-in for WhatsApp; what a password
   manager or a browser's own memory does with the field (section 8);
   the paint time.
