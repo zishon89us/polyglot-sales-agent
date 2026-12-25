@@ -1553,6 +1553,21 @@ M0 Inception met its exit criteria on 2026-11-16; see
   browser case exists. The token is an argument of one call and is
   put in that request's body; the file keeps and returns nothing of
   it.
+- **M4 unit U18, second part, first slice: the users page's calls and
+  sentences** (#52; the note's W1, W2, W5, W7, W9, W11, section 9a).
+  The four calls of a tenant's users in `lib/api.ts`, with the one
+  address a page builds from a value, checked and built in one
+  expression and held by the guard; what the page will say for each
+  answer. **No page yet:** nothing calls them.
+- **M4 unit U18, second part, designed: the users screen** (#52;
+  `design/notes/m4-u18b-users-screen.md`). One page, `/users`, for an
+  owner: the list, inviting, a role change, a removal. Its twelve
+  choices are decisions row 77, **not yet answered by the maintainer**;
+  one is that a page builds an address from a user's identifier, which
+  the pages so far never did. Its design review found one High problem
+  (a person shown as invited who has since accepted could be removed
+  under "Take back this invitation"); the note was revised. **No code
+  in this entry.**
 - **M4 unit U18, first part, fourth slice: the credentials and "Check
   now"** (#52; the note's section 5 and 10d). An owner enters the
   number's two identifiers and its access token on `/setup`, and can
