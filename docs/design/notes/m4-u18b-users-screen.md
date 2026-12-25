@@ -273,6 +273,42 @@ No page yet: nothing calls these, and no browser case exists.
 - **Not here:** everything a page does. W3, W4, W6, W8 to W10 and W12
   to W15 are the page's.
 
+## 9b. As built, second slice: the page
+
+`/users` exists, and `/` links to it for an owner. Rules W3 to W15 are
+built as written, with what follows.
+
+- **Where a held-back press says so** (W12): in the list's notice for
+  any button of the list, and at the invitation's form for "Invite".
+- **"Cancel"** puts focus on the row's button that asked, which is
+  drawn again in the question's place. If the row is gone there is no
+  question to cancel.
+- **The clock** (W7) is read each time a list is taken, so "has run
+  out" is as old as the last reading.
+- **An owner whose session carries no identifier** (W5) is shown the
+  generic sentence and "Try again", as when the session could not be
+  told, and no route of the users is asked.
+- **The page's lock** (W12) is also held while the list is read before
+  a question and at its confirmation, so that no change can go between
+  the reading and the request it decides.
+- **After a 403 for the forgery token** the list is read again like
+  after any change; the session is not asked (U7's R8 asks it on the
+  pages that have no list to read; here the next reading fails or
+  succeeds under the session there is).
+- **Tested** as markup (`components/users.test.tsx`) and in a browser
+  with the API's answers given by the test
+  (`browser/users.browser.test.ts`): section 6's cases, among them the
+  design review's D1 (shown invited, since accepted: no question, no
+  request) and the narrow review's B2 (accepted while the question is
+  open: no request). Three mutants, each failing its case: the row's
+  change ignored before a question and at its confirmation, and the
+  list left on the page while the session is asked.
+- **Not tested:** an answer arriving after the page has gone (W4), but
+  for a late reading under another session; focus after every step
+  (it is checked after an invitation, a question, "Cancel", a change,
+  and an owner's own demotion); the paint time; anything against the
+  real API.
+
 ## 10. The design review's findings, answered
 
 The review (`docs/reviews/2026-12-26-design-m4-u18b-users-screen.md`)

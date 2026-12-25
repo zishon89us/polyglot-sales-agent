@@ -1553,6 +1553,16 @@ M0 Inception met its exit criteria on 2026-11-16; see
   browser case exists. The token is an argument of one call and is
   put in that request's body; the file keeps and returns nothing of
   it.
+- **M4 unit U18, second part, second slice: the users page** (#52;
+  the note's W3 to W15, section 9b). An owner sees who can sign in,
+  invites, changes a role and removes, on `/users`; an agent is told
+  the page is an owner's and nothing is asked of the API for them. The
+  list is read again before a question, at its confirmation and after
+  every change. **Built on decisions row 77, which the maintainer has
+  not answered.** Tested as markup and in a browser with the API's
+  answers given by the test. **Not done:** the plan's case against the
+  real API (an owner invites an agent, who sees no users screen and
+  cannot change a setting), so U18 is not closed.
 - **M4 unit U18, second part, first slice: the users page's calls and
   sentences** (#52; the note's W1, W2, W5, W7, W9, W11, section 9a).
   The four calls of a tenant's users in `lib/api.ts`, with the one

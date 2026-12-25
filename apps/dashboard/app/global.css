@@ -220,3 +220,40 @@ div.notice:focus {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* The users page (m4-u18b): people as a list, each a group that reads in order on a narrow screen. */
+.people {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1rem;
+}
+
+.people li {
+  padding: 0.75rem 0;
+  border-top: 1px solid #c9ced6;
+}
+
+.people .person {
+  font-weight: 600;
+  margin: 0 0 0.25rem;
+}
+
+.people p {
+  margin: 0 0 0.25rem;
+}
+
+.row-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.row-form {
+  margin: 0;
+}
+
+.question .row-form {
+  display: inline-block;
+  margin-right: 0.5rem;
+}
