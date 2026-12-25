@@ -3,7 +3,8 @@
 // last read. Pure: what was typed in, what was read, and what to send.
 // The page adds no rule about the values themselves; the API has them.
 
-import type { HoursPeriod, Settings } from "./api.ts";
+import type { Channel, HoursPeriod, Settings } from "./api.ts";
+import { asksToReplace } from "./setup-messages.ts";
 
 /** What the settings form's fields hold, as text; the template languages as the tags ticked. */
 export interface SettingsTyped {
@@ -101,3 +102,16 @@ export function hoursChange(
 
 /** A day has at most four periods (U8's S6): the form offers no fifth row. */
 export const PERIODS_A_DAY = 4;
+
+/**
+ * T4: what a submit of the credentials form does. A replacement is asked
+ * about first, once for each identifier: `confirmed` is the identifier
+ * the question was last asked about, if the next submit is still its.
+ */
+export function replaceStep(
+  channel: Channel,
+  confirmed: string | undefined,
+  typedNumberId: string,
+): "ask" | "send" {
+  return asksToReplace(channel, typedNumberId) && confirmed !== typedNumberId ? "ask" : "send";
+}

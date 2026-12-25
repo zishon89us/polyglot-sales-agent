@@ -3,7 +3,8 @@
 // The setup page (design note m4-u18a): whether the assistant answers
 // customers and what is missing, the tenant's settings, and the channel's
 // status. An owner can change the settings and the hours (the note's
-// section 10c); the form for the number's credentials is not built yet.
+// section 10c), enter the number's credentials and have them checked
+// (section 10d).
 //
 // Nothing of the tenant is drawn before the API has said who is signed in
 // (P2), and every text the page did not write goes through the component
@@ -37,6 +38,7 @@ import {
   SETTING_LABELS,
   WEEKDAYS,
 } from "../lib/setup-messages.ts";
+import { type ChannelMeans, CheckForm, CredentialsForm } from "./credentials-form.tsx";
 import { HoursForm } from "./hours-form.tsx";
 import { type FormMeans, SettingsForm } from "./settings-form.tsx";
 import { Unknown } from "./unknown.tsx";
@@ -331,6 +333,32 @@ function SignedIn({
       return false;
     },
   };
+  // The same for the number: one entering or check at a time.
+  const asking = useRef(false);
+  const channelMeans: ChannelMeans = {
+    csrfToken: session.csrfToken,
+    take: () => {
+      if (asking.current) {
+        return false;
+      }
+      asking.current = true;
+      return true;
+    },
+    release: () => {
+      asking.current = false;
+    },
+    onChannel: (channel) => {
+      if (mounted.current) {
+        parts.putChannel(channel);
+      }
+    },
+    onAnswered: () => {
+      if (mounted.current) {
+        void parts.askTenantQuietly();
+      }
+    },
+    onAnswer: means.onAnswer,
+  };
   return (
     <div data-state="in">
       {owner ? null : <p data-only-an-owner="">{ONLY_AN_OWNER}</p>}
@@ -364,8 +392,20 @@ function SignedIn({
         part={parts.channel}
         onAgain={parts.askChannel}
       >
-        {/* No form for credentials yet (the note's 10b), so nobody is pointed at one. */}
-        {(channel) => <ChannelOf channel={channel} canEnter={false} />}
+        {(channel) => (
+          <>
+            <ChannelOf channel={channel} canEnter={owner} />
+            {owner ? (
+              <>
+                {/* T6: there is something to check once a check has had a result. */}
+                {channel.connected && channel.lastCheckResult !== null ? (
+                  <CheckForm means={channelMeans} />
+                ) : null}
+                <CredentialsForm channel={channel} means={channelMeans} />
+              </>
+            ) : null}
+          </>
+        )}
       </Region>
       <p>
         <Link href="/">{PAGE_WORDS.back}</Link>

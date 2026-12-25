@@ -84,6 +84,18 @@ export const PERIOD_WORDS = {
 /** Said at a form whose submit was not sent because another change was on its way. */
 export const STILL_SENDING =
   "Another change is still being sent. Nothing was sent from here. Try again in a moment.";
+/** The words of the two forms for the number (sections 5 and 10d). */
+export const CHANNEL_WORDS = {
+  enter: "Enter your number's credentials",
+  token: "Access token",
+  connect: "Connect",
+  connecting: "Connecting…",
+  replace: "Replace the number",
+  check: "Check now",
+  checking: "Checking…",
+} as const;
+/** Said at the token's field (T1, T2). */
+export const TOKEN_HINT = "Paste the token each time. This page does not show it again.";
 
 export const EMPTY_WEEK = "Saving with no hours on any day records that your staff keep no hours.";
 /** How a time is written, said once over the hours' fields. */

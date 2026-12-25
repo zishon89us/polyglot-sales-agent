@@ -1553,6 +1553,16 @@ M0 Inception met its exit criteria on 2026-11-16; see
   browser case exists. The token is an argument of one call and is
   put in that request's body; the file keeps and returns nothing of
   it.
+- **M4 unit U18, first part, fourth slice: the credentials and "Check
+  now"** (#52; the note's section 5 and 10d). An owner enters the
+  number's two identifiers and its access token on `/setup`, and can
+  have stored credentials checked. The token's field is emptied at
+  every submit before anything else; replacing a connected number is
+  asked about first and the token pasted again. With this the setup
+  page has every form it was designed with. **Not done:** the cases
+  against the real API in a browser (the note's S1 to S9); what a
+  password manager does with the field is not observed. The users
+  screen, the rest of U18, is not built.
 - **M4 unit U18, first part, third slice: an owner changes the
   settings and the hours** (#52; the note's P4a, P5 to P7 and section
   10c). On `/setup` an owner has two forms; each sends only what
