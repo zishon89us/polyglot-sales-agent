@@ -330,6 +330,58 @@ describe("what the setup page shows", () => {
     }
   });
 
+  test("Gate 4, G6: once one part has met the session's end, nothing of the tenant stays drawn while the page is being left", async () => {
+    let end: (() => void) | undefined;
+    const ended = new Promise<void>((resolve) => {
+      end = resolve;
+    });
+    let go: (() => void) | undefined;
+    const leaving = new Promise<void>((resolve) => {
+      go = resolve;
+    });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const page = await context.newPage();
+    const json = (route: Route, status: number, body: unknown) =>
+      route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    await page.route("**/api/v1/**", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/api/v1/session") {
+        return json(route, 200, {
+          user: { email: "person@example.com", role: "owner" },
+          tenant: { name: "ignored" },
+          csrf_token: "local-only-csrf",
+        });
+      }
+      if (path === "/api/v1/tenant") {
+        return json(route, 200, TENANT);
+      }
+      await ended;
+      return json(route, 401, { code: "unauthenticated" });
+    });
+    // The way to the sign-in page is held, so that the page being left can be looked at.
+    await page.route(`${origin}/sign-in**`, async (route) => {
+      await leaving;
+      await route.continue();
+    });
+    try {
+      await page.goto(`${origin}/setup`);
+      await expect.poll(() => region(page, "settings").getAttribute("data-state")).toBe("here");
+      expect(await page.locator("body").textContent()).toContain("Asia/Riyadh");
+      end?.();
+      await expect.poll(() => region(page, "state").getAttribute("data-state")).toBe("asking");
+      expect(new URL(page.url()).pathname).toBe("/setup");
+      const body = await page.locator("body").textContent();
+      expect(body).not.toContain("Asia/Riyadh");
+      expect(body).not.toContain("Noor");
+      go?.();
+      await page.waitForURL(`${origin}/sign-in`);
+    } finally {
+      end?.();
+      go?.();
+      await context.close();
+    }
+  });
+
   test("a session that has ended sends the person to the sign-in page, whichever part met it", async () => {
     const { page, context } = await open({ channel: () => [401, { code: "unauthenticated" }] });
     try {
