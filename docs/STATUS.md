@@ -1553,6 +1553,15 @@ M0 Inception met its exit criteria on 2026-11-16; see
   browser case exists. The token is an argument of one call and is
   put in that request's body; the file keeps and returns nothing of
   it.
+- **M4 unit U18, first part, third slice: an owner changes the
+  settings and the hours** (#52; the note's P4a, P5 to P7 and section
+  10c). On `/setup` an owner has two forms; each sends only what
+  differs from what was read, one save at a time, and the answer
+  takes the place of what the page shows. A refusal marks each field
+  the API names. An agent has no form. **Not yet:** the form for the
+  number's credentials and "Check now". Tested as markup and in a
+  browser with the API's answers given by the test; not against the
+  real API in a browser.
 - **M4 unit U18, first part, second slice: the setup page, showing**
   (#52; the note's P2 to P5, P8, P9 and section 4). `/setup` shows
   whether the assistant is answering and what is missing, the

@@ -2,8 +2,8 @@
 
 // The setup page (design note m4-u18a): whether the assistant answers
 // customers and what is missing, the tenant's settings, and the channel's
-// status. This first part of the page shows; it changes nothing yet (the
-// note's section 10b).
+// status. An owner can change the settings and the hours (the note's
+// section 10c); the form for the number's credentials is not built yet.
 //
 // Nothing of the tenant is drawn before the API has said who is signed in
 // (P2), and every text the page did not write goes through the component
@@ -11,7 +11,16 @@
 
 import Link from "next/link";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import type { Answer, Channel, HoursPeriod, Session, Settings, State, Tenant } from "../lib/api.ts";
+import type {
+  Answer,
+  Channel,
+  HoursPeriod,
+  Saved,
+  Session,
+  Settings,
+  State,
+  Tenant,
+} from "../lib/api.ts";
 import { GENERIC } from "../lib/messages.ts";
 import {
   ANSWERING,
@@ -28,6 +37,8 @@ import {
   SETTING_LABELS,
   WEEKDAYS,
 } from "../lib/setup-messages.ts";
+import { HoursForm } from "./hours-form.tsx";
+import { type FormMeans, SettingsForm } from "./settings-form.tsx";
 import { Unknown } from "./unknown.tsx";
 import { UntrustedText } from "./untrusted-text.tsx";
 import { useSession } from "./use-session.ts";
@@ -263,12 +274,51 @@ export function ChannelOf({
 function SignedIn({
   session,
   ended,
+  askWho,
 }: {
   readonly session: Session;
   readonly ended: (answer: Answer) => boolean;
+  /** Asks again who is signed in. */
+  readonly askWho: () => Promise<void>;
 }) {
   const parts = useSetup(ended);
   const owner = session.role === "owner";
+  // One save of the tenant's settings at a time, whichever of the two forms sends it (P4a).
+  const saving = useRef(false);
+  const means: FormMeans = {
+    csrfToken: session.csrfToken,
+    take: () => {
+      if (saving.current) {
+        return false;
+      }
+      saving.current = true;
+      return true;
+    },
+    release: () => {
+      saving.current = false;
+    },
+    // P4: the state shown is the API's last answer; a save's answer carries it, with the settings.
+    onSaved: (saved: Saved) => {
+      if (parts.tenant.state === "here") {
+        parts.putTenant({
+          ...parts.tenant.value,
+          name: saved.settings.name,
+          settings: saved.settings,
+          state: saved.state,
+        });
+      }
+    },
+    onAnswer: (answer: Answer, refusal) => {
+      if (refusal.signedOut === true) {
+        return ended(answer);
+      }
+      if (refusal.notAnOwner === true) {
+        // P5: asked once who is signed in; an agent's view has no form, and what was typed goes with it.
+        void askWho();
+      }
+      return false;
+    },
+  };
   return (
     <div data-state="in">
       {owner ? null : <p data-only-an-owner="">{ONLY_AN_OWNER}</p>}
@@ -283,7 +333,17 @@ function SignedIn({
           part={parts.tenant}
           onAgain={parts.askTenant}
         >
-          {(tenant) => <SettingsOf tenant={tenant} />}
+          {(tenant) => (
+            <>
+              <SettingsOf tenant={tenant} />
+              {owner ? (
+                <>
+                  <SettingsForm settings={tenant.settings} means={means} />
+                  <HoursForm hours={tenant.settings.business_hours} means={means} />
+                </>
+              ) : null}
+            </>
+          )}
         </Region>
       )}
       <Region
@@ -312,5 +372,5 @@ export function Setup() {
   }
   // A key of the session's own: another session, of the same person or of another, starts the page afresh,
   // so that nothing read under one session is ever drawn under another.
-  return <SignedIn key={who.session.csrfToken} session={who.session} ended={ended} />;
+  return <SignedIn key={who.session.csrfToken} session={who.session} ended={ended} askWho={ask} />;
 }

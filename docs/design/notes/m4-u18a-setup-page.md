@@ -52,7 +52,7 @@ client components. `/` gains a link to it.
 | P4a | **An older answer never replaces a newer one.** The state's region has one counter, raised whenever a save, an entering, a check or a reading that feeds it is started; an answer is used for the state only if the counter is still what it was when its request began |
 | P5 | **An agent sees no form:** the settings as text, the channel's status, and "Only an owner can change these." The role is the session's. This is for the person, not a guard: the API refuses an agent (403 `forbidden-role`), and for that answer, which a page left open while a role changed can meet, the page says "Only an owner can change this." and asks `GET /session` once. If the session then says agent, the forms are taken away, with whatever was typed in them, a token included, and the agent's view is shown; any other answer is U7's for the session |
 | P6 | **The settings form sends only what was changed** from what the page last read, as one `PATCH`. A setting the API left out and a field left empty are the same and nothing is sent; an emptied field of a setting that had a value is sent, and its 422 shown. The template languages are compared as a set. With nothing changed the button says so and no request is made. A 422 is shown field by field: each problem's `field` picks a fixed sentence shown at that field (`aria-describedby`, `aria-invalid`), and focus goes to a summary notice whose links are written-out anchors (`href="#field-currency"` and so on, one for each field; `Message.links` gains them). That is a change from U7's section 6, where focus goes to the one field: here there can be several. What was typed stays, but for T5a |
-| P6a | **The hours are a form of their own** with its own button, "Save hours". It sends the whole list, compared with what was read as the sorted list the API answers. **While `business_hours` is in `missing` it sends the list even when it is empty:** "Save hours" with no period on any day is the owner saying the staff keep no hours, and the page says under the button what an empty week means: "With no hours, your staff are treated as away at all times." (the wording is held to what a handover then does when the page is built). Saving another setting never sends hours |
+| P6a | **The hours are a form of their own** with its own button, "Save hours". It sends the whole list, compared with what was read as the sorted list the API answers. **While `business_hours` is in `missing` it sends the list even when it is empty:** "Save hours" with no period on any day is the owner saying the staff keep no hours, and the page says under the button what an empty week means: "Saving with no hours on any day records that your staff keep no hours." (as built, section 10c: the first wording, "With no hours, your staff are treated as away at all times.", said what a handover does, which this page cannot hold itself to). Saving another setting never sends hours |
 | P7 | A warning in a save's answer is a fixed sentence by its code, shown with the saved state, not as an error (US-D6, 7). A code the page does not know shows nothing |
 | P8 | **Text the page did not write is shown through the component for it** (U6): the tenant's name, the pack's name, the support contact, the notification address, the identifiers of the number and the business account, the hint. They are a tenant's own values and are still never put in markup as markup, in an attribute that is an address, or in the page's title |
 | P9 | Times are shown from `last_checked_at` in a `<time>` element whose `dateTime` is the API's value, as text made by `Intl.DateTimeFormat` in the browser's own zone and language (on a page otherwise English: section 9, g), after the script has run; before that, nothing |
@@ -387,6 +387,41 @@ then credentials and "Check now").
   a time written by the browser, and a part that fails and is asked
   for again. **Not tested:** against the real API in a browser (the
   journey's cases S1 to S9 come with the forms), and the paint time.
+
+## 10c. As built, third slice: an owner changes the settings and the hours
+
+`/setup` gives an owner two forms inside the region "Your business",
+under what is shown: "Change your settings" (button "Save") and "Change
+your hours" (button "Save hours"). An agent's page has neither. The
+form for the number's credentials and "Check now" are the next slice.
+
+- **What is sent** is worked out by `lib/setup-forms.ts` (P6, P6a):
+  only the settings whose typed value differs from what was read, an
+  emptied one as `null`; the hours as the whole list, and an empty week
+  only while no hours were ever stored. With nothing to send, no
+  request is made and the form says "Nothing was changed.".
+- **One save at a time** for the two forms together (P4a): a submit
+  while the other form's save is on its way does nothing.
+- **A save's answer takes the tenant's place** on the page: the
+  settings shown, the state and its missing list are that answer's
+  (P4), and a reading still on its way is dropped as older.
+- **Refusals** (P7): a 422 marks each field the API names with its
+  sentence, tied to the field, and the notice lists a link to each;
+  what was typed stays. The hours have no field to mark: one sentence.
+  A 403 `role-not-allowed` asks again who is signed in, after which an
+  agent's page has no form. A 401 goes to the sign-in page.
+- **The notice takes focus** when shown, saved or refused.
+- **The fields are the browser's own** (uncontrolled); after a save
+  they are drawn anew from the answer. Time zones are offered from the
+  browser's own list, as suggestions: any text can be sent.
+- **Words this slice adds**, the page's own: "Change your settings",
+  "Change your hours", "Save", "Saving…", "Save hours", "Add a period",
+  "Remove", "Opens", "Closes"; and two sentences at the hours' form:
+  "Times are written like 09:00, in your business's time zone."
+  and "Saving with no hours on any day records that your staff keep no hours."
+- **Not done here:** nothing warns before leaving the page with
+  unsaved typing; a period's fields are not marked one by one (section
+  9, i).
 
 ## 11. The design review's findings, answered
 

@@ -62,6 +62,23 @@ export const FACT_LABELS = {
   checked: "Last checked",
 } as const;
 
+/** The words of the two forms for settings (sections 4 and 10c). */
+export const FORM_WORDS = {
+  save: "Save",
+  saving: "Saving…",
+  saveHours: "Save hours",
+  addPeriod: "Add a period",
+  remove: "Remove",
+  opens: "Opens",
+  closes: "Closes",
+  changeSettings: "Change your settings",
+  changeHours: "Change your hours",
+} as const;
+/** P6a: what saving an empty week means, said under the hours' button. */
+export const EMPTY_WEEK = "Saving with no hours on any day records that your staff keep no hours.";
+/** How a time is written, said once over the hours' fields. */
+export const HOURS_HINT = "Times are written like 09:00, in your business's time zone.";
+
 /** P3: what is missing, by its code. */
 const MISSING: Readonly<Record<string, string>> = {
   currency: "Choose the currency your prices are in.",
