@@ -354,6 +354,25 @@ then credentials and "Check now").
   number ID", "Business account ID", "Access token ending in", "Last
   checked"). A language is shown by its name where the page knows the
   tag, and as the tenant's own text where it does not.
+- **What the page has read lives only while somebody is signed in.**
+  The part of the page that reads the tenant is mounted once the
+  session is known and is started afresh for another session, so
+  nothing read under one session is drawn under another, also when the
+  browser shows the page again from its own keep (the first version
+  kept it for one drawing: Gate 4, G1). After a 401 nothing of the
+  tenant is given out while the page is being left.
+- **A reading that fails is said once.** The state and the settings are
+  one reading; when it fails the settings' region is not drawn.
+  Nothing takes focus when the page is first drawn; after "Try again"
+  focus goes to the sentence if it failed again and to the region's
+  heading if it was answered.
+- **The missing list tells an owner and an agent to do things this
+  slice gives no way to do** ("Choose the currency…", "Enter them.").
+  They are section 4's sentences and true; the forms follow.
+- **A value that is empty is "Not set."** like one that is absent.
+- **Whose answer counts** (P4a) is `lib/turns.ts`, tested by itself;
+  in this slice nothing can ask for a part twice at once but the
+  browser showing the page again.
 - **"Try again" is a button, not a form's submit,** as U7's page for an
   unknown session has it: P11's sentence about every button that asks
   holds for the forms, which are not built yet.

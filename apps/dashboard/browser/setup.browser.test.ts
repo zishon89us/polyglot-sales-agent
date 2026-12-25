@@ -201,8 +201,11 @@ describe("what the setup page shows", () => {
     });
     try {
       await expect.poll(() => region(page, "state").getAttribute("data-state")).toBe("failed");
-      expect(await region(page, "settings").getAttribute("data-state")).toBe("failed");
+      // One reading, said once: the settings' region is not drawn while it has failed.
+      expect(await region(page, "settings").count()).toBe(0);
       expect(await region(page, "channel").getAttribute("data-state")).toBe("here");
+      // Nothing took focus when the page was first drawn.
+      expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("BODY");
       expect(await region(page, "state").locator(".notice").textContent()).toBe(
         "The service could not answer. Try again.",
       );
@@ -212,14 +215,86 @@ describe("what the setup page shows", () => {
       await expect.poll(() => tries).toBe(2);
       await expect.poll(() => region(page, "state").getAttribute("data-state")).toBe("failed");
       expect(await page.locator("body").textContent()).not.toContain("Asia/Riyadh");
+      // The button that was pressed is gone: focus is on the sentence that says it failed again.
+      await expect
+        .poll(() => page.evaluate(() => document.activeElement?.textContent))
+        .toBe("The service could not answer. Try again.");
 
-      await region(page, "settings").getByRole("button", { name: "Try again" }).click();
+      await region(page, "state").getByRole("button", { name: "Try again" }).click();
       await expect.poll(() => region(page, "settings").getAttribute("data-state")).toBe("here");
       expect(await region(page, "state").locator("li").count()).toBe(3);
+      // Answered: focus is on the heading of the region that was asked for again.
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe("state-heading");
       // The channel was read once: asking for the tenant again did not ask for it.
       expect(calls.filter((call) => call === "GET /api/v1/tenant/channel")).toHaveLength(1);
       expect(calls.filter((call) => call === "GET /api/v1/tenant")).toHaveLength(3);
     } finally {
+      await context.close();
+    }
+  });
+
+  test("P2 (Gate 4, G1): shown again from the browser's own keep of it under another session, the page draws nothing it read under the first", async () => {
+    let asked = 0;
+    let hold: ((value: [number, unknown]) => void) | undefined;
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const page = await context.newPage();
+    const json = (route: Route, [status, body]: [number, unknown]) =>
+      route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    await page.route("**/api/v1/**", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/api/v1/session") {
+        asked += 1;
+        return json(route, [
+          200,
+          {
+            user: { email: `person-${asked}@example.com`, role: "owner" },
+            tenant: { name: "ignored" },
+            // Another session the second time: another forgery token.
+            csrf_token: `local-only-csrf-${asked}`,
+          },
+        ]);
+      }
+      if (path === "/api/v1/tenant") {
+        // The first reading is answered; every later one is held until the test lets it go.
+        return asked === 1
+          ? json(route, [200, TENANT])
+          : json(route, await new Promise<[number, unknown]>((resolve) => (hold = resolve)));
+      }
+      return json(route, [200, { connected: false }]);
+    });
+    try {
+      await page.goto(`${origin}/setup`, { waitUntil: "networkidle" });
+      await expect.poll(() => region(page, "settings").getAttribute("data-state")).toBe("here");
+      expect(await page.locator("body").textContent()).toContain("Asia/Riyadh");
+      // Every drawing of the page from here on is kept, so that one frame with an old value would be seen.
+      await page.evaluate(() => {
+        const seen: string[] = [];
+        (globalThis as unknown as { seen: string[] }).seen = seen;
+        new MutationObserver(() => seen.push(document.body.textContent ?? "")).observe(
+          document.body,
+          {
+            childList: true,
+            subtree: true,
+            characterData: true,
+          },
+        );
+        window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      });
+      await expect.poll(() => asked).toBe(2);
+      await expect.poll(() => region(page, "state").getAttribute("data-state")).toBe("asking");
+      const drawn = await page.evaluate(() => (globalThis as unknown as { seen: string[] }).seen);
+      expect(drawn.length).toBeGreaterThan(0);
+      for (const body of drawn) {
+        expect(body).not.toContain("Asia/Riyadh");
+        expect(body).not.toContain("Noor");
+      }
+      hold?.([200, { ...TENANT, settings: { ...TENANT.settings, time_zone: "Asia/Karachi" } }]);
+      await expect.poll(() => region(page, "settings").getAttribute("data-state")).toBe("here");
+      const now = await page.locator("body").textContent();
+      expect(now).toContain("Asia/Karachi");
+      expect(now).not.toContain("Asia/Riyadh");
+    } finally {
+      hold?.([500, {}]);
       await context.close();
     }
   });

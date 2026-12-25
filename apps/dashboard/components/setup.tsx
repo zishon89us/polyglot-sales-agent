@@ -11,7 +11,7 @@
 
 import Link from "next/link";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import type { Channel, HoursPeriod, Settings, State, Tenant } from "../lib/api.ts";
+import type { Answer, Channel, HoursPeriod, Session, Settings, State, Tenant } from "../lib/api.ts";
 import { GENERIC } from "../lib/messages.ts";
 import {
   ANSWERING,
@@ -24,6 +24,7 @@ import {
   NOT_ANSWERING,
   NOT_SET,
   ONLY_AN_OWNER,
+  PAGE_WORDS,
   SETTING_LABELS,
   WEEKDAYS,
 } from "../lib/setup-messages.ts";
@@ -32,26 +33,16 @@ import { UntrustedText } from "./untrusted-text.tsx";
 import { useSession } from "./use-session.ts";
 import { type Part, useSetup } from "./use-setup.ts";
 
-/** A part that was not answered as hoped: the generic sentence, and a way to ask again (P2, P4). */
-function Failed({ onAgain }: { readonly onAgain: () => Promise<void> }) {
-  const ref = useRef<HTMLParagraphElement | null>(null);
-  useEffect(() => {
-    // It took the place of "Loading." or of what was there: say so to a screen reader, once.
-    ref.current?.focus();
-  }, []);
-  return (
-    <div data-state="failed">
-      <p ref={ref} tabIndex={-1} className="notice notice-refused" data-kind="refused">
-        {GENERIC}
-      </p>
-      <button type="button" onClick={() => void onAgain()}>
-        Try again
-      </button>
-    </div>
-  );
-}
-
-/** One region of the page: a heading, and its part as it now is. */
+/**
+ * One region of the page: a heading, and its part as it now is. A part
+ * that was not answered as hoped shows the generic sentence and a way to
+ * ask again (P2, P4).
+ *
+ * Focus (U7's section 6): nothing takes it when the page is first drawn.
+ * Once the person has pressed "Try again", the button they pressed is
+ * gone, so focus goes to what came of it: the sentence if it failed
+ * again, the region's heading if it was answered.
+ */
 function Region<T>({
   name,
   title,
@@ -65,11 +56,39 @@ function Region<T>({
   readonly onAgain: () => Promise<void>;
   readonly children: (value: T) => ReactNode;
 }) {
+  const heading = useRef<HTMLHeadingElement | null>(null);
+  const sentence = useRef<HTMLParagraphElement | null>(null);
+  const pressed = useRef(false);
+  const { state } = part;
+  useEffect(() => {
+    if (!pressed.current || state === "asking") {
+      return;
+    }
+    pressed.current = false;
+    (state === "failed" ? sentence.current : heading.current)?.focus();
+  }, [state]);
   return (
-    <section aria-labelledby={`${name}-heading`} data-region={name} data-state={part.state}>
-      <h2 id={`${name}-heading`}>{title}</h2>
-      {part.state === "asking" ? <p>Loading.</p> : null}
-      {part.state === "failed" ? <Failed onAgain={onAgain} /> : null}
+    <section aria-labelledby={`${name}-heading`} data-region={name} data-state={state}>
+      <h2 id={`${name}-heading`} ref={heading} tabIndex={-1}>
+        {title}
+      </h2>
+      {part.state === "asking" ? <p>{PAGE_WORDS.loading}</p> : null}
+      {part.state === "failed" ? (
+        <div>
+          <p ref={sentence} tabIndex={-1} className="notice notice-refused" data-kind="refused">
+            {GENERIC}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              pressed.current = true;
+              void onAgain();
+            }}
+          >
+            {PAGE_WORDS.again}
+          </button>
+        </div>
+      ) : null}
       {part.state === "here" ? children(part.value) : null}
     </section>
   );
@@ -95,9 +114,9 @@ export function StateOf({ state }: { readonly state: State }) {
   );
 }
 
-/** A value of the tenant's own, or "Not set." */
+/** A value of the tenant's own, or "Not set." for one that is absent or empty. */
 const value = (text: string | undefined): ReactNode =>
-  text === undefined ? NOT_SET : <UntrustedText text={text} />;
+  text === undefined || text === "" ? NOT_SET : <UntrustedText text={text} />;
 
 /** A language as its name where the page knows the tag, and as the tag where it does not. */
 const language = (tag: string): ReactNode => languageName(tag) ?? <UntrustedText text={tag} />;
@@ -117,7 +136,8 @@ function Hours({ periods }: { readonly periods: readonly HoursPeriod[] | undefin
               ? CLOSED
               : open.map((period, nth) => (
                   // The periods of a day in the order the API gave them; each a pair of times of its own.
-                  <span key={`${period.opens} ${period.closes}`}>
+                  // biome-ignore lint/suspicious/noArrayIndexKey: two periods may be equal, and the list is drawn whole
+                  <span key={nth}>
                     {nth === 0 ? "" : ", "}
                     <UntrustedText text={period.opens} /> to <UntrustedText text={period.closes} />
                   </span>
@@ -134,17 +154,20 @@ export function SettingsOf({ tenant }: { readonly tenant: Tenant }) {
   const settings: Settings = tenant.settings;
   const rows: readonly (readonly [string, ReactNode])[] = [
     [SETTING_LABELS["name"] as string, value(settings.name)],
-    ["Pack", <UntrustedText key="pack" text={tenant.pack} />],
+    [PAGE_WORDS.pack, <UntrustedText key="pack" text={tenant.pack} />],
     [SETTING_LABELS["time_zone"] as string, value(settings.time_zone)],
     [SETTING_LABELS["default_language"] as string, language(settings.default_language)],
     [
       SETTING_LABELS["template_languages"] as string,
-      settings.template_languages.map((tag, nth) => (
-        <span key={tag}>
-          {nth === 0 ? "" : ", "}
-          {language(tag)}
-        </span>
-      )),
+      settings.template_languages.length === 0
+        ? NOT_SET
+        : settings.template_languages.map((tag, nth) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a tag may come twice, and the list is drawn whole
+            <span key={nth}>
+              {nth === 0 ? "" : ", "}
+              {language(tag)}
+            </span>
+          )),
     ],
     [SETTING_LABELS["currency"] as string, value(settings.currency)],
     [SETTING_LABELS["support_contact"] as string, value(settings.support_contact)],
@@ -236,35 +259,36 @@ export function ChannelOf({
   );
 }
 
-export function Setup() {
-  const { who, asks, ask, ended } = useSession();
-  const signedIn = who.state === "in";
-  const parts = useSetup(signedIn, ended);
-
-  if (who.state === "asking") {
-    return <p data-state="asking">Loading.</p>;
-  }
-  if (who.state === "unknown") {
-    return <Unknown asks={asks} onAgain={ask} />;
-  }
-  const owner = who.session.role === "owner";
+/** The page for somebody known to be signed in. Mounted only then, so what it has read goes when they do (P2). */
+function SignedIn({
+  session,
+  ended,
+}: {
+  readonly session: Session;
+  readonly ended: (answer: Answer) => boolean;
+}) {
+  const parts = useSetup(ended);
+  const owner = session.role === "owner";
   return (
     <div data-state="in">
       {owner ? null : <p data-only-an-owner="">{ONLY_AN_OWNER}</p>}
-      <Region
-        name="state"
-        title="Is the assistant answering?"
-        part={parts.tenant}
-        onAgain={parts.askTenant}
-      >
+      <Region name="state" title={PAGE_WORDS.state} part={parts.tenant} onAgain={parts.askTenant}>
         {(tenant) => <StateOf state={tenant.state} />}
       </Region>
-      <Region name="settings" title="Your business" part={parts.tenant} onAgain={parts.askTenant}>
-        {(tenant) => <SettingsOf tenant={tenant} />}
-      </Region>
+      {/* The settings are the same reading as the state: when it failed, the region above has said so, once. */}
+      {parts.tenant.state === "failed" ? null : (
+        <Region
+          name="settings"
+          title={PAGE_WORDS.settings}
+          part={parts.tenant}
+          onAgain={parts.askTenant}
+        >
+          {(tenant) => <SettingsOf tenant={tenant} />}
+        </Region>
+      )}
       <Region
         name="channel"
-        title="Your WhatsApp number"
+        title={PAGE_WORDS.channel}
         part={parts.channel}
         onAgain={parts.askChannel}
       >
@@ -272,8 +296,21 @@ export function Setup() {
         {(channel) => <ChannelOf channel={channel} canEnter={false} />}
       </Region>
       <p>
-        <Link href="/">Back</Link>
+        <Link href="/">{PAGE_WORDS.back}</Link>
       </p>
     </div>
   );
+}
+
+export function Setup() {
+  const { who, asks, ask, ended } = useSession();
+  if (who.state === "asking") {
+    return <p data-state="asking">{PAGE_WORDS.loading}</p>;
+  }
+  if (who.state === "unknown") {
+    return <Unknown asks={asks} onAgain={ask} />;
+  }
+  // A key of the session's own: another session, of the same person or of another, starts the page afresh,
+  // so that nothing read under one session is ever drawn under another.
+  return <SignedIn key={who.session.csrfToken} session={who.session} ended={ended} />;
 }

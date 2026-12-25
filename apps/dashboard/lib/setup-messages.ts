@@ -18,6 +18,17 @@ export const ONLY_AN_OWNER_THIS = "Only an owner can change this.";
 export const SAVED = "Saved.";
 export const NOTHING_CHANGED = "Nothing was changed.";
 
+/** The page's own words that are not an answer's sentence (section 10b). */
+export const PAGE_WORDS = {
+  state: "Is the assistant answering?",
+  settings: "Your business",
+  channel: "Your WhatsApp number",
+  pack: "Pack",
+  loading: "Loading.",
+  again: "Try again",
+  back: "Back",
+} as const;
+
 /** What each setting is called on the page (section 4), by the API's name for it. */
 export const SETTING_LABELS: Readonly<Record<string, string>> = {
   name: "Name",

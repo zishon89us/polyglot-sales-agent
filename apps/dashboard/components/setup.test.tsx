@@ -16,7 +16,7 @@ const given = vi.hoisted(() => ({
   who: "owner" as "owner" | "agent" | "asking" | "unknown",
   tenant: { state: "asking" } as unknown,
   channel: { state: "asking" } as unknown,
-  signedIn: [] as boolean[],
+  used: 0,
 }));
 vi.mock("./use-session.ts", () => ({
   useSession: () => ({
@@ -33,8 +33,8 @@ vi.mock("./use-session.ts", () => ({
   }),
 }));
 vi.mock("./use-setup.ts", () => ({
-  useSetup: (signedIn: boolean) => {
-    given.signedIn.push(signedIn);
+  useSetup: () => {
+    given.used += 1;
     return {
       tenant: given.tenant,
       channel: given.channel,
@@ -98,29 +98,46 @@ describe("P2: nothing of the tenant before the API has said who is signed in", (
     expect(page("unknown", here(TENANT), here(connected(true, "ok")))).toContain(GENERIC);
   });
 
-  test("the parts are asked for only once somebody is signed in", () => {
-    given.signedIn.length = 0;
+  test("what reads the tenant is not even used until somebody is signed in: it lives in a component that is mounted only then", () => {
+    given.used = 0;
     page("asking", { state: "asking" }, { state: "asking" });
     page("unknown", { state: "asking" }, { state: "asking" });
+    expect(given.used).toBe(0);
     page("agent", { state: "asking" }, { state: "asking" });
-    expect(given.signedIn).toEqual([false, false, true]);
+    expect(given.used).toBe(1);
   });
 
-  test("each part by itself: one that failed shows the generic sentence and a way to ask again in its regions, and the other part is still shown", () => {
+  test("each part by itself: a reading that failed says so once, with a way to ask again, and the other part is still shown", () => {
     const noTenant = page("owner", { state: "failed" }, here(connected(true, "ok")));
-    expect(noTenant.match(/data-state="failed"/g)).toHaveLength(4);
+    // The state and the settings are one reading: it is said once, in the first region, and the second is not drawn.
+    expect(noTenant.match(/data-state="failed"/g)).toHaveLength(1);
+    expect(noTenant).not.toContain('data-region="settings"');
+    expect(noTenant.match(/>Try again</g)).toHaveLength(1);
     expect(noTenant).toContain('data-region="channel" data-state="here"');
     expect(text(noTenant)).toContain("Connected.");
     expect(noTenant).not.toContain("Noor");
 
     const noChannel = page("owner", here(TENANT), { state: "failed" });
     expect(noChannel).toContain('data-region="state" data-state="here"');
+    expect(noChannel).toContain('data-region="settings" data-state="here"');
     expect(noChannel).toContain('data-region="channel" data-state="failed"');
     expect(text(noChannel)).not.toContain("Connected.");
     expect(text(noChannel)).toContain(GENERIC);
     // A part that is still being asked for says so, and nothing of it.
     const waiting = page("owner", { state: "asking" }, { state: "asking" });
     expect(waiting.match(/<p>Loading\.<\/p>/g)).toHaveLength(3);
+  });
+
+  test("each region is a section named by its heading, which can take focus", () => {
+    const markup = page("owner", here(TENANT), here(connected(true, "ok")));
+    for (const [name, title] of [
+      ["state", "Is the assistant answering?"],
+      ["settings", "Your business"],
+      ["channel", "Your WhatsApp number"],
+    ]) {
+      expect(markup).toContain(`<section aria-labelledby="${name}-heading" data-region="${name}"`);
+      expect(markup).toContain(`<h2 id="${name}-heading" tabindex="-1">${title}</h2>`);
+    }
   });
 });
 
@@ -211,7 +228,7 @@ describe("the settings, as text (P8)", () => {
       '<span class="untrusted-text" dir="auto">Noor &lt;b&gt;Dental&lt;/b&gt; &amp; &quot;Sons&quot;</span>',
     );
     expect(markup).not.toContain("<b>");
-    for (const own of ["booking", "Asia/Riyadh", "+15550100", "09:00"]) {
+    for (const own of ["booking", "Asia/Riyadh", "+15550100", "09:00", "12:00", "24:00"]) {
       expect(markup, own).toContain(`<span class="untrusted-text" dir="auto">${own}</span>`);
     }
     const { business_hours: _hours, ...noHours } = TENANT.settings;
@@ -226,6 +243,18 @@ describe("the settings, as text (P8)", () => {
     const other = renderToStaticMarkup(<SettingsOf tenant={unknownTag} />);
     expect(other).toContain(
       '<dt>Default language</dt><dd><span class="untrusted-text" dir="auto">xx</span></dd>',
+    );
+    // The same for a tag among the template languages, which may also come twice; and a value that is empty is not set.
+    const odd: Tenant = {
+      ...TENANT,
+      settings: { ...TENANT.settings, template_languages: ["zz", "zz"], currency: "" },
+    };
+    const drawn = renderToStaticMarkup(<SettingsOf tenant={odd} />);
+    expect(drawn.match(/<span class="untrusted-text" dir="auto">zz<\/span>/g)).toHaveLength(2);
+    expect(drawn).toContain("<dt>Currency</dt><dd>Not set.</dd>");
+    const none: Tenant = { ...TENANT, settings: { ...TENANT.settings, template_languages: [] } };
+    expect(renderToStaticMarkup(<SettingsOf tenant={none} />)).toContain(
+      "<dt>Languages for messages you send first</dt><dd>Not set.</dd>",
     );
   });
 });
