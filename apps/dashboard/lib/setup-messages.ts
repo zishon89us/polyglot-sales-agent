@@ -75,6 +75,16 @@ export const FORM_WORDS = {
   changeHours: "Change your hours",
 } as const;
 /** P6a: what saving an empty week means, said under the hours' button. */
+/** The words only a screen reader says, which tell one period's controls from another's. */
+export const PERIOD_WORDS = {
+  ofPeriod: (day: string, nth: number): string => `, ${day}, period ${nth}`,
+  toDay: (day: string): string => ` to ${day}`,
+  thePeriod: (day: string, nth: number): string => ` ${day}, period ${nth}`,
+} as const;
+/** Said at a form whose submit was not sent because another change was on its way. */
+export const STILL_SENDING =
+  "Another change is still being sent. Nothing was sent from here. Try again in a moment.";
+
 export const EMPTY_WEEK = "Saving with no hours on any day records that your staff keep no hours.";
 /** How a time is written, said once over the hours' fields. */
 export const HOURS_HINT = "Times are written like 09:00, in your business's time zone.";

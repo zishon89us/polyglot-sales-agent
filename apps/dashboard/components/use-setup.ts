@@ -24,6 +24,8 @@ export interface SetupParts {
   readonly askChannel: () => Promise<void>;
   /** A save's answer takes the tenant's place. A reading still on its way is older, and is dropped (P4a). */
   readonly putTenant: (tenant: Tenant) => void;
+  /** Told of an answer met elsewhere on the page, a save's: true if it was the session's end, as for a reading. */
+  readonly ended: (answer: Answer) => boolean;
 }
 
 const ASKING = { state: "asking" } as const;
@@ -90,6 +92,6 @@ export function useSetup(ended: (answer: Answer) => boolean): SetupParts {
     void askChannel();
   }, [askTenant, askChannel]);
   return gone
-    ? { tenant: ASKING, channel: ASKING, askTenant, askChannel, putTenant }
-    : { tenant, channel, askTenant, askChannel, putTenant };
+    ? { tenant: ASKING, channel: ASKING, askTenant, askChannel, putTenant, ended: over }
+    : { tenant, channel, askTenant, askChannel, putTenant, ended: over };
 }

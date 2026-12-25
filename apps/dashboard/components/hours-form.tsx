@@ -16,7 +16,9 @@ import {
   HOURS_HINT,
   hoursRefusal,
   NOTHING_CHANGED,
+  PERIOD_WORDS,
   SAVED,
+  STILL_SENDING,
   WEEKDAYS,
 } from "../lib/setup-messages.ts";
 import { FormNotice, useFormNotice } from "./form-notice.tsx";
@@ -31,9 +33,10 @@ interface Row {
   readonly closes: string;
 }
 
-const rowsOf = (periods: readonly HoursPeriod[] | undefined, next: () => number): Row[] =>
-  (periods ?? []).map((period) => ({
-    id: next(),
+/** Rows for periods, numbered from `first` on. */
+const rowsOf = (periods: readonly HoursPeriod[] | undefined, first: number): Row[] =>
+  (periods ?? []).map((period, at) => ({
+    id: first + at,
     weekday: period.weekday,
     opens: period.opens,
     closes: period.closes,
@@ -48,12 +51,16 @@ export function HoursForm({
 }) {
   const form = useForm();
   const notice = useFormNotice();
-  const count = useRef(0);
+  // The hours the rows were last drawn from: what is sent is what differs from these, not from a
+  // newer reading the other form's save brought, which these rows do not show.
+  const [base, setBase] = useState(hours);
+  const [rows, setRows] = useState<readonly Row[]>(() => rowsOf(hours, 1));
+  // The number the next row takes; used by handlers only.
+  const count = useRef((hours ?? []).length);
   const next = (): number => {
     count.current += 1;
     return count.current;
   };
-  const [rows, setRows] = useState<readonly Row[]>(() => rowsOf(hours, next));
 
   const send = async (fields: HTMLFormElement): Promise<void> => {
     const filled: HoursRow[] = rows.map((row) => ({
@@ -61,19 +68,23 @@ export function HoursForm({
       opens: typed(fields, `opens-${row.id}`),
       closes: typed(fields, `closes-${row.id}`),
     }));
-    const change = hoursChange(filled, hours);
+    const change = hoursChange(filled, base);
     if (change === undefined) {
       notice.show({ text: NOTHING_CHANGED, kind: "done" });
       return;
     }
     if (!means.take()) {
+      notice.show({ text: STILL_SENDING, kind: "refused" });
       return;
     }
     try {
       const { answer, value } = await saveSettings(means.csrfToken, change);
       if (value !== undefined) {
         // The rows are made anew from what the API now holds, in its order.
-        setRows(rowsOf(value.settings.business_hours, next));
+        const now = value.settings.business_hours;
+        setRows(rowsOf(now, count.current + 1));
+        count.current += (now ?? []).length;
+        setBase(now);
         means.onSaved(value);
         notice.show({ text: SAVED, kind: "done" });
         return;
@@ -105,15 +116,12 @@ export function HoursForm({
                 <div className="field">
                   <label htmlFor={`field-opens-${row.id}`}>
                     {FORM_WORDS.opens}
-                    <span className="unseen">
-                      , {day}, period {nth + 1}
-                    </span>
+                    <span className="unseen">{PERIOD_WORDS.ofPeriod(day, nth + 1)}</span>
                   </label>
                   <input
                     id={`field-opens-${row.id}`}
                     name={`opens-${row.id}`}
                     type="text"
-                    inputMode="numeric"
                     defaultValue={row.opens}
                     autoComplete="off"
                     spellCheck={false}
@@ -123,15 +131,12 @@ export function HoursForm({
                 <div className="field">
                   <label htmlFor={`field-closes-${row.id}`}>
                     {FORM_WORDS.closes}
-                    <span className="unseen">
-                      , {day}, period {nth + 1}
-                    </span>
+                    <span className="unseen">{PERIOD_WORDS.ofPeriod(day, nth + 1)}</span>
                   </label>
                   <input
                     id={`field-closes-${row.id}`}
                     name={`closes-${row.id}`}
                     type="text"
-                    inputMode="numeric"
                     defaultValue={row.closes}
                     autoComplete="off"
                     spellCheck={false}
@@ -140,25 +145,25 @@ export function HoursForm({
                 </div>
                 <button
                   type="button"
+                  disabled={form.sending}
                   onClick={() => setRows((was) => was.filter((one) => one.id !== row.id))}
                 >
                   {FORM_WORDS.remove}
-                  <span className="unseen">
-                    {" "}
-                    {day}, period {nth + 1}
-                  </span>
+                  <span className="unseen">{PERIOD_WORDS.thePeriod(day, nth + 1)}</span>
                 </button>
               </div>
             ))}
             {ofDay.length >= PERIODS_A_DAY ? null : (
               <button
                 type="button"
-                onClick={() =>
-                  setRows((was) => [...was, { id: next(), weekday, opens: "", closes: "" }])
-                }
+                disabled={form.sending}
+                onClick={() => {
+                  const id = next();
+                  setRows((was) => [...was, { id, weekday, opens: "", closes: "" }]);
+                }}
               >
                 {FORM_WORDS.addPeriod}
-                <span className="unseen"> to {day}</span>
+                <span className="unseen">{PERIOD_WORDS.toDay(day)}</span>
               </button>
             )}
           </fieldset>

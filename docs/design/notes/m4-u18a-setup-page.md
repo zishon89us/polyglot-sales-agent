@@ -396,20 +396,32 @@ your hours" (button "Save hours"). An agent's page has neither. The
 form for the number's credentials and "Check now" are the next slice.
 
 - **What is sent** is worked out by `lib/setup-forms.ts` (P6, P6a):
-  only the settings whose typed value differs from what was read, an
-  emptied one as `null`; the hours as the whole list, and an empty week
-  only while no hours were ever stored. With nothing to send, no
-  request is made and the form says "Nothing was changed.".
+  only the settings whose typed value differs from what the form's
+  fields were drawn from, an emptied one as an empty text, which the
+  API answers; the hours as the whole list, and an empty week only
+  while no hours were ever stored. With nothing to send, no request is
+  made and the form says "Nothing was changed.".
+- **Each form compares with what its own fields were drawn from,** not
+  with a newer reading: a save of one form can bring somebody else's
+  change to the other's settings, which is then shown as text above
+  while the other form's fields still hold what they held. That form,
+  untouched, sends nothing (Gate 4, A1). Its fields are drawn anew at
+  its own save, or when the page is read again.
 - **One save at a time** for the two forms together (P4a): a submit
-  while the other form's save is on its way does nothing.
+  while the other form's save is on its way sends nothing, and its
+  form says: "Another change is still being sent. Nothing was sent from here. Try again in a moment."
+  What was typed stays. While the hours are being saved, their rows
+  cannot be added to or removed.
 - **A save's answer takes the tenant's place** on the page: the
   settings shown, the state and its missing list are that answer's
   (P4), and a reading still on its way is dropped as older.
-- **Refusals** (P7): a 422 marks each field the API names with its
+- **Refusals** (P6): a 422 marks each field the API names with its
   sentence, tied to the field, and the notice lists a link to each;
   what was typed stays. The hours have no field to mark: one sentence.
-  A 403 `role-not-allowed` asks again who is signed in, after which an
-  agent's page has no form. A 401 goes to the sign-in page.
+  A 403 `forbidden-role` asks again who is signed in, after which an
+  agent's page has no form. A 401 goes to the sign-in page, and nothing
+  of the tenant stays drawn meanwhile. An answer to a save sent from a
+  page that has since gone is dropped.
 - **The notice takes focus** when shown, saved or refused.
 - **The fields are the browser's own** (uncontrolled); after a save
   they are drawn anew from the answer. Time zones are offered from the
@@ -419,9 +431,20 @@ form for the number's credentials and "Check now" are the next slice.
   "Remove", "Opens", "Closes"; and two sentences at the hours' form:
   "Times are written like 09:00, in your business's time zone."
   and "Saving with no hours on any day records that your staff keep no hours."
+- **Words only a screen reader says,** which tell one period's
+  controls from another's: ", Monday, period 1" after "Opens" and
+  "Closes", " Monday, period 1" after "Remove", " to Monday" after "Add
+  a period".
+- **One text of the API's is drawn without the component for such
+  text:** a default language the page does not know is the text of an
+  `option`, which can hold no element. It is written as characters.
+- **The time fields ask for no keyboard:** a digits-only one has no
+  colon on some phones (Gate 4, A4; not tried on a phone).
 - **Not done here:** nothing warns before leaving the page with
   unsaved typing; a period's fields are not marked one by one (section
-  9, i).
+  9, i); after "Remove", focus is not moved to a neighbouring control;
+  template languages the form has no box for, which the core does not
+  store today, would be sent as changed.
 
 ## 11. The design review's findings, answered
 

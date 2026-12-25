@@ -285,6 +285,14 @@ function SignedIn({
   const owner = session.role === "owner";
   // One save of the tenant's settings at a time, whichever of the two forms sends it (P4a).
   const saving = useRef(false);
+  // Whether this is still on the page: an answer to a save sent from a page that has gone is nobody's.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const means: FormMeans = {
     csrfToken: session.csrfToken,
     take: () => {
@@ -299,7 +307,7 @@ function SignedIn({
     },
     // P4: the state shown is the API's last answer; a save's answer carries it, with the settings.
     onSaved: (saved: Saved) => {
-      if (parts.tenant.state === "here") {
+      if (mounted.current && parts.tenant.state === "here") {
         parts.putTenant({
           ...parts.tenant.value,
           name: saved.settings.name,
@@ -309,8 +317,12 @@ function SignedIn({
       }
     },
     onAnswer: (answer: Answer, refusal) => {
+      if (!mounted.current) {
+        return true;
+      }
       if (refusal.signedOut === true) {
-        return ended(answer);
+        // Through the parts, so that nothing of the tenant stays drawn while the page is left.
+        return parts.ended(answer);
       }
       if (refusal.notAnOwner === true) {
         // P5: asked once who is signed in; an agent's view has no form, and what was typed goes with it.

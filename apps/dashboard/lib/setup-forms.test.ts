@@ -98,6 +98,10 @@ describe("P6a: the hours' form", () => {
       { weekday: 1, opens: "13:00", closes: "17:00" },
     ];
     expect(hoursChange([row(1, "13:00", "17:00"), row(1, "09:00", "12:00")], read)).toBeUndefined();
+    // And whatever order they were read in.
+    expect(
+      hoursChange([row(1, "09:00", "12:00"), row(1, "13:00", "17:00")], [...read].reverse()),
+    ).toBeUndefined();
     expect(hoursChange([row(1, "09:00", "12:00"), row(1, "13:00", "18:00")], read)).toEqual({
       business_hours: [
         { weekday: 1, opens: "09:00", closes: "12:00" },

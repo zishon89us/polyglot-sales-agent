@@ -14,6 +14,7 @@ import {
   NOTHING_CHANGED,
   SAVED,
   SETTING_LABELS,
+  STILL_SENDING,
   saveRefusal,
   TEMPLATE_LANGUAGES,
   warningSentences,
@@ -176,6 +177,12 @@ function Fields({
                 name={`template_languages-${tag}`}
                 type="checkbox"
                 defaultChecked={settings.template_languages.includes(tag)}
+                aria-invalid={refused["template_languages"] === undefined ? undefined : true}
+                aria-describedby={
+                  refused["template_languages"] === undefined
+                    ? undefined
+                    : "error-template_languages"
+                }
               />
               <label htmlFor={`field-template_languages-${tag}`}>{name}</label>
             </div>
@@ -213,24 +220,27 @@ export function SettingsForm({
   const form = useForm();
   const notice = useFormNotice();
   const [refused, setRefused] = useState<Readonly<Record<string, string>>>({});
-  // Goes up at each save: the fields are then drawn anew from the answer.
-  const [drawn, setDrawn] = useState(0);
+  // What the fields were last drawn from, and how many times they were: at each save of this form
+  // they are drawn anew from the answer. What is sent is what differs from this, not from a newer
+  // reading the other form's save brought, which these fields do not show.
+  const [base, setBase] = useState({ settings, drawn: 0 });
 
   const send = async (fields: HTMLFormElement): Promise<void> => {
-    const change = settingsChange(read(fields), settings);
+    const change = settingsChange(read(fields), base.settings);
     if (Object.keys(change).length === 0) {
       setRefused({});
       notice.show({ text: NOTHING_CHANGED, kind: "done" });
       return;
     }
     if (!means.take()) {
+      notice.show({ text: STILL_SENDING, kind: "refused" });
       return;
     }
     try {
       const { answer, value } = await saveSettings(means.csrfToken, change);
       if (value !== undefined) {
         setRefused({});
-        setDrawn((count) => count + 1);
+        setBase((was) => ({ settings: value.settings, drawn: was.drawn + 1 }));
         means.onSaved(value);
         notice.show({ text: SAVED, kind: "done", more: warningSentences(value.warnings) });
         return;
@@ -256,7 +266,7 @@ export function SettingsForm({
     <form method="post" noValidate onSubmit={form.onSubmit(send)} data-form="settings">
       <h3>{FORM_WORDS.changeSettings}</h3>
       <FormNotice id="settings-notice" shown={notice.shown} links={LINKS} />
-      <Fields key={drawn} settings={settings} refused={refused} />
+      <Fields key={base.drawn} settings={base.settings} refused={refused} />
       <button type="submit" disabled={!form.ready} aria-disabled={form.sending ? true : undefined}>
         {form.sending ? FORM_WORDS.saving : FORM_WORDS.save}
       </button>
