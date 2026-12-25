@@ -69,6 +69,12 @@ function markupProblems(sources: readonly { name: string; text: string }[]): str
 }
 
 /** Section 4: what the app may not use in this unit. */
+// Written in parts so that this file holds no text with a value put into it.
+const PUT_IN = "$" + "{";
+/** m4-u18b, W2: the one expression that checks an identifier and builds its address. */
+const USER_CALL = `USER_ID.test(id) ? call(method, \`/api/v1/users/${PUT_IN}id}\`, options) : NOT_ASKED`;
+const USER_ID_IS = "USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;";
+
 function featureProblems(sources: readonly { name: string; text: string }[]): string[] {
   const problems: string[] = [];
   for (const { name, text } of sources) {
@@ -94,10 +100,32 @@ function featureProblems(sources: readonly { name: string; text: string }[]): st
     if (
       name === "lib/api.ts" &&
       /\bcall\s*(?:<[^>]*>)?\s*\((?!\s*"(GET|POST|PATCH|PUT)",\s*"\/api\/v1\/[a-z/-]+"\s*[,)])/.test(
-        text.replace(/function call\(/, ""),
+        // m4-u18b, W2: the one built address, as it must be written, is taken out first, once.
+        text.replace(/function call\(/, "").replace(USER_CALL, ""),
       )
     ) {
       problems.push(`${name}: a call whose address is not written out`);
+    }
+    // m4-u18b, W2. A net over that one expression, and no more: this reads text.
+    if (name === "lib/api.ts") {
+      const made = text.split(PUT_IN).length - 1;
+      const patterns = text.match(/\bUSER_ID\s*=[^;]*;/g) ?? [];
+      const users = text.match(/\bcallUser\s*\([^)]{0,24}/g) ?? [];
+      if (
+        made > (text.includes(USER_CALL) ? 1 : 0) ||
+        text.split(USER_CALL).length > 2 ||
+        patterns.some((one) => one !== USER_ID_IS) ||
+        patterns.length > 1 ||
+        (text.includes(USER_CALL) && patterns.length !== 1) ||
+        /export\s+(async\s+)?function\s+callUser|export\s*\{[^}]*callUser/.test(text) ||
+        users.some(
+          (one) => !/^callUser\(\s*("PATCH"|"DELETE"),|^callUser\(\s*method: "PATCH"/.test(one),
+        )
+      ) {
+        problems.push(`${name}: a built address that is not the one for a user`);
+      }
+    } else if (/^(app|components|lib)\//.test(name) && /\bcallUser\b|\bUSER_ID\b/.test(text)) {
+      problems.push(`${name}: a user's address outside lib/api.ts`);
     }
     if (name === "lib/api.ts" && (text.match(/\bfetch\s*\(/g) ?? []).length > 1) {
       problems.push(`${name}: more than one fetch`);
@@ -306,6 +334,43 @@ describe("the checks fail when they should", () => {
       "a call whose address is not written out",
     ],
     ["lib/api.ts", 'call("HEAD", "/api/v1/tenant")', "a call whose address is not written out"],
+    // The users screen's one built address (m4-u18b, W2), written any other way.
+    [
+      "lib/api.ts",
+      `call(method, \`/api/v1/users/${PUT_IN}id}\`, options)`,
+      "a call whose address is not written out",
+      "a built address that is not the one for a user",
+    ],
+    [
+      "lib/api.ts",
+      `const where = \`/api/v1/tenant/${PUT_IN}part}\`;`,
+      "a built address that is not the one for a user",
+    ],
+    [
+      "lib/api.ts",
+      `${USER_ID_IS.replace("$/;", "$/i;")}`,
+      "a built address that is not the one for a user",
+    ],
+    [
+      "lib/api.ts",
+      `${USER_ID_IS} USER_ID = /./;`,
+      "a built address that is not the one for a user",
+    ],
+    [
+      "lib/api.ts",
+      `${USER_ID_IS} ${USER_CALL}; ${USER_CALL};`,
+      "a call whose address is not written out",
+      "a built address that is not the one for a user",
+    ],
+    ["lib/api.ts", `${USER_CALL};`, "a built address that is not the one for a user"],
+    ["lib/api.ts", "callUser(method, id, {});", "a built address that is not the one for a user"],
+    [
+      "lib/api.ts",
+      "export function callUser() {}",
+      "a built address that is not the one for a user",
+    ],
+    ["lib/api.ts", 'call("PATCH", address, {})', "a call whose address is not written out"],
+    ["components/a.tsx", 'callUser("DELETE", id, {});', "a user's address outside lib/api.ts"],
     // Written with a space or a type before the bracket, a call is still a call (Gate 4, G10).
     ["lib/api.ts", "call (method, path)", "a call whose address is not written out"],
     ["lib/api.ts", "call<Tenant>(method, path)", "a call whose address is not written out"],
@@ -328,8 +393,21 @@ describe("the checks fail when they should", () => {
     ],
     ["components/a.tsx", "sessionStorage.length;", "logs or keeps something in the browser"],
     ["app/page.tsx", "document.title = token;", "logs or keeps something in the browser"],
-  ])("m4-u7: %s: %s", (name, text, problem) => {
-    expect(featureProblems(one(name, text))).toEqual([`${name}: ${problem}`]);
+  ])("m4-u7: %s: %s", (name, text, ...problems) => {
+    expect(featureProblems(one(name, text))).toEqual(problems.map((one) => `${name}: ${one}`));
+  });
+
+  test("m4-u18b, W2: the one built address is allowed as lib/api.ts writes it, with its pattern, called with a method written out", () => {
+    const text = [
+      USER_ID_IS,
+      'function callUser(method: "PATCH" | "DELETE", id: string, options: {}) {',
+      `  return ${USER_CALL};`,
+      "}",
+      'callUser("PATCH", id, { csrfToken, body: { role } });',
+      'callUser("DELETE", id, { csrfToken });',
+      'call("GET", "/api/v1/users");',
+    ].join("\n");
+    expect(featureProblems([{ name: "lib/api.ts", text }])).toEqual([]);
   });
 
   test("m4-u7: an address written out is allowed, in a move, in the address bar and in a call", () => {

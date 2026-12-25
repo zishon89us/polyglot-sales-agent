@@ -135,9 +135,32 @@ describe("what a page is given back", () => {
     answering(200, SESSION);
     expect(await signIn("a@example.com", "b")).toEqual({
       answer: { status: 200, code: undefined, fields: [], retryAfter: undefined },
-      session: { email: "owner@example.com", role: "owner", csrfToken: "token-of-the-session" },
+      session: {
+        id: "0190c1a0-0000-7000-8000-000000000001",
+        email: "owner@example.com",
+        role: "owner",
+        csrfToken: "token-of-the-session",
+      },
     });
     expect((await readSession()).session?.email).toBe("owner@example.com");
+  });
+
+  test("m4-u18b, W5: the session's own identifier is kept only when it is a UUID in lower case; without one the session is still a session", async () => {
+    for (const id of [
+      undefined,
+      7,
+      "",
+      "0190C1A0-0000-7000-8000-000000000001",
+      "0190c1a0-0000-7000-8000-000000000001/x",
+      "../tenant",
+    ]) {
+      answering(200, { ...SESSION, user: { ...SESSION.user, id } });
+      expect((await readSession()).session).toEqual({
+        email: "owner@example.com",
+        role: "owner",
+        csrfToken: "token-of-the-session",
+      });
+    }
   });
 
   test.each([
@@ -495,5 +518,172 @@ describe("what a page is given of each 200 (P1a)", () => {
     });
     expect(refused.value).toBeUndefined();
     expect(refused.answer.status).toBe(409);
+  });
+});
+
+describe("the users page's calls (m4-u18b)", () => {
+  const ID = "0190c1a0-0000-7000-8000-000000000002";
+  const OTHER = "0190c1a0-0000-7000-8000-000000000003";
+  const AGENT = { id: ID, email: "agent@example.com", role: "agent", status: "active" };
+  const INVITED = {
+    id: OTHER,
+    email: "new@example.com",
+    role: "owner",
+    status: "invited",
+    invitation_expires_at: null,
+  };
+  const none = { status: 0, code: undefined, fields: [], retryAfter: undefined };
+  const ok = (status: number) => ({ status, code: undefined, fields: [], retryAfter: undefined });
+
+  test("the four calls: their methods, their addresses, their bodies, and the forgery token on the three that change something", async () => {
+    answering(200, []);
+    await api.readUsers();
+    await api.inviteUser("t", { email: " New@Example.com ", role: "agent" });
+    await api.changeUserRole("t", ID, "owner");
+    await api.removeUser("t", ID);
+    expect(calls.map((call) => [call.method, call.address, call.body])).toEqual([
+      ["GET", "/api/v1/users", undefined],
+      // As typed: the page does not trim or change an address (W8).
+      ["POST", "/api/v1/users", { email: " New@Example.com ", role: "agent" }],
+      ["PATCH", `/api/v1/users/${ID}`, { role: "owner" }],
+      ["DELETE", `/api/v1/users/${ID}`, undefined],
+    ]);
+    expect(calls.map((call) => call.headers["x-csrf-token"])).toEqual([undefined, "t", "t", "t"]);
+    expect(calls[3]?.headers["content-type"]).toBeUndefined();
+  });
+
+  test.each([
+    ["capitals", ID.toUpperCase()],
+    ["a path", `${ID}/../../tenant`],
+    ["a path before", `../users/${ID}`],
+    ["a query", `${ID}?x=1`],
+    ["an encoded slash", `${ID}%2F..`],
+    ["a line after", `${ID}\n`],
+    ["empty", ""],
+    ["a word", "session"],
+    ["too short", ID.slice(1)],
+  ])(
+    "W2: an identifier that is not a UUID in lower case (%s) makes no request, and is no answer",
+    async (_name, id) => {
+      answering(200, AGENT);
+      expect(await api.changeUserRole("t", id, "owner")).toEqual({
+        answer: none,
+        value: undefined,
+      });
+      expect(await api.removeUser("t", id)).toEqual({ answer: none, value: undefined });
+      expect(calls).toEqual([]);
+    },
+  );
+
+  test("the list: each user under the page's own names and nothing else of the body; an empty list is a list", async () => {
+    answering(200, [
+      {
+        ...AGENT,
+        password_hash: "x",
+        tenant_id: "y",
+        invitation_expires_at: "2026-12-30T10:00:00Z",
+      },
+      { ...INVITED, extra: 1 },
+      { ...INVITED, id: ID.replace(/2$/, "4"), invitation_expires_at: "2026-12-30T10:00:00.000Z" },
+    ]);
+    expect(await api.readUsers()).toEqual({
+      answer: ok(200),
+      value: [
+        // An active user: nothing under the invitation's name is used.
+        { id: ID, email: "agent@example.com", role: "agent", status: "active" },
+        {
+          id: OTHER,
+          email: "new@example.com",
+          role: "owner",
+          status: "invited",
+          invitationExpiresAt: null,
+        },
+        {
+          id: ID.replace(/2$/, "4"),
+          email: "new@example.com",
+          role: "owner",
+          status: "invited",
+          invitationExpiresAt: "2026-12-30T10:00:00.000Z",
+        },
+      ],
+    });
+    answering(200, []);
+    expect((await api.readUsers()).value).toEqual([]);
+  });
+
+  test.each([
+    ["not a list", { users: [] }],
+    ["nothing", undefined],
+    ["a user that is no object", [AGENT, "x"]],
+    ["an identifier in capitals", [{ ...AGENT, id: ID.toUpperCase() }]],
+    ["an identifier that is a path", [{ ...AGENT, id: "../tenant" }]],
+    ["no identifier", [{ ...AGENT, id: undefined }]],
+    ["an address that is not text", [{ ...AGENT, email: null }]],
+    ["a role the page does not know", [{ ...AGENT, role: "admin" }]],
+    ["a status the page does not know", [{ ...AGENT, status: "removed" }]],
+    [
+      "an invited user with no word of the link",
+      [{ ...INVITED, invitation_expires_at: undefined }],
+    ],
+    ["a time nothing can read", [{ ...INVITED, invitation_expires_at: "soon" }]],
+    ["a time that is a number", [{ ...INVITED, invitation_expires_at: 1 }]],
+    ["one identifier twice", [AGENT, { ...INVITED, id: ID }]],
+  ])("W1: a list that is not in its shape (%s) is no answer, whole", async (_name, body) => {
+    answering(200, body);
+    expect(await api.readUsers()).toEqual({ answer: none, value: undefined });
+  });
+
+  test("inviting: 201 with the user; a 200, and a 201 that is not a user, are no answer; a refusal gives its answer and no value", async () => {
+    answering(201, INVITED);
+    expect(await api.inviteUser("t", { email: "new@example.com", role: "owner" })).toEqual({
+      answer: ok(201),
+      value: {
+        id: OTHER,
+        email: "new@example.com",
+        role: "owner",
+        status: "invited",
+        invitationExpiresAt: null,
+      },
+    });
+    answering(201, { ...INVITED, role: "admin" });
+    expect((await api.inviteUser("t", { email: "a@example.com", role: "agent" })).answer).toEqual(
+      none,
+    );
+    // A 200 is not this call's success: its answer is passed on, with no value.
+    answering(200, INVITED);
+    expect(await api.inviteUser("t", { email: "a@example.com", role: "agent" })).toEqual({
+      answer: ok(200),
+      value: undefined,
+    });
+    answering(409, { code: "already-user", title: "never shown" });
+    expect(await api.inviteUser("t", { email: "a@example.com", role: "agent" })).toEqual({
+      answer: { status: 409, code: "already-user", fields: [], retryAfter: undefined },
+      value: undefined,
+    });
+  });
+
+  test("a role change: 200 with the user asked about; a 200 about somebody else is no answer", async () => {
+    answering(200, { ...AGENT, role: "owner" });
+    expect((await api.changeUserRole("t", ID, "owner")).value).toEqual({
+      id: ID,
+      email: "agent@example.com",
+      role: "owner",
+      status: "active",
+    });
+    expect(await api.changeUserRole("t", OTHER, "owner")).toEqual({
+      answer: none,
+      value: undefined,
+    });
+    answering(409, { code: "last-owner" });
+    expect((await api.changeUserRole("t", ID, "agent")).answer.code).toBe("last-owner");
+  });
+
+  test("a removal: 204 is all it says, whatever the body; a 200 is not its success", async () => {
+    answering(204, undefined);
+    expect(await api.removeUser("t", ID)).toEqual({ answer: ok(204), value: true });
+    answering(200, AGENT);
+    expect(await api.removeUser("t", ID)).toEqual({ answer: ok(200), value: undefined });
+    answering(404, { code: "not-found" });
+    expect((await api.removeUser("t", ID)).answer.status).toBe(404);
   });
 });

@@ -232,6 +232,33 @@ identifier, W5); the traceability table's rows for US-D7 when the
 journey against the real API exists. `docs/design/openapi.yaml` is not
 changed: the four routes are in it.
 
+## 9a. As built, first slice: the calls and the sentences
+
+No page yet: nothing calls these, and no browser case exists.
+
+- **`lib/api.ts`:** `readUsers`, `inviteUser`, `changeUserRole`,
+  `removeUser`, each answering the answer and a value only when the
+  status is the one that means it worked and the body is in its shape
+  (W1). `call` takes `DELETE`. The one built address is in `callUser`,
+  not exported, whose one expression checks the identifier and builds
+  the address (W2); an identifier of another form makes no request.
+  A session keeps its user's identifier when it is a UUID in lower
+  case (W5), and is still a session without one.
+- **The guard** (`boundary.test.ts`) holds that expression, its
+  pattern, and how the function is called, as W2 says. It reads text:
+  a net.
+- **`lib/users-messages.ts`:** every sentence, question and word of
+  section 4; which line an invited person gets by a clock that is
+  given (W7); which question a change gets, or none (W9); whether a row
+  read again is still what a button was drawn for (W9); the refusals of
+  an invitation, of a change to a person, and of the list (W11). A test
+  holds every sentence and question in that file to this note word for
+  word.
+- **A 422 that names two fields** shows the first one's sentence in
+  the notice and marks both.
+- **Not here:** everything a page does. W3, W4, W6, W8 to W10 and W12
+  to W15 are the page's.
+
 ## 10. The design review's findings, answered
 
 The review (`docs/reviews/2026-12-26-design-m4-u18b-users-screen.md`)
