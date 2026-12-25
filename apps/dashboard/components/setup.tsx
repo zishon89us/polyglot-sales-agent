@@ -203,7 +203,7 @@ export function SettingsOf({ tenant }: { readonly tenant: Tenant }) {
 }
 
 /** P9: a time of the API's, as the browser's own zone and language write it, once the script has run. */
-function When({ at }: { readonly at: string }) {
+export function When({ at }: { readonly at: string }) {
   const [text, setText] = useState("");
   useEffect(() => {
     setText(

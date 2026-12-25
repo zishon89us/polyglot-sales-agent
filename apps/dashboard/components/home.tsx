@@ -70,6 +70,12 @@ export function Home() {
       <p>
         <Link href="/setup">Set up your business</Link>
       </p>
+      {/* An owner's page (m4-u18b, W3). The role is as this page last knew it. */}
+      {who.session.role === "owner" ? (
+        <p>
+          <Link href="/users">Users</Link>
+        </p>
+      ) : null}
       <p>The other screens of the product are not built yet.</p>
       <p>
         <Link href="/password">Change your password</Link>

@@ -1,5 +1,6 @@
 // Every call the pages make to the API (design note m4-u7, rule R1). Each
-// address is written out here and none is built from a value; `fetch` is in
+// address is written out here, but for one that is built from a user's
+// identifier in `callUser` (design note m4-u18b, rule W2); `fetch` is in
 // this file and no other. The calls go to the page's own origin, where the
 // dashboard's server forwards them (U6).
 //
@@ -22,15 +23,23 @@ export interface Answer {
 
 /** Who is signed in, and the token that proves a change comes from this page. */
 export interface Session {
+  /**
+   * The user's own identifier, when the answer carries one that is a
+   * UUID in lower case (m4-u18b, W5). Never shown: the users page finds
+   * the person's own row by it.
+   */
+  readonly id?: string;
   readonly email: string;
   readonly role: string;
   readonly csrfToken: string;
 }
 
 const CSRF_HEADER = "x-csrf-token";
+/** m4-u18b, W2: an identifier the pages keep, and put in an address, is of this form and no other. */
+const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 async function call(
-  method: "GET" | "POST" | "PATCH" | "PUT",
+  method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
   path: string,
   options: { readonly body?: unknown; readonly csrfToken?: string } = {},
 ): Promise<{ readonly answer: Answer; readonly body: unknown }> {
@@ -83,9 +92,9 @@ function sessionOf(body: unknown): Session | undefined {
   if (typeof user !== "object" || user === null || typeof csrfToken !== "string") {
     return undefined;
   }
-  const { email, role } = user as Record<string, unknown>;
+  const { id, email, role } = user as Record<string, unknown>;
   return typeof email === "string" && typeof role === "string"
-    ? { email, role, csrfToken }
+    ? { ...(typeof id === "string" && USER_ID.test(id) ? { id } : {}), email, role, csrfToken }
     : undefined;
 }
 
@@ -340,14 +349,19 @@ function channelOf(body: unknown): Channel | undefined {
   };
 }
 
-/** P1a: with a 200, the body in its shape or no answer at all; with anything else, the answer and no body. */
+/**
+ * P1a: with the status that means it worked (200 unless another is
+ * given), the body in its shape or no answer at all; with anything
+ * else, the answer and no body.
+ */
 async function shaped<T>(
   made: Promise<{ readonly answer: Answer; readonly body: unknown }>,
   shape: (body: unknown) => T | undefined,
+  worked = 200,
 ): Promise<{ readonly answer: Answer; readonly value: T | undefined }> {
   const { answer, body } = await made;
-  const value = answer.status === 200 ? shape(body) : undefined;
-  return answer.status === 200 && value === undefined
+  const value = answer.status === worked ? shape(body) : undefined;
+  return answer.status === worked && value === undefined
     ? { answer: { ...answer, status: 0 }, value }
     : { answer, value };
 }
@@ -387,3 +401,107 @@ export const enterCredentials = (
 
 export const checkChannel = (csrfToken: string) =>
   shaped(call("POST", "/api/v1/tenant/channel/check", { csrfToken }), channelOf);
+
+// The users of a tenant (design note m4-u18b). The four routes are an owner's.
+
+export const ROLES = ["owner", "agent"] as const;
+export type Role = (typeof ROLES)[number];
+
+/** One user, as the API lists them (U10's P16). */
+export interface User {
+  /** Never shown and never put in markup (W2): it goes into an address, through `callUser`, and nowhere else. */
+  readonly id: string;
+  readonly email: string;
+  readonly role: Role;
+  readonly status: "invited" | "active";
+  /** For an invited user: when the link stops working, or null while no link has been made. */
+  readonly invitationExpiresAt?: string | null;
+}
+
+/** A time as `toISOString` writes it. `Date.parse` alone takes much else, differently by browser. */
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+function userOf(body: unknown): User | undefined {
+  if (!isRecord(body)) {
+    return undefined;
+  }
+  const { id, email, role, status, invitation_expires_at: expires } = body;
+  if (
+    typeof id !== "string" ||
+    !USER_ID.test(id) ||
+    typeof email !== "string" ||
+    !(ROLES as readonly unknown[]).includes(role)
+  ) {
+    return undefined;
+  }
+  if (status === "active") {
+    return { id, email, role: role as Role, status };
+  }
+  // An invited user says when the link runs out, or null: a time written as the API writes one, which can be read.
+  if (
+    status !== "invited" ||
+    !(
+      expires === null ||
+      (typeof expires === "string" && ISO_TIME.test(expires) && !Number.isNaN(Date.parse(expires)))
+    )
+  ) {
+    return undefined;
+  }
+  return { id, email, role: role as Role, status, invitationExpiresAt: expires };
+}
+
+/** The list: every user in their shape, each identifier once, or no answer at all. */
+function usersOf(body: unknown): readonly User[] | undefined {
+  if (!Array.isArray(body)) {
+    return undefined;
+  }
+  const users: User[] = [];
+  const seen = new Set<string>();
+  for (const one of body) {
+    const user = userOf(one);
+    if (user === undefined || seen.has(user.id)) {
+      return undefined;
+    }
+    seen.add(user.id);
+    users.push(user);
+  }
+  return users;
+}
+
+/** What a call that was not made answers: the same as a request that got no answer. */
+const NOT_ASKED = Promise.resolve({
+  answer: { status: 0, code: undefined, fields: [], retryAfter: undefined } as Answer,
+  body: undefined as unknown,
+});
+
+/**
+ * W2: the one address this file builds, for the two requests about one
+ * user. The check of the identifier and the building of the address are
+ * one expression: an identifier of any other form makes no request.
+ */
+function callUser(
+  method: "PATCH" | "DELETE",
+  id: string,
+  options: { readonly body?: unknown; readonly csrfToken?: string },
+): Promise<{ readonly answer: Answer; readonly body: unknown }> {
+  return USER_ID.test(id) ? call(method, `/api/v1/users/${id}`, options) : NOT_ASKED;
+}
+
+export const readUsers = () => shaped(call("GET", "/api/v1/users"), usersOf);
+
+/** Invites an address, or invites it again (U10's P3, P4): 201 with the user. */
+export const inviteUser = (
+  csrfToken: string,
+  invited: { readonly email: string; readonly role: Role },
+) => shaped(call("POST", "/api/v1/users", { csrfToken, body: invited }), userOf, 201);
+
+/** 200 with the user as they now are, who must be the one asked about (W1). */
+export const changeUserRole = (csrfToken: string, id: string, role: Role) =>
+  shaped(callUser("PATCH", id, { csrfToken, body: { role } }), (body) => {
+    const user = userOf(body);
+    return user?.id === id ? user : undefined;
+  });
+
+/** 204, whose body is not looked at: the value is `true` and says only that it worked. */
+export const removeUser = (csrfToken: string, id: string) =>
+  shaped(callUser("DELETE", id, { csrfToken }), () => true as const, 204);
