@@ -332,6 +332,62 @@ decisions row 76 was given on 2026-12-24.
 - **Not built:** the page, its forms and its components (P2, P4a, P5,
   P10, P11, T1 to T3), and every browser case. Nothing calls these yet.
 
+## 10b. As built, second slice: the page, showing
+
+`/setup` exists and shows; it changes nothing yet. An owner and an
+agent see the same three regions: whether the assistant is answering
+and what is missing, the settings as text, and the channel's status
+with its facts. The forms are the next slices' (settings and hours;
+then credentials and "Check now").
+
+- **Three regions, two readings.** The state and the settings are both
+  the tenant's reading, so they fail and are asked for again together;
+  the channel's is its own (P2). The note's four regions become four
+  when the hours' form is built.
+- **Words the page adds, which sections 4 and 5 did not spell out:**
+  the regions' headings ("Is the assistant answering?", "Your
+  business", "Your WhatsApp number"); the settings' labels ("Name",
+  "Pack", "Time zone", "Default language", "Languages for messages you
+  send first", "Currency", "Support contact", "Email for
+  notifications", "Business hours"); a setting with no value, "Not
+  set."; a weekday with no period, "Closed"; the facts' labels ("Phone
+  number ID", "Business account ID", "Access token ending in", "Last
+  checked"). A language is shown by its name where the page knows the
+  tag, and as the tenant's own text where it does not.
+- **What the page has read lives only while somebody is signed in.**
+  The part of the page that reads the tenant is mounted once the
+  session is known and is started afresh for another session, so
+  nothing read under one session is drawn under another, also when the
+  browser shows the page again from its own keep (the first version
+  kept it for one drawing: Gate 4, G1). After a 401 nothing of the
+  tenant is given out while the page is being left.
+- **A reading that fails is said once.** The state and the settings are
+  one reading; when it fails the settings' region is not drawn.
+  Nothing takes focus when the page is first drawn; after "Try again"
+  focus goes to the sentence if it failed again and to the region's
+  heading if it was answered.
+- **The missing list tells an owner and an agent to do things this
+  slice gives no way to do** ("Choose the currency…", "Enter them.").
+  They are section 4's sentences and true; the forms follow.
+- **A value that is empty is "Not set."** like one that is absent.
+- **Whose answer counts** (P4a) is `lib/turns.ts`, tested by itself;
+  in this slice nothing can ask for a part twice at once but the
+  browser showing the page again.
+- **"Try again" is a button, not a form's submit,** as U7's page for an
+  unknown session has it: P11's sentence about every button that asks
+  holds for the forms, which are not built yet.
+- **The home page links here** ("Set up your business").
+- **Nobody is told "Enter them below." yet:** the sentence points at
+  the form for credentials, and is shown only where that form is on
+  the page, which is nowhere until its slice.
+- **Tested:** `components/setup.test.tsx` (the markup, for an owner and
+  an agent, each part answered, failed and waiting), and in a browser
+  with the API's answers given by the test: the page as an owner and
+  as an agent, the accessibility pass and 360 pixels in three states,
+  a time written by the browser, and a part that fails and is asked
+  for again. **Not tested:** against the real API in a browser (the
+  journey's cases S1 to S9 come with the forms), and the paint time.
+
 ## 11. The design review's findings, answered
 
 The report is `docs/reviews/2026-12-23-design-m4-u18a-setup-page.md`,
