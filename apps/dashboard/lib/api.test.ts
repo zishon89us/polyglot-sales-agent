@@ -627,6 +627,11 @@ describe("the users page's calls (m4-u18b)", () => {
     ],
     ["a time nothing can read", [{ ...INVITED, invitation_expires_at: "soon" }]],
     ["a time that is a number", [{ ...INVITED, invitation_expires_at: 1 }]],
+    // Times a browser may read, and the API never writes (Gate 4, A8).
+    ["a time with no zone", [{ ...INVITED, invitation_expires_at: "2026-12-30T10:00:00" }]],
+    ["a date alone", [{ ...INVITED, invitation_expires_at: "2026-12-30" }]],
+    ["a time in words", [{ ...INVITED, invitation_expires_at: "30 December 2026 10:00" }]],
+    ["a month that is none", [{ ...INVITED, invitation_expires_at: "2026-13-30T10:00:00.000Z" }]],
     ["one identifier twice", [AGENT, { ...INVITED, id: ID }]],
   ])("W1: a list that is not in its shape (%s) is no answer, whole", async (_name, body) => {
     answering(200, body);
@@ -678,7 +683,7 @@ describe("the users page's calls (m4-u18b)", () => {
     expect((await api.changeUserRole("t", ID, "agent")).answer.code).toBe("last-owner");
   });
 
-  test("a removal: 204 is all it says, whatever the body; a 200 is not its success", async () => {
+  test("a removal: 204 is all it says; a 200 is not its success", async () => {
     answering(204, undefined);
     expect(await api.removeUser("t", ID)).toEqual({ answer: ok(204), value: true });
     answering(200, AGENT);

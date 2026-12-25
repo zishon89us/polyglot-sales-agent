@@ -55,7 +55,7 @@ One page, `/users`. `/` gains a link to it, shown to an owner only.
 | # | Rule |
 | --- | --- |
 | W1 | U7's R1 to R13 and the setup page's P1 hold, with the changes of W2 and W5. Every sentence is chosen by fixed code in the dashboard's `lib` (`lib/users-messages.ts`) by status, `code` and the `field` of an error; nothing of an answer's `title`, `detail`, `message` or `allowed` is shown. **An answer with the status that means it worked and a body not in the shape expected is no answer** (the setup page's P1a): 200 for the list and for a role change, 201 for an invitation, 204 for a removal, whose body is not looked at. A user's shape: an identifier that is a UUID in lower case; an address that is a text; a role of the two; a status of the two; for an invited user `invitation_expires_at` that is null or a time the browser can read, and for an active user nothing under that name is used. A list in which an identifier comes twice is no answer. A role change's 200 must carry the identifier that was asked about |
-| W2 | **The one built address.** `call` gains `DELETE`. `lib/api.ts` has one function, not exported, that makes the two requests that take an identifier, and in it one expression that both checks and builds: if `USER_ID.test(id)` holds it calls with `/api/v1/users/` followed by the identifier, and if not it answers `NOT_ASKED`; `USER_ID` is `/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/`, the API's own pattern. An identifier of any other form makes no request, and the answer is "no answer". **The control is that expression; the guard (`boundary.test.ts`) is a net over it:** it takes that exact text, once, out of the file before its rule for calls runs, so every other call must still have its address written out and `DELETE` with a written-out address still fails; it holds `USER_ID` to that exact pattern with no flags, assigned once; it allows no other text in the file with a value put into it; and the function is called only with `"PATCH"` or `"DELETE"` written out. **An identifier is never shown and never put in markup:** not in an `id`, a `data-` attribute, a name or an address of a link. It may be a React `key`, which is not markup. Ids of elements in a row come from the row's place in the list |
+| W2 | **The one built address.** `call` gains `DELETE`. `lib/api.ts` has one function, not exported, that makes the two requests that take an identifier, and in it one expression that both checks and builds: if `USER_ID.test(id)` holds it calls with `/api/v1/users/` followed by the identifier, and if not it answers `NOT_ASKED`; `USER_ID` is `/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/`, the API's own pattern. An identifier of any other form makes no request, and the answer is "no answer". **The control is that expression; the guard (`boundary.test.ts`) is a net over it:** it takes that exact text, once, out of the file before its rule for calls runs, so every other call must still have its address written out and `DELETE` with a written-out address still fails; it holds the whole function as text; it holds `USER_ID` to that exact pattern with no flags, declared once, and used only to test; it fails on any other template with a value put into it, and on a text that begins `"/api` joined to anything; the function is called only with `"PATCH"` or `"DELETE"` written out and is given no other name; and `call` and `fetch` are used under no other name, with no other way of making a request anywhere in the dashboard's files. What reads text can be got round by text it was not written for. **An identifier is never shown and never put in markup:** not in an `id`, a `data-` attribute, a name or an address of a link. It may be a React `key`, which is not markup. Ids of elements in a row come from the row's place in the list |
 | W3 | **Nothing of the tenant's users is shown before `GET /session` has answered 200,** and nothing of them is in the markup the server sends. **For an agent no route of the users is asked:** the page says "Only an owner can see and change the users." and links back. The role is the session's; this is for the person, not a guard (the API refuses an agent, V16) |
 | W4 | **What was read lives only while an owner is signed in.** The part of the page that holds the list is mounted only while the session is known and its role is owner, and is started afresh for another session or another role. It is taken away **before** `GET /session` is asked again (W9, W10), so that no answer to that question can leave the list beside it. An answer that comes after it has gone is dropped. After a 401 nothing of the list is drawn while the page is being left |
 | W5 | **Who "you" are is known by identifier.** The session's answer already carries the user's identifier; `lib/api.ts` now keeps it, when it is a UUID in lower case, with the address, the role and the token, held as U7's R6 holds those, and never shown. That is a change to R6, which named three things. The owner's own row is the one with that identifier. **If the session has no such identifier, or the list has no row with it, the list is no answer:** the page does not guess which row is the person's own |
@@ -73,7 +73,9 @@ One page, `/users`. `/` gains a link to it, shown to an owner only.
 ## 4. What the page shows
 
 Headings: the page's, "Users"; "People who can sign in"; "Invite somebody".
-A button under the list: "Read the list again".
+A button under the list: "Read the list again". The invitation's form:
+its fields are labelled "Email address" and "Role", and its button says
+"Inviting…" while the request is on its way.
 
 **An invited person's line** (W7):
 
@@ -198,6 +200,9 @@ As U7's section 6 and the setup page's. Besides:
   somebody already invited. The sentence under "Invite" says the
   second; nothing asks (section 8, d).
 - "The link has run out" is the browser's clock (W7).
+- An invited owner made an agent is asked "Make this owner an agent?
+  They can then no longer change settings or users.", though they
+  never could yet.
 - "The link lasts until" says how long, not that it will work: for a
   person who has an account with another business by then it does not
   (U10's P8). It is said alike for everybody, so it tells nothing.
@@ -250,9 +255,12 @@ No page yet: nothing calls these, and no browser case exists.
   the address (W2); an identifier of another form makes no request.
   A session keeps its user's identifier when it is a UUID in lower
   case (W5), and is still a session without one.
-- **The guard** (`boundary.test.ts`) holds that expression, its
-  pattern, and how the function is called, as W2 says. It reads text:
-  a net.
+- **The guard** (`boundary.test.ts`) holds that function whole, its
+  pattern, how it is called, and that `call` and `fetch` go by no
+  other name, as W2 says. Its first version held less than W2 claimed
+  (Gate 4, A1 to A4). It reads text: a net.
+- **An invited user's time** must be in the form the API writes
+  (`toISOString`), not only readable.
 - **`lib/users-messages.ts`:** every sentence, question and word of
   section 4; which line an invited person gets by a clock that is
   given (W7); which question a change gets, or none (W9); whether a row

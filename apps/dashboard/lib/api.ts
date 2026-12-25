@@ -1,5 +1,6 @@
 // Every call the pages make to the API (design note m4-u7, rule R1). Each
-// address is written out here and none is built from a value; `fetch` is in
+// address is written out here, but for one that is built from a user's
+// identifier in `callUser` (design note m4-u18b, rule W2); `fetch` is in
 // this file and no other. The calls go to the page's own origin, where the
 // dashboard's server forwards them (U6).
 //
@@ -408,7 +409,7 @@ export type Role = (typeof ROLES)[number];
 
 /** One user, as the API lists them (U10's P16). */
 export interface User {
-  /** Never shown and never put in markup (W2): it goes into an address, through `userAddress`, and nowhere else. */
+  /** Never shown and never put in markup (W2): it goes into an address, through `callUser`, and nowhere else. */
   readonly id: string;
   readonly email: string;
   readonly role: Role;
@@ -416,6 +417,9 @@ export interface User {
   /** For an invited user: when the link stops working, or null while no link has been made. */
   readonly invitationExpiresAt?: string | null;
 }
+
+/** A time as `toISOString` writes it. `Date.parse` alone takes much else, differently by browser. */
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 function userOf(body: unknown): User | undefined {
   if (!isRecord(body)) {
@@ -433,10 +437,13 @@ function userOf(body: unknown): User | undefined {
   if (status === "active") {
     return { id, email, role: role as Role, status };
   }
-  // An invited user says when the link runs out, as a time the page can read, or null.
+  // An invited user says when the link runs out, or null: a time written as the API writes one, which can be read.
   if (
     status !== "invited" ||
-    !(expires === null || (typeof expires === "string" && !Number.isNaN(Date.parse(expires))))
+    !(
+      expires === null ||
+      (typeof expires === "string" && ISO_TIME.test(expires) && !Number.isNaN(Date.parse(expires)))
+    )
   ) {
     return undefined;
   }

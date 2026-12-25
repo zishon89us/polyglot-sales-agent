@@ -10,10 +10,12 @@ import {
   changeRefusal,
   INVITE_REFUSED,
   INVITED,
+  INVITING_AGAIN,
   invitedLine,
   inviteRefusal,
   listRefusal,
   questionFor,
+  USERS_WORDS,
   unchanged,
 } from "./users-messages.ts";
 
@@ -204,7 +206,16 @@ describe("every sentence is the note's", () => {
     }
   });
 
-  test("so are the words that are not sentences: the headings, the buttons, the start of a line and of a limit", () => {
+  test("every word of the page that is not a sentence, read from the file itself, is in the note in quotes (Gate 4, A5)", () => {
+    const words = [...Object.values(USERS_WORDS), INVITED.until];
+    expect(words.length).toBeGreaterThanOrEqual(18);
+    for (const one of words) {
+      expect(note.includes(`"${one}"`), one).toBe(true);
+    }
+    expect(note.includes(`"${INVITING_AGAIN}"`)).toBe(true);
+  });
+
+  test("and how the note sets some of them beside each other", () => {
     for (const words of [
       '"Users"',
       '"People who can sign in"',
