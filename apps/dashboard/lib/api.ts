@@ -4,8 +4,11 @@
 // dashboard's server forwards them (U6).
 //
 // A call gives back only what a page may act on: the status, the answer's
-// code, the fields a refusal names, and how long to wait. Nothing else of
-// an answer's body leaves this file, but for who is signed in.
+// code, the fields a refusal names, and how long to wait. Of an answer's
+// body only this leaves the file: who is signed in, and for the setup
+// page (design note m4-u18a, P1 and P1a) the tenant, a save's result and
+// the channel's status, each after a check of its shape written here. A
+// 200 whose body is not the shape expected is no answer: status 0.
 
 /** What a page learns from an answer. A status of 0 is no answer at all. */
 export interface Answer {
@@ -27,7 +30,7 @@ export interface Session {
 const CSRF_HEADER = "x-csrf-token";
 
 async function call(
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "PATCH" | "PUT",
   path: string,
   options: { readonly body?: unknown; readonly csrfToken?: string } = {},
 ): Promise<{ readonly answer: Answer; readonly body: unknown }> {
@@ -132,3 +135,255 @@ export const confirmReset = async (token: string, password: string): Promise<Ans
 
 export const acceptInvitation = async (token: string, password: string): Promise<Answer> =>
   (await call("POST", "/api/v1/auth/invitations/accept", { body: { token, password } })).answer;
+
+// ---------------------------------------------------------------------
+// The setup page (design note m4-u18a).
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const strings = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((one) => typeof one === "string");
+const optional = (value: unknown): value is string | undefined =>
+  value === undefined || typeof value === "string";
+
+/** One period of the business's hours, as the API answers it. */
+export interface HoursPeriod {
+  readonly weekday: number;
+  readonly opens: string;
+  readonly closes: string;
+}
+
+/** The settings as the API answers them: one that is not set is left out. */
+export interface Settings {
+  readonly name: string;
+  readonly time_zone: string;
+  readonly default_language: string;
+  readonly template_languages: readonly string[];
+  readonly currency?: string;
+  readonly support_contact?: string;
+  readonly notification_email?: string;
+  readonly business_hours?: readonly HoursPeriod[];
+}
+
+function settingsOf(value: unknown): Settings | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const {
+    name,
+    time_zone,
+    default_language,
+    template_languages,
+    currency,
+    support_contact,
+    notification_email,
+    business_hours,
+  } = value;
+  const hours =
+    business_hours === undefined
+      ? undefined
+      : Array.isArray(business_hours) &&
+          business_hours.every(
+            (one) =>
+              isRecord(one) &&
+              // A weekday is 1 to 7, as the API's rule has it.
+              Number.isInteger(one["weekday"]) &&
+              (one["weekday"] as number) >= 1 &&
+              (one["weekday"] as number) <= 7 &&
+              typeof one["opens"] === "string" &&
+              typeof one["closes"] === "string",
+          )
+        ? business_hours.map((one: HoursPeriod) => ({
+            weekday: one.weekday,
+            opens: one.opens,
+            closes: one.closes,
+          }))
+        : null;
+  if (
+    typeof name !== "string" ||
+    typeof time_zone !== "string" ||
+    typeof default_language !== "string" ||
+    !strings(template_languages) ||
+    !optional(currency) ||
+    !optional(support_contact) ||
+    !optional(notification_email) ||
+    hours === null
+  ) {
+    return undefined;
+  }
+  // Only the values checked above are passed on, each under its own name.
+  return {
+    name,
+    time_zone,
+    default_language,
+    template_languages: [...template_languages],
+    ...(currency === undefined ? {} : { currency }),
+    ...(support_contact === undefined ? {} : { support_contact }),
+    ...(notification_email === undefined ? {} : { notification_email }),
+    ...(hours === undefined ? {} : { business_hours: hours }),
+  };
+}
+
+/** Whether the assistant answers customers, and the codes of what is missing if it does not (P3, P4). */
+export interface State {
+  readonly answering: boolean;
+  readonly missing: readonly string[];
+}
+
+function stateOf(value: Record<string, unknown>): State | undefined {
+  const { answering, missing } = value;
+  return typeof answering === "boolean" && strings(missing)
+    ? { answering, missing: [...missing] }
+    : undefined;
+}
+
+export interface Tenant {
+  readonly name: string;
+  readonly pack: string;
+  readonly state: State;
+  readonly settings: Settings;
+}
+
+function tenantOf(body: unknown): Tenant | undefined {
+  if (!isRecord(body)) {
+    return undefined;
+  }
+  const state = stateOf(body);
+  const settings = settingsOf(body["settings"]);
+  const { name, pack } = body;
+  return state === undefined ||
+    settings === undefined ||
+    typeof name !== "string" ||
+    typeof pack !== "string"
+    ? undefined
+    : { name, pack, state, settings };
+}
+
+export interface Saved {
+  readonly settings: Settings;
+  /** The codes of the warnings a save came with (P7). */
+  readonly warnings: readonly string[];
+  readonly state: State;
+}
+
+function savedOf(body: unknown): Saved | undefined {
+  if (!isRecord(body)) {
+    return undefined;
+  }
+  const state = stateOf(body);
+  const settings = settingsOf(body["settings"]);
+  const warnings = body["warnings"];
+  return state === undefined || settings === undefined || !strings(warnings)
+    ? undefined
+    : { settings, warnings: [...warnings], state };
+}
+
+export const CHECK_RESULTS = ["ok", "rejected", "indeterminate", "unreadable"] as const;
+export type CheckResult = (typeof CHECK_RESULTS)[number];
+
+/** The channel's status as the API answers it. Never a token: the API has none to give. */
+export type Channel =
+  | { readonly connected: false }
+  | {
+      readonly connected: true;
+      readonly phoneNumberId: string;
+      readonly businessAccountId: string | null;
+      readonly verified: boolean;
+      /** The last four characters of a long token, shown on purpose. */
+      readonly tokenHint: string | null;
+      readonly lastCheckedAt: string | null;
+      readonly lastCheckResult: CheckResult | null;
+    };
+
+const orNull = (value: unknown): value is string | null =>
+  value === null || typeof value === "string";
+/** A hint is four characters and no more: a longer text under its name is not shown as one. */
+const HINT = /^[!-~]{4}$/;
+
+function channelOf(body: unknown): Channel | undefined {
+  if (!isRecord(body) || typeof body["connected"] !== "boolean") {
+    return undefined;
+  }
+  if (!body["connected"]) {
+    return { connected: false };
+  }
+  const {
+    phone_number_id: phoneNumberId,
+    business_account_id: businessAccountId,
+    verified,
+    token_hint: tokenHint,
+    last_checked_at: lastCheckedAt,
+    last_check_result: result,
+  } = body;
+  if (
+    typeof phoneNumberId !== "string" ||
+    !orNull(businessAccountId) ||
+    typeof verified !== "boolean" ||
+    !(tokenHint === null || (typeof tokenHint === "string" && HINT.test(tokenHint))) ||
+    // A time the page can format, or none.
+    !(
+      lastCheckedAt === null ||
+      (typeof lastCheckedAt === "string" && !Number.isNaN(Date.parse(lastCheckedAt)))
+    ) ||
+    !(result === null || (CHECK_RESULTS as readonly unknown[]).includes(result))
+  ) {
+    return undefined;
+  }
+  return {
+    connected: true,
+    phoneNumberId,
+    businessAccountId,
+    verified,
+    tokenHint,
+    lastCheckedAt,
+    lastCheckResult: result as CheckResult | null,
+  };
+}
+
+/** P1a: with a 200, the body in its shape or no answer at all; with anything else, the answer and no body. */
+async function shaped<T>(
+  made: Promise<{ readonly answer: Answer; readonly body: unknown }>,
+  shape: (body: unknown) => T | undefined,
+): Promise<{ readonly answer: Answer; readonly value: T | undefined }> {
+  const { answer, body } = await made;
+  const value = answer.status === 200 ? shape(body) : undefined;
+  return answer.status === 200 && value === undefined
+    ? { answer: { ...answer, status: 0 }, value }
+    : { answer, value };
+}
+
+export const readTenant = () => shaped(call("GET", "/api/v1/tenant"), tenantOf);
+
+/** One `PATCH` with what changed and nothing else (P6). */
+export const saveSettings = (csrfToken: string, change: Partial<Settings>) =>
+  shaped(call("PATCH", "/api/v1/tenant/settings", { csrfToken, body: change }), savedOf);
+
+export const readChannel = () => shaped(call("GET", "/api/v1/tenant/channel"), channelOf);
+
+/**
+ * Enters the number's credentials (section 5 of the note). The token is
+ * an argument of this one call and is put in the request's body: this
+ * file keeps nothing, and gives back nothing of it.
+ */
+export const enterCredentials = (
+  csrfToken: string,
+  entered: {
+    readonly phoneNumberId: string;
+    readonly businessAccountId: string;
+    readonly accessToken: string;
+  },
+) =>
+  shaped(
+    call("PUT", "/api/v1/tenant/channel", {
+      csrfToken,
+      body: {
+        phone_number_id: entered.phoneNumberId,
+        business_account_id: entered.businessAccountId,
+        access_token: entered.accessToken,
+      },
+    }),
+    channelOf,
+  );
+
+export const checkChannel = (csrfToken: string) =>
+  shaped(call("POST", "/api/v1/tenant/channel/check", { csrfToken }), channelOf);
