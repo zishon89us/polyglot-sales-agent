@@ -73,4 +73,47 @@ Read only; nothing run. All paths are under `/tmp/review-m`. "Note" is `docs/des
 
 ## Author's response
 
-The note was revised the same day; its section 10 answers each finding. D1 was High: the list is now read again before every question and after every change, a row that changed gets no question, and one sentence is said after a removal. That fix waits for a narrow review, whose report is appended here; until then the design gate is not passed. The reviewer read the first version of the note, in which the built address was `userAddress(id)`; the revised note has the one expression the review proposed.
+The note was revised the same day; its section 10 answers each finding. D1 was High: the list is now read again before every question and after every change, a row that changed gets no question, and one sentence is said after a removal. A narrow review checked that fix; its report follows. The reviewer read the first version of the note, in which the built address was `userAddress(id)`; the revised note has the one expression the review proposed.
+
+## The narrow review of D1's fix
+
+It ran as "Part B" of the Gate 4 review of the first code built from this note (the calls and the sentences), by a reviewer that did not write the note. Its words, unedited:
+
+### Verdict
+
+**D1: fixed in the design.** Two Medium and two Low findings should be settled in the note before the page is built.
+
+- **(a)(i)** No. W9 draws the question from a list read at the first press, asks nothing if status or role changed, and closes any open question on any reading. `unchanged` and `questionFor` match W9's words, and the lib test has D1's case (`users-messages.test.ts:87-88`).
+- **(a)(ii)** No. "Removed. They can no longer sign in here, and any link sent to them has stopped working." is true of an active user and of an invitation: removal ends sessions and unused links and empties the password (`packages/db/src/people.ts:303-336`). After removing oneself the sentence is not shown (W10).
+- **(b)** The 204 sentence is true in all three cases. The remaining race is stated, but its size is not (B2).
+- **(c)** Yes: B1 to B4.
+
+### Findings
+
+| Id | Severity | Where | What is wrong | Fix |
+| --- | --- | --- | --- | --- |
+| B1 | Medium | W12 against W9 and W10 | W12 says a question whose confirmation was held back "stays open". The held-back case means another change is in flight; when it ends, W10 reads the list again, and W9 says any reading closes the question. The two rules contradict. If a builder follows W12, a question drawn from an older reading stays over a newer list that may show the person as active, which is D1(i) again. | Say in W12 that the question stays open only until the next reading, which closes it as W9 says. Add a browser case to section 6. |
+| B2 | Medium | Section 7, first bullet; W9 | "An invitation accepted in those seconds" understates. Nothing in the design ends an open question, so the window is as long as the owner leaves it open. | Read the list again at the confirming press and send only if `unchanged`, which cuts the window to one round trip. Or lapse the question after a stated time. Or say "for as long as the question stays open". |
+| B3 | Low | W12's counter against W9 | A first press starts a reading. If another reading begins before it answers, its answer is dropped and the note does not say what becomes of the press. No unsafe order exists; the press is silently lost. | Say that the newer reading serves the pending question, or that the press is dropped with "The list has changed. Look again." |
+| B4 | Low | W9 "If the reading fails, the list has failed (W6)" | One failed read before a question (a 429 from the session's count, a 503) takes the whole list and every control away. W10's read after a change keeps what is shown. Each first press now also counts toward the session's limit. | Either keep the list and show the generic sentence in the notice with no question, or state the choice in section 7. |
+
+### What was read
+
+- The current note in full.
+- `/tmp/review-n-diffs/note-revision.diff`: the changed lines for sections 1, 4, 7, 8 and 10 and W4, W6, W9, W10, W12.
+- The review file's D1, D7, D28 and its closing paragraph (line 76).
+- `apps/api/src/users.ts`, `apps/api/src/guard.ts`, `packages/db/src/people.ts:300-340`.
+- `lib/users-messages.ts` and its test.
+
+Not read: the rest of the earlier report, and U10's note.
+
+## Author's response to the narrow review
+
+Each answer changed the note; the page is built from the note as it now is.
+
+| Id | Answer |
+| --- | --- |
+| B1 | Fixed: W12 says the question stays only until the next reading, which closes it |
+| B2 | Fixed the first way: the list is read again at the confirming press too, and the request is sent only if the row is still what the question was drawn for (W9); section 7 says what remains, one round trip |
+| B3 | Said in W9: a press whose reading was overtaken by a newer one asks nothing, and says nothing |
+| B4 | Not changed, and said in section 7: a reading that fails before a question takes the list away, with "Try again" |
