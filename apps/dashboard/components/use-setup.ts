@@ -22,6 +22,10 @@ export interface SetupParts {
   readonly channel: Part<Channel>;
   readonly askTenant: () => Promise<void>;
   readonly askChannel: () => Promise<void>;
+  /** A save's answer takes the tenant's place. A reading still on its way is older, and is dropped (P4a). */
+  readonly putTenant: (tenant: Tenant) => void;
+  /** Told of an answer met elsewhere on the page, a save's: true if it was the session's end, as for a reading. */
+  readonly ended: (answer: Answer) => boolean;
 }
 
 const ASKING = { state: "asking" } as const;
@@ -35,7 +39,7 @@ const ASKING = { state: "asking" } as const;
 function usePart<T>(
   read: () => Promise<{ readonly answer: Answer; readonly value: T | undefined }>,
   over: (answer: Answer) => boolean,
-): readonly [Part<T>, () => Promise<void>] {
+): readonly [Part<T>, () => Promise<void>, (value: T) => void] {
   const [part, setPart] = useState<Part<T>>(ASKING);
   const asked = useRef<Turns | null>(null);
   asked.current ??= turns();
@@ -55,7 +59,11 @@ function usePart<T>(
     },
     [],
   );
-  return [part, ask];
+  const put = useCallback((value: T): void => {
+    (asked.current as Turns).take();
+    setPart({ state: "here", value });
+  }, []);
+  return [part, ask, put];
 }
 
 /**
@@ -77,13 +85,13 @@ export function useSetup(ended: (answer: Answer) => boolean): SetupParts {
     setGone(true);
     return true;
   }, []);
-  const [tenant, askTenant] = usePart(readTenant, over);
+  const [tenant, askTenant, putTenant] = usePart(readTenant, over);
   const [channel, askChannel] = usePart(readChannel, over);
   useEffect(() => {
     void askTenant();
     void askChannel();
   }, [askTenant, askChannel]);
   return gone
-    ? { tenant: ASKING, channel: ASKING, askTenant, askChannel }
-    : { tenant, channel, askTenant, askChannel };
+    ? { tenant: ASKING, channel: ASKING, askTenant, askChannel, putTenant, ended: over }
+    : { tenant, channel, askTenant, askChannel, putTenant, ended: over };
 }

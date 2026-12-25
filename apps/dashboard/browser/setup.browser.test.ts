@@ -72,29 +72,47 @@ interface Given {
   /** The status and body of each call, by the end of its address; a function is asked each time. */
   tenant?: () => [number, unknown];
   channel?: () => [number, unknown];
+  /** A save: given what was sent, and answers. */
+  save?: (sent: unknown) => [number, unknown] | Promise<[number, unknown]>;
+  /** The session, asked for again after the first time. */
+  roleLater?: "owner" | "agent";
+  /** The forgery token of the session answered after the first time: another session's. */
+  csrfLater?: string;
 }
 
 /** A page whose calls to the API are answered here, and what it called. */
 async function open(
   given: Given = {},
   width = 1280,
-): Promise<{ page: Page; context: BrowserContext; calls: string[] }> {
+): Promise<{ page: Page; context: BrowserContext; calls: string[]; saves: unknown[] }> {
   const context = await browser.newContext({ viewport: { width, height: 900 } });
   const page = await context.newPage();
   const calls: string[] = [];
+  const saves: unknown[] = [];
+  let sessions = 0;
   const json = (route: Route, [status, body]: [number, unknown]) =>
     route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     calls.push(`${request.method()} ${path}`);
+    if (path === "/api/v1/tenant/settings" && request.method() === "PATCH") {
+      // What a change needs is there: the forgery token, and the page's own origin.
+      expect(request.headers()["x-csrf-token"]).toBe("local-only-csrf");
+      const sent = request.postDataJSON() as unknown;
+      saves.push(sent);
+      return json(route, (await given.save?.(sent)) ?? [500, {}]);
+    }
     if (path === "/api/v1/session") {
+      sessions += 1;
+      const role = sessions > 1 && given.roleLater !== undefined ? given.roleLater : given.role;
       return json(route, [
         200,
         {
-          user: { email: "person@example.com", role: given.role ?? "owner" },
+          user: { email: "person@example.com", role: role ?? "owner" },
           tenant: { name: "ignored" },
-          csrf_token: "local-only-csrf",
+          csrf_token:
+            sessions > 1 && given.csrfLater !== undefined ? given.csrfLater : "local-only-csrf",
         },
       ]);
     }
@@ -107,8 +125,24 @@ async function open(
     return json(route, [404, { code: "not-found" }]);
   });
   await page.goto(`${origin}/setup`, { waitUntil: "networkidle" });
-  return { page, context, calls };
+  return { page, context, calls, saves };
 }
+
+/** A save's answer: the settings as they now are, and the state. */
+const saved = (
+  settings: Record<string, unknown>,
+  more: { warnings?: string[]; answering?: boolean; missing?: string[] } = {},
+): [number, unknown] => [
+  200,
+  {
+    settings: { ...TENANT.settings, ...settings },
+    warnings: more.warnings ?? [],
+    answering: more.answering ?? false,
+    missing: more.missing ?? ["channel-credentials"],
+  },
+];
+const form = (page: Page, name: "settings" | "hours") => page.locator(`[data-form="${name}"]`);
+const focused = (page: Page) => page.evaluate(() => document.activeElement?.id ?? "");
 
 const region = (page: Page, name: string) => page.locator(`[data-region="${name}"]`);
 
@@ -143,8 +177,8 @@ describe("what the setup page shows", () => {
       expect(channel).toContain("No business account identifier is stored.");
       expect(channel).toContain("wxyz");
       expect(await page.locator("text=Only an owner").count()).toBe(0);
-      // This part of the page changes nothing: no form, no field.
-      expect(await page.locator("form, input, select, textarea").count()).toBe(0);
+      // An owner has the two forms for settings, and reading the page sent nothing but three GETs.
+      expect(await page.locator("form").count()).toBe(2);
       expect(calls.sort()).toEqual([
         "GET /api/v1/session",
         "GET /api/v1/tenant",
@@ -356,6 +390,417 @@ describe("what the setup page shows", () => {
     try {
       await page.waitForURL(`${origin}/sign-in`);
       expect(await page.locator("body").textContent()).not.toContain("Noor");
+    } finally {
+      await context.close();
+    }
+  });
+});
+
+describe("an owner changes the settings (P6, P7)", () => {
+  test("only what was changed is sent; the answer's settings and state take the page's place, the fields hold what the answer holds, and Saved is said with the warning", async () => {
+    const { page, context, saves } = await open({
+      save: () =>
+        saved(
+          { currency: "SAR", default_language: "ur" },
+          {
+            warnings: ["default-language-has-no-templates", "something-new"],
+            missing: ["channel"],
+          },
+        ),
+    });
+    try {
+      const settings = form(page, "settings");
+      await settings.locator("#field-currency").fill("sar");
+      await settings.locator("#field-default_language").selectOption("ur");
+      await settings.getByRole("button", { name: "Save" }).click();
+      await expect.poll(() => saves.length).toBe(1);
+      expect(saves[0]).toEqual({ currency: "sar", default_language: "ur" });
+
+      const notice = page.locator("#settings-notice");
+      await expect.poll(() => notice.getAttribute("data-kind")).toBe("done");
+      expect(await notice.locator("p").allTextContents()).toEqual([
+        "Saved.",
+        "Messages the business sends first exist in Arabic and English. In another default language they are sent in a language you have enabled, or held back.",
+      ]);
+      expect(await focused(page)).toBe("settings-notice");
+      // The field holds what the API now holds, not what was typed.
+      expect(await settings.locator("#field-currency").inputValue()).toBe("SAR");
+      // The state above is the answer's: one thing is missing now, and the text view has the currency.
+      expect(await region(page, "state").locator("li").allTextContents()).toEqual([
+        "Connect your WhatsApp number.",
+      ]);
+      expect(await region(page, "settings").locator("dl").first().textContent()).toContain("SAR");
+
+      // Saving again with nothing changed sends nothing, and says so.
+      await settings.getByRole("button", { name: "Save" }).click();
+      await expect
+        .poll(() => notice.locator("p").first().textContent())
+        .toBe("Nothing was changed.");
+      expect(saves).toHaveLength(1);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("a refusal that names fields: nothing was saved, each field has its sentence and is marked, the notice takes focus and links to each field, and what was typed stays", async () => {
+    const { page, context, saves } = await open({
+      save: () => [
+        422,
+        {
+          code: "validation-failed",
+          title: "the API's own words, never shown",
+          errors: [
+            { field: "currency", message: "never shown" },
+            { field: "support_contact", message: "never shown" },
+          ],
+        },
+      ],
+    });
+    try {
+      const settings = form(page, "settings");
+      await settings.locator("#field-currency").fill("dollars");
+      await settings.locator("#field-support_contact").fill("call us");
+      await settings.locator("#field-currency").press("Enter");
+      await expect.poll(() => saves.length).toBe(1);
+      const notice = page.locator("#settings-notice");
+      await expect.poll(() => notice.getAttribute("data-kind")).toBe("refused");
+      expect(await notice.locator("p").textContent()).toBe(
+        "Nothing was saved. See each field marked.",
+      );
+      expect(await focused(page)).toBe("settings-notice");
+      expect(
+        await notice
+          .locator("a")
+          .evaluateAll((links) =>
+            links.map((link) => [link.textContent, link.getAttribute("href")]),
+          ),
+      ).toEqual([
+        ["Currency", "#field-currency"],
+        ["Support contact", "#field-support_contact"],
+      ]);
+      const currency = settings.locator("#field-currency");
+      expect(await currency.inputValue()).toBe("dollars");
+      expect(await currency.getAttribute("aria-invalid")).toBe("true");
+      expect(await page.locator("#error-currency").textContent()).toBe(
+        "That is not a currency code the service knows, such as SAR.",
+      );
+      expect(await currency.getAttribute("aria-describedby")).toBe("error-currency");
+      expect(await settings.locator("#field-support_contact").inputValue()).toBe("call us");
+      expect(await settings.locator("#field-name").getAttribute("aria-invalid")).toBeNull();
+      expect(await page.locator("body").textContent()).not.toContain("never shown");
+      // A link moves to its field.
+      await notice.locator("a").first().click();
+      expect(await focused(page)).toBe("field-currency");
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("P5: an owner who is one no longer is told so, the session is asked for once, and the forms are taken away with what was typed", async () => {
+    const { page, context, calls } = await open({
+      roleLater: "agent",
+      save: () => [403, { code: "forbidden-role" }],
+    });
+    try {
+      await form(page, "settings").locator("#field-currency").fill("SAR");
+      await form(page, "settings").getByRole("button", { name: "Save" }).click();
+      await expect.poll(() => page.locator("form").count()).toBe(0);
+      expect(await page.locator("[data-only-an-owner]").textContent()).toBe(
+        "Only an owner can change these.",
+      );
+      expect(calls.filter((call) => call === "GET /api/v1/session")).toHaveLength(2);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("a session that ended at a save sends the person to the sign-in page", async () => {
+    const { page, context } = await open({ save: () => [401, { code: "unauthenticated" }] });
+    try {
+      await form(page, "settings").locator("#field-currency").fill("SAR");
+      await form(page, "settings").getByRole("button", { name: "Save" }).click();
+      await page.waitForURL(`${origin}/sign-in`);
+    } finally {
+      await context.close();
+    }
+  });
+});
+
+describe("an owner changes the hours (P6a)", () => {
+  test("a period is added and one removed by buttons that send nothing; Save hours sends the whole list in the API's order, and the rows are then the answer's", async () => {
+    const after = [
+      { weekday: 1, opens: "09:00", closes: "17:00" },
+      { weekday: 2, opens: "10:00", closes: "14:00" },
+    ];
+    const { page, context, saves } = await open({
+      save: () => saved({ business_hours: after }),
+    });
+    try {
+      const hours = form(page, "hours");
+      const tuesday = hours.locator('[data-weekday="2"]');
+      expect(await tuesday.locator("p").textContent()).toBe("Closed");
+      await tuesday.getByRole("button", { name: "Add a period to Tuesday" }).click();
+      await tuesday.getByLabel("Opens, Tuesday, period 1").fill("10:00");
+      await tuesday.getByLabel("Closes, Tuesday, period 1").fill("14:00");
+      // A second row on Monday, left empty: nobody filled it in, so it is no period.
+      await hours
+        .locator('[data-weekday="1"]')
+        .getByRole("button", { name: /Add a period/ })
+        .click();
+      expect(saves).toHaveLength(0);
+      await hours.getByRole("button", { name: "Save hours" }).click();
+      await expect.poll(() => saves.length).toBe(1);
+      expect(saves[0]).toEqual({ business_hours: after });
+      await expect.poll(() => page.locator("#hours-notice p").textContent()).toBe("Saved.");
+      // The empty row is gone: the rows are what the API holds.
+      expect(await hours.locator("input").count()).toBe(4);
+      expect(await region(page, "settings").locator("dl").first().textContent()).toContain(
+        "Tuesday: 10:00 to 14:00",
+      );
+
+      // Removing a period sends nothing by itself.
+      await tuesday.getByRole("button", { name: "Remove Tuesday, period 1" }).click();
+      expect(await tuesday.locator("p").textContent()).toBe("Closed");
+      expect(saves).toHaveLength(1);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("a day takes four periods and offers no fifth; hours never set and saved empty are sent as an empty week; a refusal is one sentence at the form, with no field marked", async () => {
+    const { business_hours: _hours, ...noHours } = TENANT.settings;
+    let answers = 0;
+    const { page, context, saves } = await open({
+      tenant: () => [200, { ...TENANT, missing: ["business_hours"], settings: noHours }],
+      save: () => {
+        answers += 1;
+        return answers === 1
+          ? [
+              422,
+              {
+                code: "validation-failed",
+                errors: [{ field: "business_hours", message: "never shown" }],
+              },
+            ]
+          : saved({ business_hours: [] }, { missing: [] });
+      },
+    });
+    try {
+      const hours = form(page, "hours");
+      const monday = hours.locator('[data-weekday="1"]');
+      for (let n = 0; n < 4; n += 1) {
+        await monday.getByRole("button", { name: "Add a period to Monday" }).click();
+      }
+      expect(await monday.locator("input").count()).toBe(8);
+      expect(await monday.getByRole("button", { name: /Add a period/ }).count()).toBe(0);
+      await monday.getByLabel("Opens, Monday, period 1").fill("9");
+      await hours.getByRole("button", { name: "Save hours" }).click();
+      await expect.poll(() => saves.length).toBe(1);
+      expect(saves[0]).toEqual({ business_hours: [{ weekday: 1, opens: "9", closes: "" }] });
+      const notice = page.locator("#hours-notice");
+      await expect.poll(() => notice.getAttribute("data-kind")).toBe("refused");
+      expect(await notice.locator("p").textContent()).toBe(
+        "Nothing was saved. Hours are written like 09:00 to 17:00, two digits each. A closing is later than its opening. 24:00 can only be a closing. Hours past midnight are two periods, one on each day. Periods of one day do not overlap, and a day has at most four.",
+      );
+      expect(await notice.locator("a").count()).toBe(0);
+      expect(await hours.locator("[aria-invalid]").count()).toBe(0);
+      // What was typed stays.
+      expect(await monday.getByLabel("Opens, Monday, period 1").inputValue()).toBe("9");
+
+      // Emptied and saved: hours were never set, so the empty week is sent.
+      await monday.getByLabel("Opens, Monday, period 1").fill("");
+      await hours.getByRole("button", { name: "Save hours" }).click();
+      await expect.poll(() => saves.length).toBe(2);
+      expect(saves[1]).toEqual({ business_hours: [] });
+      await expect
+        .poll(() => region(page, "state").locator("[data-answering]").textContent())
+        .toBe("The assistant is not answering customers yet.");
+      // The save's answer takes the state's place: it lists nothing as missing.
+      await expect.poll(() => region(page, "state").locator("li").count()).toBe(0);
+      // Now set, and empty: saving again is nothing changed.
+      await hours.getByRole("button", { name: "Save hours" }).click();
+      await expect.poll(() => notice.locator("p").textContent()).toBe("Nothing was changed.");
+      expect(saves).toHaveLength(2);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("P4a: one save at a time, either way round. The form whose submit was not sent says so, what was typed in it stays, and it can be sent once the other is answered", async () => {
+    const releases: (() => void)[] = [];
+    const { page, context, saves } = await open({
+      save: async (sent) => {
+        await new Promise<void>((resolve) => releases.push(resolve));
+        return saved(sent as Record<string, unknown>);
+      },
+    });
+    try {
+      const tuesday = form(page, "hours").locator('[data-weekday="2"]');
+      const settingsNotice = page.locator("#settings-notice p").first();
+      const hoursNotice = page.locator("#hours-notice p").first();
+      const busy =
+        "Another change is still being sent. Nothing was sent from here. Try again in a moment.";
+      // The settings are on their way: Save hours sends nothing, and says so.
+      await form(page, "settings").locator("#field-currency").fill("SAR");
+      await form(page, "settings").getByRole("button", { name: "Save" }).click();
+      await expect.poll(() => saves.length).toBe(1);
+      await tuesday.getByRole("button", { name: /Add a period/ }).click();
+      await form(page, "hours").getByLabel("Opens, Tuesday, period 1").fill("10:00");
+      await form(page, "hours").getByLabel("Closes, Tuesday, period 1").fill("11:00");
+      await form(page, "hours").getByRole("button", { name: "Save hours" }).click();
+      await expect.poll(() => hoursNotice.textContent()).toBe(busy);
+      expect(await focused(page)).toBe("hours-notice");
+      expect(saves).toHaveLength(1);
+      releases.shift()?.();
+      await expect.poll(() => settingsNotice.textContent()).toBe("Saved.");
+      // What was typed in the other form is still there, and the lock was let go: it is sent now.
+      expect(await form(page, "hours").getByLabel("Opens, Tuesday, period 1").inputValue()).toBe(
+        "10:00",
+      );
+      await form(page, "hours").getByRole("button", { name: "Save hours" }).click();
+      await expect.poll(() => saves.length).toBe(2);
+      // The other way round: the hours are on their way, and Save sends nothing.
+      await form(page, "settings").locator("#field-currency").fill("PKR");
+      await form(page, "settings").getByRole("button", { name: "Save" }).click();
+      await expect.poll(() => settingsNotice.textContent()).toBe(busy);
+      // While its own save is on its way, the hours' rows cannot be added to or removed.
+      expect(await tuesday.getByRole("button", { name: /Remove/ }).isDisabled()).toBe(true);
+      expect(saves).toHaveLength(2);
+      releases.shift()?.();
+      await expect.poll(() => hoursNotice.textContent()).toBe("Saved.");
+      expect(await form(page, "settings").locator("#field-currency").inputValue()).toBe("PKR");
+      await form(page, "settings").getByRole("button", { name: "Save" }).click();
+      await expect.poll(() => saves.length).toBe(3);
+      expect(saves[2]).toEqual({ currency: "PKR" });
+      releases.shift()?.();
+      await expect.poll(() => settingsNotice.textContent()).toBe("Saved.");
+    } finally {
+      for (const release of releases) {
+        release();
+      }
+      await context.close();
+    }
+  });
+
+  test("Gate 4, A1: a form sends what differs from what its own fields were drawn from. A save of the other form that brings somebody else's change does not make an untouched form send its old values", async () => {
+    const { page, context, saves } = await open({
+      save: (sent) =>
+        "business_hours" in (sent as Record<string, unknown>)
+          ? // Somebody else has changed the contact meanwhile: the answer to the hours' save carries it.
+            saved({ ...(sent as Record<string, unknown>), support_contact: "+15550111" })
+          : // And the hours, in the answer to a save of the currency.
+            saved({
+              ...(sent as Record<string, unknown>),
+              business_hours: [{ weekday: 3, opens: "08:00", closes: "12:00" }],
+            }),
+    });
+    try {
+      await form(page, "settings").locator("#field-currency").fill("SAR");
+      await form(page, "settings").getByRole("button", { name: "Save" }).click();
+      await expect.poll(() => saves.length).toBe(1);
+      await expect
+        .poll(() => region(page, "settings").textContent())
+        .toContain("Wednesday: 08:00 to 12:00");
+      // The hours' form still shows Monday, as it was drawn; untouched, it sends nothing.
+      await form(page, "hours").getByRole("button", { name: "Save hours" }).click();
+      await expect
+        .poll(() => page.locator("#hours-notice p").first().textContent())
+        .toBe("Nothing was changed.");
+      expect(saves).toHaveLength(1);
+      // A period added there is sent with what the form shows: the owner's own list.
+      await form(page, "hours")
+        .locator('[data-weekday="2"]')
+        .getByRole("button", { name: /Add a period/ })
+        .click();
+      await form(page, "hours").getByLabel("Opens, Tuesday, period 1").fill("10:00");
+      await form(page, "hours").getByLabel("Closes, Tuesday, period 1").fill("11:00");
+      await form(page, "hours").getByRole("button", { name: "Save hours" }).click();
+      await expect.poll(() => saves.length).toBe(2);
+      // The settings' form, untouched since its own save, sends nothing: not the contact it still shows.
+      await expect.poll(() => page.locator("#hours-notice p").first().textContent()).toBe("Saved.");
+      expect(await form(page, "settings").locator("#field-support_contact").inputValue()).toBe(
+        "+15550100",
+      );
+      await form(page, "settings").getByRole("button", { name: "Save" }).click();
+      await expect
+        .poll(() => page.locator("#settings-notice p").first().textContent())
+        .toBe("Nothing was changed.");
+      expect(saves).toHaveLength(2);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("Gate 4, A7: a refusal of the two language settings marks the select and both boxes, each tied to its sentence", async () => {
+    const { page, context } = await open({
+      save: () => [
+        422,
+        {
+          code: "validation-failed",
+          errors: [{ field: "default_language" }, { field: "template_languages" }],
+        },
+      ],
+    });
+    try {
+      const settings = form(page, "settings");
+      await settings.locator("#field-default_language").selectOption("ur");
+      await settings.locator("#field-template_languages-en").uncheck();
+      await settings.getByRole("button", { name: "Save" }).click();
+      await expect.poll(() => page.locator("#settings-notice a").count()).toBe(2);
+      for (const id of ["default_language", "template_languages-ar", "template_languages-en"]) {
+        const field = settings.locator(`#field-${id}`);
+        expect(await field.getAttribute("aria-invalid"), id).toBe("true");
+        const error = await field.getAttribute("aria-describedby");
+        expect(await settings.locator(`#${error}`).count(), id).toBe(1);
+      }
+      // What was chosen stays.
+      expect(await settings.locator("#field-default_language").inputValue()).toBe("ur");
+      expect(await settings.locator("#field-template_languages-en").isChecked()).toBe(false);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("Gate 4, B1: another session answering with no asking between starts the page afresh; nothing read under the first is drawn", async () => {
+    let tenants = 0;
+    const { page, context, calls } = await open({
+      csrfLater: "local-only-csrf-2",
+      save: () => [403, { code: "forbidden-role" }],
+      tenant: () => {
+        tenants += 1;
+        return tenants === 1
+          ? [200, TENANT]
+          : [200, { ...TENANT, settings: { ...TENANT.settings, time_zone: "Asia/Karachi" } }];
+      },
+    });
+    try {
+      await expect.poll(() => region(page, "settings").getAttribute("data-state")).toBe("here");
+      await page.evaluate(() => {
+        const seen: string[] = [];
+        (globalThis as unknown as { seen: string[] }).seen = seen;
+        new MutationObserver(() => seen.push(document.body.textContent ?? "")).observe(
+          document.body,
+          {
+            childList: true,
+            subtree: true,
+            characterData: true,
+          },
+        );
+      });
+      await form(page, "settings").locator("#field-currency").fill("SAR");
+      await form(page, "settings").getByRole("button", { name: "Save" }).click();
+      await expect.poll(() => calls.filter((call) => call === "GET /api/v1/tenant").length).toBe(2);
+      await expect.poll(() => region(page, "settings").textContent()).toContain("Asia/Karachi");
+      expect(await region(page, "settings").textContent()).not.toContain("Asia/Riyadh");
+      // From the moment the second session was known, no drawing held the first one's reading.
+      const drawn = await page.evaluate(() => (globalThis as unknown as { seen: string[] }).seen);
+      const from = drawn.findIndex((body) => !body.includes("Asia/Riyadh"));
+      expect(from).toBeGreaterThanOrEqual(0);
+      for (const body of drawn.slice(from)) {
+        expect(body).not.toContain("Asia/Riyadh");
+      }
+      // What was typed under the first session went with it.
+      expect(await form(page, "settings").locator("#field-currency").inputValue()).toBe("");
     } finally {
       await context.close();
     }

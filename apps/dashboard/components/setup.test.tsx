@@ -141,21 +141,137 @@ describe("P2: nothing of the tenant before the API has said who is signed in", (
   });
 });
 
-describe("this part of the page changes nothing", () => {
-  test.each(["owner", "agent"] as const)(
-    "for an %s there is no form and no field; every button is one that submits nothing",
-    (who) => {
-      for (const markup of [
-        page(who, here(TENANT), here(connected(false, "rejected"))),
-        page(who, { state: "failed" }, { state: "failed" }),
-      ]) {
-        expect(markup).not.toMatch(/<form|<input|<select|<textarea/);
-        for (const button of markup.match(/<button\b[^>]*>/g) ?? []) {
-          expect(button).toContain('type="button"');
-        }
+describe("who can change what (P5)", () => {
+  const tags = (markup: string, tag: string): string[] =>
+    markup.match(new RegExp(`<${tag}\\b[^>]*>`, "g")) ?? [];
+
+  test("an agent has no form and no field, whatever was answered; every button is one that submits nothing", () => {
+    for (const markup of [
+      page("agent", here(TENANT), here(connected(false, "rejected"))),
+      page("agent", { state: "failed" }, { state: "failed" }),
+    ]) {
+      expect(markup).not.toMatch(/<form|<input|<select|<textarea/);
+      for (const button of tags(markup, "button")) {
+        expect(button).toContain('type="button"');
       }
-    },
-  );
+    }
+  });
+
+  test("an owner has the two forms for settings and no other; neither when the tenant was not read", () => {
+    const markup = page("owner", here(TENANT), here(connected(true, "ok")));
+    expect(tags(markup, "form").map((form) => /data-form="([a-z]+)"/.exec(form)?.[1])).toEqual([
+      "settings",
+      "hours",
+    ]);
+    expect(page("owner", { state: "failed" }, here(connected(true, "ok")))).not.toContain("<form");
+    expect(page("owner", { state: "asking" }, here(connected(true, "ok")))).not.toContain("<form");
+  });
+
+  test("R10, R11: each form posts to nowhere of its own, asks the browser for no check, and has one submit button, disabled before the script has run; every other button submits nothing", () => {
+    const markup = page("owner", here(TENANT), here(connected(true, "ok")));
+    for (const form of tags(markup, "form")) {
+      expect(form).toContain('method="post"');
+      expect(form).toMatch(/\snoValidate=""/i);
+      expect(form).not.toContain("action=");
+    }
+    expect(markup).not.toMatch(/\s(required|minlength|maxlength|pattern)=/i);
+    expect(markup).not.toMatch(/type="(email|time|number|tel|url)"/);
+    const buttons = tags(markup, "button");
+    for (const button of buttons) {
+      expect(button).toMatch(/type="(submit|button)"/);
+    }
+    const submits = buttons.filter((button) => button.includes('type="submit"'));
+    expect(submits).toHaveLength(2);
+    for (const submit of submits) {
+      expect(submit).toMatch(/\sdisabled=""/);
+    }
+  });
+
+  test("the settings' fields: each has a label and holds what was read, a setting with no value an empty field; the browser is asked to keep and correct nothing", () => {
+    const markup = page("owner", here(TENANT), here(connected(true, "ok")));
+    const settings = markup.slice(
+      markup.indexOf('data-form="settings"'),
+      markup.indexOf('data-form="hours"'),
+    );
+    const inputs = tags(settings, "input");
+    const held = Object.fromEntries(
+      inputs.map((input) => [
+        /\sname="([^"]*)"/.exec(input)?.[1],
+        /\svalue="([^"]*)"/.exec(input)?.[1] ?? (input.includes("checked") ? "checked" : ""),
+      ]),
+    );
+    expect(held).toEqual({
+      name: "Noor &lt;b&gt;Dental&lt;/b&gt; &amp; &quot;Sons&quot;",
+      time_zone: "Asia/Riyadh",
+      "template_languages-ar": "checked",
+      "template_languages-en": "checked",
+      currency: "",
+      support_contact: "+15550100",
+      notification_email: "",
+    });
+    for (const input of inputs) {
+      const id = /\sid="([^"]*)"/.exec(input)?.[1];
+      expect(settings, input).toContain(`<label for="${id}">`);
+      if (input.includes('type="text"')) {
+        expect(input).toContain('autoComplete="off"');
+        expect(input).toContain('spellCheck="false"');
+      }
+    }
+    // The default language: the six, with the one read chosen.
+    expect(settings).toContain('<label for="field-default_language">Default language</label>');
+    expect(
+      [...settings.matchAll(/<option value="([a-z]+)"( selected="")?>([^<]*)<\/option>/g)].map(
+        (found) => [found[1], found[3], found[2] !== undefined],
+      ),
+    ).toEqual([
+      ["ar", "Arabic", false],
+      ["en", "English", false],
+      ["ur", "Urdu", true],
+      ["hi", "Hindi", false],
+      ["bn", "Bengali", false],
+      ["tl", "Tagalog", false],
+    ]);
+    // No time zone is listed before the script has run, and no field of this form is refused yet.
+    expect(settings).toContain('<datalist id="time-zones"></datalist>');
+    expect(settings).not.toContain("aria-invalid");
+  });
+
+  test("the hours' fields: a group for each weekday, a row for each period read with its two times, Closed for a day with none, a way to add a period to every day with fewer than four and to remove each; what an empty week means is said", () => {
+    const markup = page("owner", here(TENANT), here(connected(true, "ok")));
+    const hours = markup.slice(markup.indexOf('data-form="hours"'));
+    expect([...hours.matchAll(/<legend>([^<]*)<\/legend>/g)].map((found) => found[1])).toEqual([
+      "Monday",
+      "Tuesday",
+      "Wednesday",
+      "Thursday",
+      "Friday",
+      "Saturday",
+      "Sunday",
+    ]);
+    const values = tags(hours, "input").map((input) => /\svalue="([^"]*)"/.exec(input)?.[1]);
+    expect(values).toEqual(["09:00", "12:00", "13:00", "17:00", "10:00", "24:00"]);
+    for (const input of tags(hours, "input")) {
+      const id = /\sid="([^"]*)"/.exec(input)?.[1];
+      expect(hours).toContain(`<label for="${id}">`);
+      expect(input).toContain('aria-describedby="hours-hint"');
+    }
+    expect(hours.match(/<p>Closed<\/p>/g)).toHaveLength(5);
+    expect(hours.match(/>Remove</g)).toHaveLength(3);
+    expect(hours.match(/>Add a period</g)).toHaveLength(7);
+    expect(hours).toContain(
+      "<p>Saving with no hours on any day records that your staff keep no hours.</p>",
+    );
+    // Hours never set: seven closed days, and still the form.
+    const { business_hours: _hours, ...noHours } = TENANT.settings;
+    const unset = page(
+      "owner",
+      here({ ...TENANT, settings: noHours }),
+      here(connected(true, "ok")),
+    );
+    expect(unset.slice(unset.indexOf('data-form="hours"')).match(/<p>Closed<\/p>/g)).toHaveLength(
+      7,
+    );
+  });
 
   test("P5: an agent is told only an owner can change these; nobody is told to enter credentials below while no form is there", () => {
     const agent = text(page("agent", here(TENANT), here(connected(false, null))));
