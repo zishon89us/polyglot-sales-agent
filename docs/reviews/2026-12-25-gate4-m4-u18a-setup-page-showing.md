@@ -71,7 +71,7 @@ One further mutant (business account ID bare) did not compile and is not counted
 
 ## Author's response
 
-G1 was High. Its fix is to be checked by a narrow review, whose report is appended below when it is in; until then this gate is not passed. The others are checked by the author only.
+G1 was High. A narrow review checked its fix; its report follows the table. The others are checked by the author only.
 
 | Id | Answer |
 | --- | --- |
@@ -80,7 +80,7 @@ G1 was High. Its fix is to be checked by a narrow review, whose report is append
 | G3 | Fixed: the browser test asserts the active element after the second failure (the sentence) and after the answer (the heading), and that nothing has focus on first load. |
 | G4 | Fixed as proposed: no focus on first load; a failed tenant reading is said once (the settings' region is not drawn); after "Try again", focus goes to the sentence or to the region's `h2`. "Loading." is still not announced: not done. |
 | G5 | Accepted for this slice and said in 10b. The forms are the next two pull requests of this batch. |
-| G6 | Fixed: once a 401 was met, `useSetup` gives out both parts as `asking`. Tested only by the existing browser test, which, as the review says, cannot fail on it: checked by reading. |
+| G6 | Fixed: once a 401 was met, `useSetup` gives out both parts as `asking`. A browser test, added after the narrow review, holds the way to the sign-in page and looks at the page being left. |
 | G7 | Fixed: assigned in an effect. |
 | G8 | Fixed: leaving takes a turn. |
 | G9 | Fixed: index keys. |
@@ -88,3 +88,37 @@ G1 was High. Its fix is to be checked by a narrow review, whose report is append
 | G11 | Not done: harmless as the review says. |
 | G12 | Fixed: `12:00`, `24:00` and an unknown template tag (twice) are asserted. Mutant l's gap also: `aria-labelledby` is asserted. |
 | G13 | Fixed: `PAGE_WORDS` in `lib/setup-messages.ts`. |
+
+## The narrow review of G1's fix
+
+It ran as "Part B" of the review of the next pull request, by a reviewer that did not write the fix. Its words, unedited but for the level of its headings (the line numbers are that pull request's, which is built on this one):
+
+### Part B
+
+**G1: fixed.**
+
+- **(a) No value read under one session can be committed under another.** `Setup` returns a `<p>` or `Unknown` for `asking` and `unknown`, so `SignedIn` and all its state unmount on those paths: `pageshow`, and `unknown` then "Try again".
+  - `who` can go from `in` X straight to `in` Y: `ask` only sets `asking` when coming from `unknown`, and `askWho` calls it after a 403. In that case `key={who.session.csrfToken}` remounts `SignedIn` in the same commit.
+  - Two sessions sharing a token is not possible in practice: `apps/api/src/auth.ts:333` makes each session's token from 32 random bytes at sign-in, the only creation site I found.
+  - Same session with a changed role keeps the mount, which is P5's intent.
+- **(b) An old mount's reading cannot reach the new one.** The cleanup takes a turn, so `newest(mine)` fails before `over` is called: no state set, no `ended`. The exception is a form's save, not a reading (A13, Low).
+- **(c) The browser case would fail on the old code and does not pass vacuously.** The old `Setup` kept the parts and committed the regions before the effect re-asked, so the observer would record "Asia/Riyadh". The case asserts `drawn.length > 0` and waits for the new mount's `asking`. It covers only the `pageshow` path with no reading in flight.
+- **(d) Nothing touched is broken.** `Region` focuses only after a press, and its ref resets on remount. The settings region is still left out when the tenant failed (`setup.tsx:329`). `asked.current ??= turns()` is the accepted lazy ref initialisation. The `latest` ref is written in an effect.
+
+#### New finding
+
+| Id | Severity | Where | What is wrong | Fix |
+| --- | --- | --- | --- | --- |
+| B1 | Medium | `components/setup.tsx:375`; `components/use-setup.ts:290-296,329-331` | Three parts of the fix are held by no test. Removing the `key` (M9), the cleanup's turn (M13) or `gone` (M21) passes the unit command, and would pass the browser cases as read. The `key` is the only guard on the direct `in` X to `in` Y path. No test title claims these, so this is a gap, not a false claim. | A component test with a DOM: change the session's token with no `asking` between and assert nothing old is drawn; unmount with a reading in flight and assert `ended` is not called; a 401 reading hides both parts. |
+
+#### What was read
+
+`components/setup.tsx`, `use-setup.ts`, `use-session.ts`, `lib/turns.ts`, the G1 browser case, `setup.test.tsx` lines 40-110, `apps/api/src/auth.ts` (token creation and the session body), and the Part B diff for `setup.tsx` and the start of `use-setup.ts`.
+
+Not checked: whether the API can change a live session's user or tenant in place; `lib/memory.ts`; `turns.test.ts`.
+
+## Author's response to the narrow review
+
+| Finding | Answer |
+| --- | --- |
+| B1 | Partly fixed, checked by the author only. `gone`: a browser test holds the way to the sign-in page and finds nothing of the tenant on the page being left; a mutant without `gone` fails it. The `key`: in this pull request nothing takes the session from one to another with no `asking` between, so the test is in the next one, where a refused save does. The cleanup's turn is held by no test: said here, not fixed. The repository has no DOM for component tests; these are browser tests. |
