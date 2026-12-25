@@ -67,7 +67,10 @@ export function Home() {
         <UntrustedText text={who.session.role} />
         ).
       </p>
-      <p>The screens of the product are not built yet.</p>
+      <p>
+        <Link href="/setup">Set up your business</Link>
+      </p>
+      <p>The other screens of the product are not built yet.</p>
       <p>
         <Link href="/password">Change your password</Link>
       </p>

@@ -130,3 +130,34 @@ button[aria-disabled="true"] {
   border-left-color: #1b6e36;
   background: #eef8f1;
 }
+
+/* The setup page: a region for each part, and facts as a label over its value. */
+section {
+  margin: 1.5rem 0;
+}
+
+h2 {
+  font-size: 1.2rem;
+  line-height: 1.25;
+}
+
+h2:focus-visible {
+  outline: 3px solid #0b4f9e;
+  outline-offset: 2px;
+}
+
+dl {
+  margin: 0;
+}
+
+.fact {
+  margin: 0 0 0.75rem;
+}
+
+.fact dt {
+  font-weight: 600;
+}
+
+.fact dd {
+  margin: 0;
+}

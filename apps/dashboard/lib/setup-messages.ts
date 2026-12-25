@@ -18,6 +18,39 @@ export const ONLY_AN_OWNER_THIS = "Only an owner can change this.";
 export const SAVED = "Saved.";
 export const NOTHING_CHANGED = "Nothing was changed.";
 
+/** What each setting is called on the page (section 4), by the API's name for it. */
+export const SETTING_LABELS: Readonly<Record<string, string>> = {
+  name: "Name",
+  time_zone: "Time zone",
+  default_language: "Default language",
+  template_languages: "Languages for messages you send first",
+  currency: "Currency",
+  support_contact: "Support contact",
+  notification_email: "Email for notifications",
+  business_hours: "Business hours",
+};
+/** A setting with no value yet. */
+export const NOT_SET = "Not set.";
+/** A weekday with no period. */
+export const CLOSED = "Closed";
+/** The weekdays by the API's number for each: 1 is Monday, 7 is Sunday. */
+export const WEEKDAYS = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday",
+] as const;
+/** The labels of the channel's facts (section 4). */
+export const FACT_LABELS = {
+  number: "Phone number ID",
+  account: "Business account ID",
+  token: "Access token ending in",
+  checked: "Last checked",
+} as const;
+
 /** P3: what is missing, by its code. */
 const MISSING: Readonly<Record<string, string>> = {
   currency: "Choose the currency your prices are in.",
@@ -86,6 +119,10 @@ export const LANGUAGES = [
   ["tl", "Tagalog"],
 ] as const;
 export const TEMPLATE_LANGUAGES = ["ar", "en"] as const;
+
+/** A language's name by its tag, if it is one of the six. */
+export const languageName = (tag: string): string | undefined =>
+  LANGUAGES.find(([known]) => known === tag)?.[1];
 
 /** What a refusal comes to on this page: one sentence for the form, and one for each field it names. */
 export interface Refusal {

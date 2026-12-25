@@ -1553,6 +1553,15 @@ M0 Inception met its exit criteria on 2026-11-16; see
   browser case exists. The token is an argument of one call and is
   put in that request's body; the file keeps and returns nothing of
   it.
+- **M4 unit U18, first part, second slice: the setup page, showing**
+  (#52; the note's P2 to P5, P8, P9 and section 4). `/setup` shows
+  whether the assistant is answering and what is missing, the
+  settings as text, and the channel's status with its facts, to an
+  owner and to an agent alike; the home page links to it. **It
+  changes nothing yet:** the forms for settings, hours and
+  credentials are the next slices. Tested as markup and in a browser
+  with the API's answers given by the test; not yet against the real
+  API in a browser.
 - **M4 unit U18, first part: the setup page, design only** (US-D6's
   screen; `design/notes/m4-u18a-setup-page.md`; decisions row 76).
   One page, `/setup`: the tenant's state and what is missing, the
