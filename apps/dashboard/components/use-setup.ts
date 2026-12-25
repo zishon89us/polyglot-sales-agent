@@ -26,6 +26,15 @@ export interface SetupParts {
   readonly putTenant: (tenant: Tenant) => void;
   /** Told of an answer met elsewhere on the page, a save's: true if it was the session's end, as for a reading. */
   readonly ended: (answer: Answer) => boolean;
+  /** The same for the channel: the answer to an entering or a check is its status. */
+  readonly putChannel: (channel: Channel) => void;
+  /**
+   * T7: asks for the tenant again without taking away what is shown
+   * meanwhile, so that a form somebody is typing in stays. What is shown
+   * is still the API's last answer (P4); the new one takes its place, and
+   * if there is none the part has failed like any other.
+   */
+  readonly askTenantQuietly: () => Promise<void>;
 }
 
 const ASKING = { state: "asking" } as const;
@@ -39,19 +48,24 @@ const ASKING = { state: "asking" } as const;
 function usePart<T>(
   read: () => Promise<{ readonly answer: Answer; readonly value: T | undefined }>,
   over: (answer: Answer) => boolean,
-): readonly [Part<T>, () => Promise<void>, (value: T) => void] {
+): readonly [Part<T>, (quietly?: boolean) => Promise<void>, (value: T) => void] {
   const [part, setPart] = useState<Part<T>>(ASKING);
   const asked = useRef<Turns | null>(null);
   asked.current ??= turns();
-  const ask = useCallback(async (): Promise<void> => {
-    const mine = (asked.current as Turns).take();
-    setPart(ASKING);
-    const { answer, value } = await read();
-    if (!(asked.current as Turns).newest(mine) || over(answer)) {
-      return;
-    }
-    setPart(value === undefined ? { state: "failed" } : { state: "here", value });
-  }, [read, over]);
+  const ask = useCallback(
+    async (quietly?: boolean): Promise<void> => {
+      const mine = (asked.current as Turns).take();
+      if (quietly !== true) {
+        setPart(ASKING);
+      }
+      const { answer, value } = await read();
+      if (!(asked.current as Turns).newest(mine) || over(answer)) {
+        return;
+      }
+      setPart(value === undefined ? { state: "failed" } : { state: "here", value });
+    },
+    [read, over],
+  );
   useEffect(
     () => () => {
       // Gone from the page: an answer still on its way is nobody's.
@@ -85,13 +99,15 @@ export function useSetup(ended: (answer: Answer) => boolean): SetupParts {
     setGone(true);
     return true;
   }, []);
-  const [tenant, askTenant, putTenant] = usePart(readTenant, over);
-  const [channel, askChannel] = usePart(readChannel, over);
+  const [tenant, readTenantAgain, putTenant] = usePart(readTenant, over);
+  const [channel, readChannelAgain, putChannel] = usePart(readChannel, over);
+  const askTenant = useCallback(() => readTenantAgain(), [readTenantAgain]);
+  const askChannel = useCallback(() => readChannelAgain(), [readChannelAgain]);
+  const askTenantQuietly = useCallback(() => readTenantAgain(true), [readTenantAgain]);
+  const more = { askTenant, askChannel, putTenant, putChannel, askTenantQuietly, ended: over };
   useEffect(() => {
     void askTenant();
     void askChannel();
   }, [askTenant, askChannel]);
-  return gone
-    ? { tenant: ASKING, channel: ASKING, askTenant, askChannel, putTenant, ended: over }
-    : { tenant, channel, askTenant, askChannel, putTenant, ended: over };
+  return gone ? { tenant: ASKING, channel: ASKING, ...more } : { tenant, channel, ...more };
 }

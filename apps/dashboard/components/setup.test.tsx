@@ -1,7 +1,7 @@
-// The setup page's markup (design note m4-u18a, section 7, "Components",
-// as far as this first part of the page goes: it shows and changes
-// nothing). Rendered as the server would, with what the API answered
-// given by the test.
+// The setup page's markup (design note m4-u18a, section 7, "Components"):
+// what it shows, and the forms an owner has. Rendered as the server
+// would, with what the API answered given by the test. What the forms do
+// when used is the browser tests'.
 
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
@@ -157,14 +157,90 @@ describe("who can change what (P5)", () => {
     }
   });
 
-  test("an owner has the two forms for settings and no other; neither when the tenant was not read", () => {
+  test("an owner has the two forms for settings, Check now when a check has had a result, and the credentials' form; none of a part that was not read", () => {
+    const forms = (markup: string) =>
+      tags(markup, "form").map((form) => /data-form="([a-z]+)"/.exec(form)?.[1]);
     const markup = page("owner", here(TENANT), here(connected(true, "ok")));
-    expect(tags(markup, "form").map((form) => /data-form="([a-z]+)"/.exec(form)?.[1])).toEqual([
+    expect(forms(markup)).toEqual(["settings", "hours", "check", "credentials"]);
+    // T6: nothing to check before a check has had a result, or with no number.
+    expect(forms(page("owner", here(TENANT), here(connected(false, null))))).toEqual([
       "settings",
       "hours",
+      "credentials",
     ]);
-    expect(page("owner", { state: "failed" }, here(connected(true, "ok")))).not.toContain("<form");
-    expect(page("owner", { state: "asking" }, here(connected(true, "ok")))).not.toContain("<form");
+    expect(forms(page("owner", here(TENANT), here({ connected: false })))).toEqual([
+      "settings",
+      "hours",
+      "credentials",
+    ]);
+    expect(forms(page("owner", here(TENANT), { state: "failed" }))).toEqual(["settings", "hours"]);
+    expect(forms(page("owner", { state: "failed" }, here(connected(true, "ok"))))).toEqual([
+      "check",
+      "credentials",
+    ]);
+    expect(page("owner", { state: "asking" }, { state: "asking" })).not.toContain("<form");
+  });
+
+  test("T1 to T3: the token's field is a password field with no value, named unlike a password, with every request to be left alone and no way to show it; the identifiers hold what is connected", () => {
+    const markup = page("owner", here(TENANT), here(connected(true, "ok")));
+    const form = markup.slice(markup.indexOf('data-form="credentials"'));
+    const inputs = tags(form, "input");
+    expect(inputs.map((input) => /\sname="([^"]*)"/.exec(input)?.[1])).toEqual([
+      "phone_number_id",
+      "business_account_id",
+      "channel-access-token",
+    ]);
+    const [number, account, token] = inputs as [string, string, string];
+    expect(number).toContain('value="100000000000001"');
+    expect(account).toContain('value="200000000000001"');
+    for (const identifier of [number, account]) {
+      expect(identifier).toContain('type="text"');
+      expect(identifier).toContain('autoComplete="off"');
+      expect(identifier).toContain('inputMode="numeric"');
+      expect(identifier).toContain('spellCheck="false"');
+    }
+    expect(token).toContain('type="password"');
+    expect(token).not.toMatch(/\svalue=/);
+    for (const asked of [
+      'autoComplete="off"',
+      'spellCheck="false"',
+      'autoCapitalize="none"',
+      'autoCorrect="off"',
+      'data-1p-ignore=""',
+      'data-lpignore="true"',
+      'data-bwignore=""',
+      'aria-describedby="token-hint"',
+    ]) {
+      expect(token, asked).toContain(asked);
+    }
+    expect(form).toContain('<label for="field-phone_number_id">Phone number ID</label>');
+    expect(form).toContain('<label for="field-business_account_id">Business account ID</label>');
+    expect(form).toContain('<label for="field-access_token">Access token</label>');
+    expect(form).toContain(
+      '<p id="token-hint">Paste the token each time. This page does not show it again.</p>',
+    );
+    // One button, to submit: nothing shows the token.
+    expect(tags(form, "button")).toHaveLength(1);
+    expect(form).toContain(">Connect</button>");
+    // The token's hint is nowhere in a field: it is a fact shown as text, above.
+    expect(form).not.toContain("wxyz");
+
+    // No business account stored, and no number at all: empty fields.
+    const noAccount = page(
+      "owner",
+      here(TENANT),
+      here(connected(true, "ok", { businessAccountId: null })),
+    );
+    const held = (drawn: string) =>
+      tags(drawn.slice(drawn.indexOf('data-form="credentials"')), "input").map(
+        (input) => /\svalue="([^"]*)"/.exec(input)?.[1],
+      );
+    expect(held(noAccount)).toEqual(["100000000000001", "", undefined]);
+    expect(held(page("owner", here(TENANT), here({ connected: false })))).toEqual([
+      "",
+      "",
+      undefined,
+    ]);
   });
 
   test("R10, R11: each form posts to nowhere of its own, asks the browser for no check, and has one submit button, disabled before the script has run; every other button submits nothing", () => {
@@ -181,7 +257,8 @@ describe("who can change what (P5)", () => {
       expect(button).toMatch(/type="(submit|button)"/);
     }
     const submits = buttons.filter((button) => button.includes('type="submit"'));
-    expect(submits).toHaveLength(2);
+    expect(submits).toHaveLength(4);
+    expect(markup).toContain(">Check now</button>");
     for (const submit of submits) {
       expect(submit).toMatch(/\sdisabled=""/);
     }
@@ -238,7 +315,10 @@ describe("who can change what (P5)", () => {
 
   test("the hours' fields: a group for each weekday, a row for each period read with its two times, Closed for a day with none, a way to add a period to every day with fewer than four and to remove each; what an empty week means is said", () => {
     const markup = page("owner", here(TENANT), here(connected(true, "ok")));
-    const hours = markup.slice(markup.indexOf('data-form="hours"'));
+    const hours = markup.slice(
+      markup.indexOf('data-form="hours"'),
+      markup.indexOf('data-region="channel"'),
+    );
     expect([...hours.matchAll(/<legend>([^<]*)<\/legend>/g)].map((found) => found[1])).toEqual([
       "Monday",
       "Tuesday",
@@ -273,7 +353,7 @@ describe("who can change what (P5)", () => {
     );
   });
 
-  test("P5: an agent is told only an owner can change these; nobody is told to enter credentials below while no form is there", () => {
+  test("P5: an agent is told only an owner can change these; only an owner, who has the form, is told to enter credentials below", () => {
     const agent = text(page("agent", here(TENANT), here(connected(false, null))));
     expect(agent).toContain("Only an owner can change these.");
     const owner = text(page("owner", here(TENANT), here(connected(false, null))));
@@ -282,8 +362,9 @@ describe("who can change what (P5)", () => {
       expect(shown).toContain(
         "A number is connected, and its credentials are not verified. The assistant does not answer until they are.",
       );
-      expect(shown).not.toContain("Enter them below.");
     }
+    expect(owner).toContain("Enter them below.");
+    expect(agent).not.toContain("Enter them below.");
   });
 });
 

@@ -446,6 +446,54 @@ form for the number's credentials and "Check now" are the next slice.
   template languages the form has no box for, which the core does not
   store today, would be sent as changed.
 
+## 10d. As built, fourth slice: the credentials and "Check now"
+
+An owner has two more forms, in the region "Your WhatsApp number":
+"Enter your number's credentials" (button "Connect") and, when a check
+has had a result, a form of one button, "Check now". An agent has
+neither. With these the page has every form of section 2.
+
+- **The token (T1, T2)** is read once in the submit's handler, into a
+  constant of that call, and its field is emptied in the same breath:
+  before the question of T4, before the lock, before anything is
+  awaited. It is in no state and no ref. The field is a password field
+  named `channel-access-token`, drawn with no value, with the
+  attributes of T2 and no control that shows it. Under it the page
+  says: "Paste the token each time. This page does not show it again."
+- **The identifiers** are sent with spaces around them removed; the
+  token is sent as typed.
+- **T4** is `replaceStep` in `lib/setup-forms.ts`: asked once for each
+  identifier, for the next submit only; a status that takes the old
+  one's place (an entering or a check answered 200, or the part read
+  again) makes the question new.
+- **One request about the number at a time,** entering and "Check now"
+  together: a press of either while one is on its way sends nothing,
+  says so with the sentence of 10c (and, at the credentials' form,
+  still empties the token's field).
+- **A 200's status takes the page's place** (P4), and the identifiers'
+  fields are drawn anew from it. A check answered `ok` says "WhatsApp
+  accepted the stored credentials."; any other result says the
+  status's own sentence of section 4 at the button.
+- **T7:** after an entering or a check that the API answered at all,
+  the tenant is asked for again, **without taking away what is shown
+  meanwhile**, so that a settings form somebody is typing in stays.
+  What is shown meanwhile is still the API's last answer; if the new
+  reading fails, the part has failed like any other, and typing in its
+  forms is lost.
+- **Refusals** as T5, T5a and T6. A 403 for the role and a 401 are
+  handled as at the settings' forms.
+- **Words this slice adds**, the page's own: "Enter your number's
+  credentials", "Access token", "Connect", "Connecting…", "Replace the
+  number", "Check now", "Checking…".
+- **Tested** as markup and in a browser with the API's answers given
+  by the test: what is sent, the token in no field, markup or storage
+  of the page before the answer is in and after it, T4's three turns,
+  T5a, the limits' sentences, and that a check leaves the credentials'
+  fields alone. **Not tested:** section 7's journey cases S1 to S9
+  against the real API and the stand-in for WhatsApp; what a password
+  manager or a browser's own memory does with the field (section 8);
+  the paint time.
+
 ## 11. The design review's findings, answered
 
 The report is `docs/reviews/2026-12-23-design-m4-u18a-setup-page.md`,

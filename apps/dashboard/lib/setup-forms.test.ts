@@ -2,12 +2,13 @@
 // m4-u18a, P6 and P6a).
 
 import { describe, expect, test } from "vitest";
-import type { Settings } from "./api.ts";
+import type { Channel, Settings } from "./api.ts";
 import {
   type HoursRow,
   hoursChange,
   PERIODS_A_DAY,
   periodsOf,
+  replaceStep,
   type SettingsTyped,
   settingsChange,
 } from "./setup-forms.ts";
@@ -126,6 +127,33 @@ describe("P6a: the hours' form", () => {
     expect(hoursChange([row(1, "09:00", "17:00")], undefined)).toEqual({
       business_hours: [{ weekday: 1, opens: "09:00", closes: "17:00" }],
     });
+  });
+
+  test("T4: a replacement is asked about once for each identifier; the connected number, no number, and a text that is no identifier are sent", () => {
+    const channel: Channel = {
+      connected: true,
+      phoneNumberId: "100000000000001",
+      businessAccountId: null,
+      verified: true,
+      tokenHint: null,
+      lastCheckedAt: null,
+      lastCheckResult: null,
+    };
+    const other = "100000000000002";
+    expect(replaceStep(channel, undefined, other)).toBe("ask");
+    // Asked about this identifier, and submitted again: sent.
+    expect(replaceStep(channel, other, other)).toBe("send");
+    // Asked about one, and another is submitted: asked again.
+    expect(replaceStep(channel, other, "100000000000003")).toBe("ask");
+    // The connected number is an ordinary entering, also after a question.
+    expect(replaceStep(channel, undefined, channel.phoneNumberId)).toBe("send");
+    expect(replaceStep(channel, other, channel.phoneNumberId)).toBe("send");
+    // No number connected: nothing is replaced.
+    expect(replaceStep({ connected: false }, undefined, other)).toBe("send");
+    // Not an identifier's form, such as a token pasted into the wrong field: sent, and the API refuses it.
+    for (const text of ["", "1234", "local-only-token-0123456789", "1".repeat(21), "12345 "]) {
+      expect(replaceStep(channel, undefined, text), text).toBe("send");
+    }
   });
 
   test("a day has at most four periods", () => {

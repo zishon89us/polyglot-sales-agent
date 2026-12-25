@@ -1,9 +1,10 @@
 // The setup page in a real browser (design note m4-u18a, section 10b):
 // the built app, with the API's answers given by the test in the API's
 // place. What the page shows for an owner and for an agent, a part that
-// fails and is asked for again, a time as the browser writes it, the
-// accessibility rules and a narrow screen. The cases against the real
-// API come with the page's forms.
+// fails and is asked for again, a time as the browser writes it, an
+// owner's forms and what each sends, the token's field, the
+// accessibility rules and a narrow screen. No case here is against the
+// real API.
 
 import { AxeBuilder } from "@axe-core/playwright";
 import {
@@ -78,20 +79,38 @@ interface Given {
   roleLater?: "owner" | "agent";
   /** The forgery token of the session answered after the first time: another session's. */
   csrfLater?: string;
+  /** An entering of credentials: given what was sent, and answers. */
+  enter?: (sent: unknown) => Answered | Promise<Answered>;
+  /** "Check now". */
+  check?: () => Answered | Promise<Answered>;
 }
+/** A status, a body and, if any, headers. */
+type Answered = [number, unknown] | [number, unknown, Record<string, string>];
 
 /** A page whose calls to the API are answered here, and what it called. */
 async function open(
   given: Given = {},
   width = 1280,
-): Promise<{ page: Page; context: BrowserContext; calls: string[]; saves: unknown[] }> {
+): Promise<{
+  page: Page;
+  context: BrowserContext;
+  calls: string[];
+  saves: unknown[];
+  enters: unknown[];
+}> {
   const context = await browser.newContext({ viewport: { width, height: 900 } });
   const page = await context.newPage();
   const calls: string[] = [];
   const saves: unknown[] = [];
+  const enters: unknown[] = [];
   let sessions = 0;
-  const json = (route: Route, [status, body]: [number, unknown]) =>
-    route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+  const json = (route: Route, [status, body, headers]: Answered) =>
+    route.fulfill({
+      status,
+      contentType: "application/json",
+      body: JSON.stringify(body),
+      ...(headers === undefined ? {} : { headers }),
+    });
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -119,13 +138,23 @@ async function open(
     if (path === "/api/v1/tenant") {
       return json(route, given.tenant?.() ?? [200, TENANT]);
     }
+    if (path === "/api/v1/tenant/channel" && request.method() === "PUT") {
+      expect(request.headers()["x-csrf-token"]).toBe("local-only-csrf");
+      const sent = request.postDataJSON() as unknown;
+      enters.push(sent);
+      return json(route, (await given.enter?.(sent)) ?? [500, {}]);
+    }
+    if (path === "/api/v1/tenant/channel/check" && request.method() === "POST") {
+      expect(request.headers()["x-csrf-token"]).toBe("local-only-csrf");
+      return json(route, (await given.check?.()) ?? [500, {}]);
+    }
     if (path === "/api/v1/tenant/channel") {
       return json(route, given.channel?.() ?? [200, CHANNEL]);
     }
     return json(route, [404, { code: "not-found" }]);
   });
   await page.goto(`${origin}/setup`, { waitUntil: "networkidle" });
-  return { page, context, calls, saves };
+  return { page, context, calls, saves, enters };
 }
 
 /** A save's answer: the settings as they now are, and the state. */
@@ -141,7 +170,28 @@ const saved = (
     missing: more.missing ?? ["channel-credentials"],
   },
 ];
-const form = (page: Page, name: "settings" | "hours") => page.locator(`[data-form="${name}"]`);
+const form = (page: Page, name: "settings" | "hours" | "credentials" | "check") =>
+  page.locator(`[data-form="${name}"]`);
+// Plainly made up, and marked as such; long enough to pass for a token's form.
+const TOKEN = "local-only-token-0123456789abcdef";
+const OTHER = "100000000000002";
+const token = (page: Page) => page.locator("#field-access_token");
+const count = (calls: string[], call: string) => calls.filter((one) => one === call).length;
+/** The token is in no field, no markup and no storage of the page. */
+async function nowhere(page: Page): Promise<void> {
+  expect(await token(page).inputValue()).toBe("");
+  expect(await page.content()).not.toContain(TOKEN);
+  const kept = await page.evaluate(() => [
+    JSON.stringify(localStorage),
+    JSON.stringify(sessionStorage),
+    document.cookie,
+    location.href,
+    ...Array.from(document.querySelectorAll("input"), (input) => input.value),
+  ]);
+  for (const one of kept) {
+    expect(one).not.toContain(TOKEN);
+  }
+}
 const focused = (page: Page) => page.evaluate(() => document.activeElement?.id ?? "");
 
 const region = (page: Page, name: string) => page.locator(`[data-region="${name}"]`);
@@ -177,8 +227,9 @@ describe("what the setup page shows", () => {
       expect(channel).toContain("No business account identifier is stored.");
       expect(channel).toContain("wxyz");
       expect(await page.locator("text=Only an owner").count()).toBe(0);
-      // An owner has the two forms for settings, and reading the page sent nothing but three GETs.
-      expect(await page.locator("form").count()).toBe(2);
+      expect(channel).toContain("Enter them below.");
+      // An owner has four forms (settings, hours, Check now, credentials), and reading the page sent nothing but three GETs.
+      expect(await page.locator("form").count()).toBe(4);
       expect(calls.sort()).toEqual([
         "GET /api/v1/session",
         "GET /api/v1/tenant",
@@ -801,6 +852,316 @@ describe("an owner changes the hours (P6a)", () => {
       }
       // What was typed under the first session went with it.
       expect(await form(page, "settings").locator("#field-currency").inputValue()).toBe("");
+    } finally {
+      await context.close();
+    }
+  });
+});
+
+describe("an owner enters the number's credentials (section 5)", () => {
+  test("T1, T5, T7: the three fields are sent once; the token's field is empty before the answer is in; then Connected, the status as answered, and the state asked for again without taking away what is being typed elsewhere", async () => {
+    let release: ((answer: Answered) => void) | undefined;
+    const held = new Promise<Answered>((resolve) => {
+      release = resolve;
+    });
+    const { page, context, calls, enters } = await open({
+      channel: () => [200, { connected: false }],
+      enter: () => held,
+    });
+    try {
+      const credentials = form(page, "credentials");
+      expect(await form(page, "check").count()).toBe(0);
+      expect(await token(page).inputValue()).toBe("");
+      // Typed into another form, and not saved: it is still there at the end.
+      await form(page, "settings").locator("#field-currency").fill("SAR");
+      await credentials.locator("#field-phone_number_id").fill(" 100000000000001 ");
+      await credentials.locator("#field-business_account_id").fill("200000000000001");
+      await token(page).fill(TOKEN);
+      await credentials.getByRole("button", { name: "Connect" }).click();
+      await expect.poll(() => enters.length).toBe(1);
+      expect(enters[0]).toEqual({
+        phone_number_id: "100000000000001",
+        business_account_id: "200000000000001",
+        access_token: TOKEN,
+      });
+      // Not answered yet, and the token is already nowhere on the page.
+      await nowhere(page);
+      expect(count(calls, "GET /api/v1/tenant")).toBe(1);
+      release?.([
+        200,
+        {
+          ...CHANNEL,
+          business_account_id: "200000000000001",
+          verified: true,
+          last_check_result: "ok",
+        },
+      ]);
+      const notice = page.locator("#credentials-notice");
+      await expect.poll(() => notice.getAttribute("data-kind")).toBe("done");
+      expect(await notice.locator("p").textContent()).toBe(
+        "Connected. WhatsApp accepted these credentials.",
+      );
+      expect(await focused(page)).toBe("credentials-notice");
+      expect(await region(page, "channel").locator('[data-channel="main"]').textContent()).toBe(
+        "Connected.",
+      );
+      // T7: the tenant's state was asked for again, once, and the forms stayed while it was.
+      await expect.poll(() => count(calls, "GET /api/v1/tenant")).toBe(2);
+      expect(await form(page, "settings").locator("#field-currency").inputValue()).toBe("SAR");
+      // The identifiers hold what the API answered; there is now something to check.
+      expect(await credentials.locator("#field-phone_number_id").inputValue()).toBe(
+        "100000000000001",
+      );
+      expect(await form(page, "check").count()).toBe(1);
+      await nowhere(page);
+      expect(enters).toHaveLength(1);
+    } finally {
+      release?.([500, {}]);
+      await context.close();
+    }
+  });
+
+  test("T1: a submit while another is on its way sends nothing and still empties the token's field", async () => {
+    let release: ((answer: Answered) => void) | undefined;
+    const held = new Promise<Answered>((resolve) => {
+      release = resolve;
+    });
+    const { page, context, enters, calls } = await open({ enter: () => held });
+    try {
+      const credentials = form(page, "credentials");
+      await token(page).fill(TOKEN);
+      await credentials.getByRole("button", { name: "Connect" }).click();
+      await expect.poll(() => enters.length).toBe(1);
+      await token(page).fill(TOKEN);
+      await token(page).press("Enter");
+      const busy =
+        "Another change is still being sent. Nothing was sent from here. Try again in a moment.";
+      await expect.poll(() => page.locator("#credentials-notice p").textContent()).toBe(busy);
+      await nowhere(page);
+      expect(enters).toHaveLength(1);
+      // "Check now" is under the same lock: it sends nothing either, and says so.
+      await form(page, "check").getByRole("button").click();
+      await expect.poll(() => page.locator("#check-notice p").textContent()).toBe(busy);
+      expect(count(calls, "POST /api/v1/tenant/channel/check")).toBe(0);
+      release?.([409, { code: "channel-unavailable" }]);
+      await expect
+        .poll(() => page.locator("#credentials-notice p").textContent())
+        .toBe("WhatsApp could not be reached. Nothing was changed. Try again in a moment.");
+      // The lock was let go: a check is sent now.
+      await form(page, "check").getByRole("button").click();
+      await expect.poll(() => count(calls, "POST /api/v1/tenant/channel/check")).toBe(1);
+    } finally {
+      release?.([500, {}]);
+      await context.close();
+    }
+  });
+
+  test("T4: another number is asked about first and nothing is sent; the token is pasted again and Replace the number sends it; after the answer the question is asked anew; the connected number is never asked about", async () => {
+    const answers: Answered[] = [
+      [409, { code: "credentials-rejected" }],
+      [409, { code: "number-held" }],
+    ];
+    const { page, context, calls, enters } = await open({
+      enter: () => answers.shift() ?? [500, {}],
+    });
+    try {
+      const credentials = form(page, "credentials");
+      const number = credentials.locator("#field-phone_number_id");
+      const notice = page.locator("#credentials-notice p");
+      expect(await number.inputValue()).toBe("100000000000001");
+      // The connected number: an ordinary entering, sent at once.
+      await token(page).fill(TOKEN);
+      await credentials.getByRole("button", { name: "Connect" }).click();
+      await expect
+        .poll(() => notice.textContent())
+        .toBe("WhatsApp did not accept these credentials for this number. Nothing was changed.");
+      expect(enters).toHaveLength(1);
+      await expect.poll(() => count(calls, "GET /api/v1/tenant")).toBe(2);
+
+      // Another number: asked about, nothing sent, the token gone.
+      await number.fill(OTHER);
+      await token(page).fill(TOKEN);
+      await credentials.getByRole("button", { name: "Connect" }).click();
+      await expect
+        .poll(() => notice.textContent())
+        .toBe(
+          "This replaces the connected number. Messages to the old number will then reach nobody here, and a reply still waiting will go out from the new number. To go on, paste the token again and press Replace the number.",
+        );
+      expect(await focused(page)).toBe("credentials-notice");
+      await nowhere(page);
+      expect(await number.inputValue()).toBe(OTHER);
+      await page.waitForTimeout(200);
+      expect(enters).toHaveLength(1);
+      expect(count(calls, "GET /api/v1/tenant")).toBe(2);
+
+      // Pasted again, and confirmed by the button that now says what it does.
+      await token(page).fill(TOKEN);
+      await credentials.getByRole("button", { name: "Replace the number" }).click();
+      await expect.poll(() => enters.length).toBe(2);
+      expect(enters[1]).toEqual({
+        phone_number_id: OTHER,
+        business_account_id: "",
+        access_token: TOKEN,
+      });
+      await expect
+        .poll(() => notice.textContent())
+        .toBe(
+          "This number is connected to another business on this service. Nothing was changed. If that is a mistake, ask whoever runs this service.",
+        );
+      await nowhere(page);
+      // The confirmation was for that submit only: the same number again is asked about again.
+      expect(await credentials.getByRole("button", { name: "Connect" }).count()).toBe(1);
+      await token(page).fill(TOKEN);
+      await credentials.getByRole("button", { name: "Connect" }).click();
+      await expect
+        .poll(() => notice.textContent())
+        .toContain("This replaces the connected number.");
+      // Asked about one number and then another typed: asked again, not sent.
+      await number.fill("100000000000003");
+      await token(page).fill(TOKEN);
+      await credentials.getByRole("button", { name: "Replace the number" }).click();
+      await page.waitForTimeout(300);
+      expect(enters).toHaveLength(2);
+      await nowhere(page);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("T5, T5a: a 422 marks each field named, with the page's own sentence, and empties a refused identifier; a 429 says when to try again; a 401 goes to the sign-in page", async () => {
+    const answers: Answered[] = [
+      [
+        422,
+        {
+          code: "validation-failed",
+          errors: [
+            { field: "phone_number_id", message: "never shown" },
+            { field: "access_token", message: "never shown" },
+          ],
+        },
+      ],
+      [429, { code: "rate-limited" }, { "retry-after": "120" }],
+      [401, { code: "unauthenticated" }],
+    ];
+    const { page, context, enters } = await open({
+      channel: () => [200, { connected: false }],
+      enter: () => answers.shift() ?? [500, {}],
+    });
+    try {
+      const credentials = form(page, "credentials");
+      const number = credentials.locator("#field-phone_number_id");
+      const account = credentials.locator("#field-business_account_id");
+      const notice = page.locator("#credentials-notice");
+      // A token pasted into the wrong field: sent as it is, refused by the API, and then gone from the screen.
+      await number.fill(TOKEN);
+      await account.fill("200000000000001");
+      await token(page).fill("short");
+      await credentials.getByRole("button", { name: "Connect" }).click();
+      await expect.poll(() => notice.getAttribute("data-kind")).toBe("refused");
+      expect(await notice.locator("p").textContent()).toBe(
+        "Nothing was changed. See each field marked.",
+      );
+      expect(await notice.locator("a").allTextContents()).toEqual([
+        "Phone number ID",
+        "Access token",
+      ]);
+      expect(await number.inputValue()).toBe("");
+      expect(await account.inputValue()).toBe("200000000000001");
+      await nowhere(page);
+      expect(await number.getAttribute("aria-invalid")).toBe("true");
+      expect(await credentials.locator("#error-phone_number_id").textContent()).toBe(
+        "An identifier is 5 to 20 digits, as WhatsApp shows it.",
+      );
+      expect(await account.getAttribute("aria-invalid")).toBeNull();
+      expect(await token(page).getAttribute("aria-describedby")).toBe(
+        "token-hint error-access_token",
+      );
+      expect(await credentials.locator("#error-access_token").textContent()).toBe(
+        "That does not look like an access token: it has no spaces and is at least 20 characters.",
+      );
+      expect(await page.locator("body").textContent()).not.toContain("never shown");
+      // A link of the notice goes to its field.
+      await notice.getByRole("link", { name: "Access token" }).click();
+      expect(await page.evaluate(() => location.hash)).toBe("#field-access_token");
+
+      await number.fill("100000000000001");
+      await token(page).fill(TOKEN);
+      await credentials.getByRole("button", { name: "Connect" }).click();
+      await expect
+        .poll(() => notice.locator("p").textContent())
+        .toBe("Too many requests. Try again in 2 minutes.");
+      // The marks of the refusal before are gone with it.
+      expect(await credentials.locator("[aria-invalid]").count()).toBe(0);
+      await nowhere(page);
+
+      await token(page).fill(TOKEN);
+      await credentials.getByRole("button", { name: "Connect" }).click();
+      await page.waitForURL(`${origin}/sign-in`);
+      expect(enters).toHaveLength(3);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("T6, T7: Check now sends one request with nothing of the credentials' form, leaves that form's fields alone, shows the status answered and asks for the state again; a 429 with no time says later", async () => {
+    const answers: Answered[] = [
+      [200, { ...CHANNEL, verified: true, last_check_result: "ok" }],
+      [200, { ...CHANNEL, verified: true, last_check_result: "indeterminate" }],
+      [429, { code: "rate-limited" }],
+      [409, { code: "not-connected" }],
+    ];
+    const { page, context, calls } = await open({ check: () => answers.shift() ?? [500, {}] });
+    try {
+      const check = form(page, "check").getByRole("button", { name: "Check now" });
+      const notice = page.locator("#check-notice");
+      const main = region(page, "channel").locator('[data-channel="main"]');
+      // Typed and not sent: a check does not touch it.
+      await token(page).fill(TOKEN);
+      await check.click();
+      await expect.poll(() => notice.getAttribute("data-kind")).toBe("done");
+      expect(await notice.locator("p").textContent()).toBe(
+        "WhatsApp accepted the stored credentials.",
+      );
+      expect(await focused(page)).toBe("check-notice");
+      expect(await main.textContent()).toBe("Connected.");
+      expect(count(calls, "POST /api/v1/tenant/channel/check")).toBe(1);
+      expect(count(calls, "PUT /api/v1/tenant/channel")).toBe(0);
+      await expect.poll(() => count(calls, "GET /api/v1/tenant")).toBe(2);
+      expect(await token(page).inputValue()).toBe(TOKEN);
+
+      await check.click();
+      await expect
+        .poll(() => notice.locator("p").textContent())
+        .toBe("The last check got no clear answer from WhatsApp.");
+      expect(await notice.getAttribute("data-kind")).toBe("refused");
+
+      await check.click();
+      await expect
+        .poll(() => notice.locator("p").textContent())
+        .toBe("Too many requests. Try again later.");
+      await check.click();
+      await expect
+        .poll(() => notice.locator("p").textContent())
+        .toBe("There are no stored credentials to check.");
+      await expect.poll(() => count(calls, "GET /api/v1/tenant")).toBe(5);
+      expect(await token(page).inputValue()).toBe(TOKEN);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("the token's field asks to be left alone and cannot be shown", async () => {
+    const { page, context } = await open();
+    try {
+      const field = token(page);
+      expect(await field.getAttribute("type")).toBe("password");
+      expect(await field.getAttribute("name")).toBe("channel-access-token");
+      expect(await field.getAttribute("autocomplete")).toBe("off");
+      expect(await field.getAttribute("data-lpignore")).toBe("true");
+      expect(await field.getAttribute("data-1p-ignore")).toBe("");
+      expect(await field.getAttribute("data-bwignore")).toBe("");
+      // No control of the form changes the field's type: there is one button, the submit.
+      expect(await form(page, "credentials").locator("button").count()).toBe(1);
     } finally {
       await context.close();
     }
