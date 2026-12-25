@@ -62,10 +62,10 @@ One page, `/users`. `/` gains a link to it, shown to an owner only.
 | W6 | **The list** is asked for when the page is mounted, again before every question and after every change (W8, W9), and when the person presses "Read the list again". An answer other than 200 shows the generic sentence and "Try again", and no control that changes anything is shown until the list is here. It is shown as a list of people, not a table, in the API's order (U10's P16), each with: the address, through the component for text the page did not write; the role, "Owner" or "Agent"; for somebody invited, one of three sentences (section 4); and "(you)" on the owner's own row |
 | W7 | **Whether a link has run out is the browser's reading of the clock** against `invitation_expires_at`, made when the list is drawn and not kept current. The API decides whether a link works; the page only says what it looks like. The time is shown in a `<time>` as on the setup page (its P9) |
 | W8 | **Inviting:** a form of an address and a role ("Agent" first, and chosen at the start), with one button, "Invite". It sends what was typed; the address is not trimmed or changed by the page. The address's field asks the browser to leave it alone: `autocomplete="off"`, `spellCheck={false}`, `autoCapitalize="none"`, `autoCorrect="off"`, `inputMode="email"`, and no `type="email"` (U7's R11). 201: the address field is emptied and the form says the sentence of section 4. Under the button the page says, always: "Inviting an address again sends a new link, stops the old one, and gives the role chosen here." (U10's P4). For an invited person the row has a button, "Send a new link", which is the same request with that row's address and role as the list last read has them |
-| W9 | **A change to somebody is asked about first when it takes something away:** removing anybody, taking back an invitation, and making an owner an agent. At the first press nothing is changed: **the list is read again,** and then the row, found by its identifier, shows the question that is true of it now (section 4), with the person's address, a confirming button named for what it does, and "Cancel". If the row is gone, or its status or role is no longer what the pressed button was drawn for, no question is asked and the list's notice says "The list has changed. Look again." If the reading fails, the list has failed (W6). **One question is open on the page at a time:** a press of any other button of the list closes it, and so does any reading of the list. Confirming sends the request for the identifier the question was drawn for. Making an agent an owner, and sending a new link, are not asked about (section 8, d). No dialog of the browser's is used |
+| W9 | **A change to somebody is asked about first when it takes something away:** removing anybody, taking back an invitation, and making an owner an agent. At the first press nothing is changed: **the list is read again,** and then the row, found by its identifier, shows the question that is true of it now (section 4), with the person's address, a confirming button named for what it does, and "Cancel". If the row is gone, or its status or role is no longer what the pressed button was drawn for, no question is asked and the list's notice says "The list has changed. Look again." If the reading fails, the list has failed (W6). **One question is open on the page at a time:** a press of any other button of the list closes it, and so does any reading of the list. **Confirming reads the list once more,** and the request is sent, for the identifier the question was drawn for, only if that row is still what the question was drawn for; if not, nothing is sent and the notice says the list has changed. A press whose reading was overtaken by a newer reading asks nothing and says nothing. Making an agent an owner, and sending a new link, are not asked about (section 8, d). No dialog of the browser's is used |
 | W10 | **After every request that changes something, whatever came of it but a 401, the list is read again** (as the setup page reads the tenant again, quietly: what is shown stays until the new list is in), so that the page shows what the API holds and not what it worked out, also when the API may have acted and the page could not tell (no answer, a body it did not understand, a 503). The answer's sentence is shown in the list's notice, or at the invitation form for an invitation, and stays over that reading. **The owner's own row:** after a role change of it answered 200, the list is taken away and `GET /session` is asked once; the page then shows what is true, which for an agent is W3's sentence, with focus on it. After a removal of it answered 204, the session has ended: the page empties what it holds of who is signed in and goes to the sign-in page, which says nothing about why (the question said it); `GET /session` is not asked |
 | W11 | **Refusals,** each a fixed sentence (section 4): 409 `already-user`; 409 `last-owner`; 404 on a role change or a removal (the person is no longer a user here); 422 on inviting, each named field its sentence and tied to it, focus as the setup page's P6, and a 422 that names anything else, or comes from a row, the generic sentence; 429; 403 `forbidden-role` (the list is taken away and `GET /session` asked once, as the setup page's P5); 403 `csrf-failed` as U7's R8; 401 as R7. Anything else, a 404 on inviting or on the list among it, is the generic sentence |
-| W12 | **One request that changes something at a time,** for the whole page: inviting, sending a new link, a role change, a removal. A press while one is on its way sends nothing and says so with the setup page's sentence, in the row or the form pressed; a question whose confirmation was held back so stays open. **An older answer never takes a newer one's place** (the setup page's P4a): the list has one counter, raised by every reading; a reading's answer is used only if no reading began after it |
+| W12 | **One request that changes something at a time,** for the whole page: inviting, sending a new link, a role change, a removal. A press while one is on its way sends nothing and says so with the setup page's sentence, in the list's notice or at the form pressed; a question whose confirmation was held back so stays open only until the next reading of the list, which closes it (W9). **An older answer never takes a newer one's place** (the setup page's P4a): the list has one counter, raised by every reading; a reading's answer is used only if no reading began after it |
 | W13 | **Text the page did not write** is an address, and only that. It is shown through the component for it, and is never put in an attribute or a title |
 | W14 | **Every button of a row says whom it is about** to a screen reader: its visible words, then the person's address through the component, in a part only a screen reader reads. A row is a group named by its address (`aria-labelledby`, the id from the row's place). Each button that asks the API is the one submit of a `<form>` (U7's R10) |
 | W15 | **Nothing typed is kept anywhere but the fields,** and nothing of the list is kept in storage. A page loaded afresh shows what the API holds |
@@ -157,7 +157,9 @@ As U7's section 6 and the setup page's. Besides:
   - each question: the list read first; confirmed and cancelled; what
     is sent only after confirming, and for which identifier; one
     question at a time; **a row that changed between the list and the
-    press gets no question** (D1's case: shown invited, now active);
+    press gets no question** (D1's case: shown invited, now active),
+    and one that changed between the question and its confirmation is
+    not sent;
   - a 404, the last owner's refusal, a 403 for the role, a 401;
   - a request that got no answer: the list is read again;
   - demoting oneself (the list gone before the session is asked, the
@@ -177,10 +179,14 @@ As U7's section 6 and the setup page's. Besides:
 
 ## 7. Limits, said plainly
 
-- **Between the reading before a question and the press that confirms
-  it, the person may still change.** An invitation accepted in those
-  seconds is removed as an active user by "Take back". The sentence
-  after a removal is true of both; the question was not.
+- **Between the reading at the confirming press and the request, the
+  person may still change:** one round trip. An invitation accepted in
+  that moment is removed as an active user by "Take back". The
+  sentence after a removal is true of both; the question was not.
+- **A reading that fails before a question takes the list away,** with
+  "Try again", though a reading that fails after a change does the
+  same: one rule for a failed reading. Each press of an asking button
+  is a request more toward the session's limit.
 - "Send a new link" sends the role the list last read has; another
   owner's role change in the seconds since is undone by it (U10's P4).
 - The first invitation counts toward the three an hour for one person,
@@ -240,7 +246,7 @@ note, not code: none existed.
 
 | Id | Answer |
 | --- | --- |
-| D1 (High) | Fixed: the list is read again before every question and after every change (W9, W10); a row that changed gets no question; one sentence after a removal, true of both. The seconds that remain are in section 7, and the API's otherwise in section 8, i. **A narrow review checks this fix** before the gate is passed; its report is appended to the review file |
+| D1 (High) | Fixed: the list is read again before every question, at its confirmation, and after every change (W9, W10); a row that changed gets no question and no request; one sentence after a removal, true of both. What remains is in section 7, and the API's otherwise in section 8, i. **A narrow review found it fixed in the design,** and found four smaller things, answered in the review file and here in W9, W12 and section 7 |
 | D2 | Fixed: section 4 has two sentences for a 429, and names the three limits |
 | D3 | Fixed as proposed: the check and the build are one expression in one function, and the guard is called a net (W2) |
 | D4 | Fixed: W4 |
