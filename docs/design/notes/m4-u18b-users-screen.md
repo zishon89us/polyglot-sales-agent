@@ -67,7 +67,7 @@ One page, `/users`. `/` gains a link to it, shown to an owner only.
 | W11 | **Refusals,** each a fixed sentence (section 4): 409 `already-user`; 409 `last-owner`; 404 on a role change or a removal (the person is no longer a user here); 422 on inviting, each named field its sentence and tied to it, focus as the setup page's P6, and a 422 that names anything else, or comes from a row, the generic sentence; 429; 403 `forbidden-role` (the list is taken away and `GET /session` asked once, as the setup page's P5); 403 `csrf-failed` as U7's R8; 401 as R7. Anything else, a 404 on inviting or on the list among it, is the generic sentence |
 | W12 | **One request that changes something at a time,** for the whole page: inviting, sending a new link, a role change, a removal. A press while one is on its way sends nothing and says so with the setup page's sentence, in the list's notice or at the form pressed; a question whose confirmation was held back so stays open only until the next reading of the list, which closes it (W9). **An older answer never takes a newer one's place** (the setup page's P4a): the list has one counter, raised by every reading; a reading's answer is used only if no reading began after it |
 | W13 | **Text the page did not write** is an address, and only that. It is shown through the component for it, and is never put in an attribute or a title |
-| W14 | **Every button of a row says whom it is about** to a screen reader: its visible words, then the person's address through the component, in a part only a screen reader reads. A row is a group named by its address (`aria-labelledby`, the id from the row's place). Each button that asks the API is the one submit of a `<form>` (U7's R10) |
+| W14 | **Every button of a row says whom it is about** to a screen reader: its visible words, then the person's address through the component, in a part only a screen reader reads. A row is an item of the list named by its address (`aria-labelledby`, the id from the row's place); it has no role of a group, which a list's item cannot take. Each button that asks the API is the one submit of a `<form>` (U7's R10) |
 | W15 | **Nothing typed is kept anywhere but the fields,** and nothing of the list is kept in storage. A page loaded afresh shows what the API holds |
 
 ## 4. What the page shows
@@ -295,14 +295,33 @@ built as written, with what follows.
   after any change; the session is not asked (U7's R8 asks it on the
   pages that have no list to read; here the next reading fails or
   succeeds under the session there is).
+- **A question keeps what its row was** when it was drawn, and
+  confirming compares the list read then with that. While a
+  confirmation is on its way the question's two buttons are disabled,
+  and a press elsewhere closes a question only once it has the lock
+  (Gate 4, U1, U4).
+- **Once the session is asked again** the owner's part stays off the
+  page until a new answer says who is signed in (Gate 4, U3).
+- **"Only an owner can change the users." is never shown:** the page
+  is replaced before it could be. If the session then says owner
+  again, the list comes back with no word that a change was refused.
+- **Known and not solved:** a second "Invite" while the first is on
+  its way says nothing; a press held back by a reading, not a change,
+  still says another change is being sent; the list's notice stays
+  until the next one; a request that never ends holds the page's lock
+  until the page is loaded again, as on every page.
 - **Tested** as markup (`components/users.test.tsx`) and in a browser
   with the API's answers given by the test
-  (`browser/users.browser.test.ts`): section 6's cases, among them the
+  (`browser/users.browser.test.ts`): most of section 6's cases (of the
+  422s only the address's; another session, but not the same session
+  with another role but through one's own demotion), among them the
   design review's D1 (shown invited, since accepted: no question, no
   request) and the narrow review's B2 (accepted while the question is
-  open: no request). Three mutants, each failing its case: the row's
-  change ignored before a question and at its confirmation, and the
-  list left on the page while the session is asked.
+  open: no request), a question closed by a reading, and two readings
+  answered out of order. Five mutants, each failing its case: the
+  row's change ignored before a question and at its confirmation, the
+  list left on the page while the session is asked, a reading that
+  does not close a question, and an older reading not dropped.
 - **Not tested:** an answer arriving after the page has gone (W4), but
   for a late reading under another session; focus after every step
   (it is checked after an invitation, a question, "Cancel", a change,

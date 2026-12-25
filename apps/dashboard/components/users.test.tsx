@@ -195,7 +195,14 @@ describe("the list (W6, W7, W13, W14)", () => {
 
   test("W2, W13: no identifier anywhere in the markup, and an address only as text, written as characters", () => {
     const markup = people({
-      asked: { id: id(3), change: "remove", question: { text: "Q?", confirm: "Do" }, turn: 1 },
+      asked: {
+        id: id(3),
+        change: "remove",
+        status: "active",
+        role: "agent",
+        question: { text: "Q?", confirm: "Do" },
+        turn: 1,
+      },
     });
     expect(markup).not.toContain("0190c1a0");
     expect(markup).toContain("&quot;&lt;b&gt;x&lt;/b&gt;&quot;@example.com");
@@ -212,6 +219,8 @@ describe("the list (W6, W7, W13, W14)", () => {
         asked: {
           id: id(2),
           change: "remove",
+          status: "active",
+          role: "agent",
           question: { text: "Remove this person?", confirm: "Remove" },
           turn: 1,
         },

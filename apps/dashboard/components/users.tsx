@@ -56,6 +56,9 @@ import { useSession } from "./use-session.ts";
 interface Asked {
   readonly id: string;
   readonly change: Change;
+  /** What the row was when the question was drawn: confirming sends only if it still is (W9). */
+  readonly status: User["status"];
+  readonly role: User["role"];
   readonly question: Question;
   /** Goes up with each question, so that the same one asked again takes focus again. */
   readonly turn: number;
@@ -137,7 +140,7 @@ function QuestionOf({
       </p>
       <p>{asked.question.text}</p>
       <RowButton words={asked.question.confirm} email={email} ready={ready} onPress={onConfirm} />
-      <button type="button" onClick={onCancel}>
+      <button type="button" onClick={onCancel} disabled={!ready}>
         {USERS_WORDS.cancel}
       </button>
     </div>
@@ -154,6 +157,7 @@ export function People({
   ownId,
   now,
   ready,
+  held = false,
   asked,
   back,
   onPress,
@@ -164,6 +168,8 @@ export function People({
   readonly ownId: string;
   readonly now: number | undefined;
   readonly ready: boolean;
+  /** A confirmation is on its way: the open question can be neither confirmed again nor cancelled. */
+  readonly held?: boolean;
   readonly asked: Asked | undefined;
   /** The question that was cancelled last: its row's button for that change takes focus. */
   readonly back: Pick<Asked, "id" | "change" | "turn"> | undefined;
@@ -203,7 +209,7 @@ export function People({
               <QuestionOf
                 asked={asked}
                 email={user.email}
-                ready={ready}
+                ready={ready && !held}
                 onConfirm={() => onConfirm(user)}
                 onCancel={onCancel}
               />
@@ -372,6 +378,7 @@ function Owner({
 }) {
   const [list, setList] = useState<List>(ASKING);
   const [asked, setAsked] = useState<Asked | undefined>(undefined);
+  const [confirming, setConfirming] = useState(false);
   const [refused, setRefused] = useState<Readonly<Record<string, string>>>({});
   // After a 401 nothing of the list is drawn while the page is being left (W4).
   const [gone, setGone] = useState(false);
@@ -386,20 +393,27 @@ function Owner({
   const read = useRef<Turns | null>(null);
   read.current ??= turns();
 
+  // The page's two ways out, as they now are: kept so that what reads the list does not change
+  // with them, and the list is read once when this is mounted and not again for a new function.
+  const out = useRef({ ended, recheck });
+  useEffect(() => {
+    out.current = { ended, recheck };
+  });
+
   /** What every answer that was not hoped for may mean for the page itself. True: nothing more is to be done here. */
   const away = useCallback(
     (answer: Answer, refusal: Pick<UsersRefusal, "notAnOwner" | "signedOut">): boolean => {
       if (refusal.signedOut === true) {
         setGone(true);
-        return ended(answer);
+        return out.current.ended(answer);
       }
       if (refusal.notAnOwner === true) {
-        recheck();
+        out.current.recheck();
         return true;
       }
       return false;
     },
-    [ended, recheck],
+    [],
   );
 
   /** W6, W12: reads the list. Quietly: what is shown stays until the new list is in. */
@@ -416,6 +430,8 @@ function Owner({
       }
       // W9: any reading closes an open question; the row it was about may not be what it was.
       setAsked(undefined);
+      // And no button drawn anew by it takes the focus a cancelled question once gave back.
+      setBack(undefined);
       if (value === undefined) {
         if (away(answer, listRefusal(answer))) {
           return { kind: "dropped" };
@@ -510,11 +526,13 @@ function Owner({
 
   /** A change that is not asked about: sent at once. */
   const act = async (change: Change, user: User): Promise<void> => {
-    setBack(undefined);
     if (!take()) {
       listNotice.show({ text: STILL_SENDING, kind: "refused" });
       return;
     }
+    // One question is open on the page at a time: a press of any other button closes it.
+    setAsked(undefined);
+    setBack(undefined);
     try {
       await send(change, user);
     } finally {
@@ -526,34 +544,39 @@ function Owner({
    * W9: a question confirmed. The list is read once more, and the request
    * is sent only if the row is still what the question was drawn for.
    */
-  const confirm = async (change: Change, drawn: User): Promise<void> => {
+  const confirm = async (drawn: Asked): Promise<void> => {
+    const { change } = drawn;
     setBack(undefined);
     if (!take()) {
       // Held back: the question stays open until the next reading of the list, which closes it.
       listNotice.show({ text: STILL_SENDING, kind: "refused" });
       return;
     }
+    // While this is out the question can be neither confirmed again nor cancelled:
+    // what was confirmed is on its way.
+    setConfirming(true);
     try {
       const reading = await readList(true);
       if (reading.kind !== "here") {
         return;
       }
+      // Against what the question itself was drawn for, not against whatever the page shows now.
       const now = reading.users.find((user) => user.id === drawn.id);
-      if (now === undefined || !unchanged(drawn, now)) {
+      if (now === undefined || now.status !== drawn.status || now.role !== drawn.role) {
         listNotice.show({ text: LIST_CHANGED, kind: "refused" });
         return;
       }
       await send(change, now);
     } finally {
       busy.current = false;
+      if (mounted.current) {
+        setConfirming(false);
+      }
     }
   };
 
   /** A press of a row's first buttons (W9). */
   const press = async (change: Change, drawn: User): Promise<void> => {
-    // One question is open on the page at a time: a press of any other button closes it.
-    setAsked(undefined);
-    setBack(undefined);
     if (questionFor(change, drawn, drawn.id === ownId) === undefined) {
       await act(change, drawn);
       return;
@@ -562,6 +585,9 @@ function Owner({
       listNotice.show({ text: STILL_SENDING, kind: "refused" });
       return;
     }
+    // Only now, with nothing else on its way: a press held back closes nothing.
+    setAsked(undefined);
+    setBack(undefined);
     try {
       // Nothing is changed yet. The list is read again, and the question is the one true of the row now.
       const reading = await readList(true);
@@ -578,13 +604,23 @@ function Owner({
         return;
       }
       questions.current += 1;
-      setAsked({ id: drawn.id, change, question, turn: questions.current });
+      setAsked({
+        id: drawn.id,
+        change,
+        status: drawn.status,
+        role: drawn.role,
+        question,
+        turn: questions.current,
+      });
     } finally {
       busy.current = false;
     }
   };
 
   const cancel = (): void => {
+    if (confirming) {
+      return;
+    }
     // Back to the row's button that asked: it is drawn again in the question's place.
     if (asked !== undefined) {
       questions.current += 1;
@@ -594,11 +630,11 @@ function Owner({
   };
 
   const invite = async (form: HTMLFormElement, email: string, role: string): Promise<void> => {
-    setAsked(undefined);
     if (!take()) {
       inviteNotice.show({ text: STILL_SENDING, kind: "refused" });
       return;
     }
+    setAsked(undefined);
     try {
       const { answer, value } = await inviteUser(session.csrfToken, {
         email,
@@ -652,12 +688,13 @@ function Owner({
               ownId={ownId}
               now={list.now}
               ready={ready}
+              held={confirming}
               asked={asked}
               back={back}
               onPress={(change, user) => void press(change, user)}
               onConfirm={(user) => {
                 if (asked !== undefined && asked.id === user.id) {
-                  void confirm(asked.change, user);
+                  void confirm(asked);
                 }
               }}
               onCancel={cancel}
@@ -683,13 +720,21 @@ function Owner({
 }
 
 /** W3: all an agent is shown. It takes focus when it has replaced the page after a change of one's own role. */
-function OwnersOnly({ focus }: { readonly focus: boolean }) {
+function OwnersOnly({
+  focus,
+  onFocus,
+}: {
+  readonly focus: boolean;
+  /** Told once focus was taken, so that it is taken once and not at a later showing. */
+  readonly onFocus: () => void;
+}) {
   const ref = useRef<HTMLParagraphElement | null>(null);
   useEffect(() => {
     if (focus) {
       ref.current?.focus();
+      onFocus();
     }
-  }, [focus]);
+  }, [focus, onFocus]);
   return (
     <div data-state="in">
       <p ref={ref} tabIndex={-1} data-owners-only="">
@@ -705,22 +750,22 @@ function OwnersOnly({ focus }: { readonly focus: boolean }) {
 export function Users() {
   const router = useRouter();
   const { who, asks, ask, ended } = useSession();
-  // W4: while who is signed in is asked again, the owner's part is not on the page.
-  const [checking, setChecking] = useState(false);
-  const [checked, setChecked] = useState(false);
+  // W4: once who is signed in is asked again, the owner's part is not on the page until a new
+  // answer says who is: not while it is asked, and not if the question ends in a 401 or is
+  // overtaken, which leave the session this page had as it was. `stale` is that session.
+  const [stale, setStale] = useState<Session | undefined>(undefined);
+  const current = who.state === "in" ? who.session : undefined;
   const recheck = useCallback((): void => {
-    setChecking(true);
-    void ask().finally(() => {
-      setChecked(true);
-      setChecking(false);
-    });
-  }, [ask]);
+    setStale(current);
+    void ask();
+  }, [ask, current]);
+  const tookFocus = useCallback((): void => setStale(undefined), []);
   const leave = useCallback((): void => {
     memory.forget();
     router.replace("/sign-in");
   }, [router]);
 
-  if (who.state === "asking" || checking) {
+  if (who.state === "asking" || (current !== undefined && current === stale)) {
     return <p data-state="asking">{PAGE_WORDS.loading}</p>;
   }
   if (who.state === "unknown") {
@@ -729,7 +774,7 @@ export function Users() {
   const { session } = who;
   if (session.role !== "owner") {
     // No route of the users is asked for an agent.
-    return <OwnersOnly focus={checked} />;
+    return <OwnersOnly focus={stale !== undefined} onFocus={tookFocus} />;
   }
   if (session.id === undefined) {
     // W5: without the session's own identifier the page cannot know the person's own row, and shows no list.

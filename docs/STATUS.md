@@ -1556,7 +1556,7 @@ M0 Inception met its exit criteria on 2026-11-16; see
 - **M4 unit U18, second part, second slice: the users page** (#52;
   the note's W3 to W15, section 9b). An owner sees who can sign in,
   invites, changes a role and removes, on `/users`; an agent is told
-  the page is an owner's and nothing is asked of the API for them. The
+  the page is an owner's and no route of the users is asked for them. The
   list is read again before a question, at its confirmation and after
   every change. **Built on decisions row 77, which the maintainer has
   not answered.** Tested as markup and in a browser with the API's

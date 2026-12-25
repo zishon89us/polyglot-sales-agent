@@ -233,6 +233,8 @@ describe("what the page shows", () => {
       expect(await page.locator("form, ul, [data-region]").count()).toBe(0);
       await page.waitForTimeout(200);
       expect(calls).toEqual(["GET /api/v1/session"]);
+      // Nothing took focus: the person came here as an agent, not by a change of their own.
+      expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("BODY");
     } finally {
       await context.close();
     }
@@ -615,7 +617,110 @@ describe("a change to somebody (W9, W10)", () => {
       await context.close();
     }
   });
-  test("the narrow review's B1: a confirmation held back by another change leaves the question open only until the list is read again, which closes it", async () => {
+  test("Gate 4, U1: a question does not outlive a reading. Read the list again closes it, and nothing is sent", async () => {
+    const { page, context, calls } = await open({
+      users: (asked) => [
+        200,
+        asked < 3
+          ? [ME, UNSENT]
+          : [ME, { id: UNSENT.id, email: ODD, role: "agent", status: "active" }],
+      ],
+      remove: () => [204, undefined],
+    });
+    try {
+      await here(page);
+      await button(page, 2, /Take back invitation/).click();
+      await expect.poll(() => page.locator("[data-question]").count()).toBe(1);
+      await people(page).getByRole("button", { name: "Read the list again" }).click();
+      await expect.poll(() => count(calls, LIST)).toBe(3);
+      await expect.poll(() => page.locator("[data-question]").count()).toBe(0);
+      expect(await row(page, 2).getAttribute("data-status")).toBe("active");
+      expect(calls.some((call) => call.startsWith("DELETE"))).toBe(false);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("Gate 4, U2 and U4: while a confirmation is on its way the question can be neither confirmed again nor cancelled; one request is sent", async () => {
+    let release: (() => void) | undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let listed: Listed[] = [ME, OWNER, AGENT];
+    const { page, context, calls } = await open({
+      users: async (asked) => {
+        if (asked === 3) {
+          // The reading at the confirmation, held.
+          await held;
+        }
+        return [200, listed];
+      },
+      remove: () => {
+        listed = [ME, OWNER];
+        return [204, undefined];
+      },
+    });
+    try {
+      await here(page);
+      await button(page, 3, /^Remove/).click();
+      const question = row(page, 3).locator("[data-question]");
+      await expect.poll(() => question.count()).toBe(1);
+      const confirming = question.getByRole("button", { name: /^Remove/ });
+      await confirming.click();
+      await expect.poll(() => count(calls, LIST)).toBe(3);
+      await expect.poll(() => confirming.isDisabled()).toBe(true);
+      expect(await question.getByRole("button", { name: "Cancel" }).isDisabled()).toBe(true);
+      // A press elsewhere is held back, and closes nothing.
+      await button(page, 2, /Make agent/).click();
+      await expect
+        .poll(() => notice(page).textContent())
+        .toBe(
+          "Another change is still being sent. Nothing was sent from here. Try again in a moment.",
+        );
+      expect(await question.count()).toBe(1);
+      release?.();
+      await expect.poll(() => people(page).locator(".people > li").count()).toBe(2);
+      expect(calls.filter((call) => call.startsWith("DELETE"))).toEqual([
+        `DELETE /api/v1/users/${AGENT.id}`,
+      ]);
+      expect(calls.some((call) => call.startsWith("PATCH"))).toBe(false);
+    } finally {
+      release?.();
+      await context.close();
+    }
+  });
+
+  test("Gate 4, U7: of two readings the one asked last is the one shown, whichever answers last", async () => {
+    let release: (() => void) | undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { page, context, calls } = await open({
+      users: async (asked) => {
+        if (asked === 2) {
+          await held;
+          return [200, [ME, { ...AGENT, email: "older@example.com" }]];
+        }
+        return [200, asked === 1 ? [ME, AGENT] : [ME, { ...AGENT, email: "newer@example.com" }]];
+      },
+    });
+    try {
+      await here(page);
+      const again = people(page).getByRole("button", { name: "Read the list again" });
+      await again.click();
+      await expect.poll(() => count(calls, LIST)).toBe(2);
+      await again.click();
+      await expect.poll(() => row(page, 2).textContent()).toContain("newer@example.com");
+      release?.();
+      await page.waitForTimeout(300);
+      expect(await people(page).textContent()).not.toContain("older@example.com");
+    } finally {
+      release?.();
+      await context.close();
+    }
+  });
+
+  test("a press held back by another change says so, reads nothing and asks nothing; a question open before stays closed by the invitation that was sent", async () => {
     let release: ((answer: Answered) => void) | undefined;
     const held = new Promise<Answered>((resolve) => {
       release = resolve;
@@ -741,6 +846,20 @@ describe("an owner's own row, and an owner who is one no longer (W4, W10)", () =
       expect(await first.page.locator("body").textContent()).not.toContain("agent@example.com");
     } finally {
       await first.context.close();
+    }
+    // Gate 4, U3: the session asked again answers 401. The owner's part is not put back meanwhile,
+    // and no route of the users is asked again.
+    const ended = await open({
+      session: (asked) => (asked === 1 ? session("owner") : [401, { code: "unauthenticated" }]),
+      change: () => [403, { code: "forbidden-role" }],
+    });
+    try {
+      await here(ended.page);
+      await button(ended.page, 3, /Make owner/).click();
+      await ended.page.waitForURL(`${origin}/sign-in`);
+      expect(count(ended.calls, LIST)).toBe(1);
+    } finally {
+      await ended.context.close();
     }
     const second = await open({ invite: () => [401, { code: "unauthenticated" }] });
     try {
