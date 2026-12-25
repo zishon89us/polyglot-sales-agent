@@ -166,7 +166,17 @@ describe("inviting (P3 to P7)", () => {
     expect(JSON.stringify(await audit())).not.toContain("@");
 
     const token = await administrator.query<{ id: string }>("SELECT id FROM auth_tokens");
-    await issueLink(app, a.tenantId, token.rows[0]?.id as string, "invitation", hashOf("t"), at(0));
+    // P19: the link's row is read with the role, for the email's wording.
+    expect(
+      await issueLink(
+        app,
+        a.tenantId,
+        token.rows[0]?.id as string,
+        "invitation",
+        hashOf("t"),
+        at(0),
+      ),
+    ).toMatchObject({ kind: "issued", email: NEW, role: "agent" });
     const listed = (await listUsers(app, a.tenantId)).find((user) => user.id === id);
     expect(listed?.status).toBe("invited");
     expect(listed?.invitationExpiresAt?.getTime()).toBe(at(0).getTime() + 7 * 24 * 60 * MIN);

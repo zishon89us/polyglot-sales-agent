@@ -158,6 +158,8 @@ export type IssueLinkResult =
       readonly kind: "issued";
       readonly email: string;
       readonly tenantName: string;
+      /** What the person is invited as, or is: the invitation's email says which (design note m4-u10, P19). */
+      readonly role: "owner" | "agent";
       readonly expiresAt: Date;
     }
   /** There is nothing to send: the row is gone, used or past its time, or its user is removed. */
@@ -193,8 +195,13 @@ export function issueLink(
     }
     // The user's row before the link's, as a removal takes them (the data
     // model's note on `auth_tokens`): the other order can deadlock with one.
-    const user = await tx.query<{ email: string | null; removed: boolean; name: string }>(
-      `SELECT u.email, u.removed_at IS NOT NULL AS removed, t.name
+    const user = await tx.query<{
+      email: string | null;
+      removed: boolean;
+      name: string;
+      role: "owner" | "agent";
+    }>(
+      `SELECT u.email, u.removed_at IS NOT NULL AS removed, t.name, u.role
        FROM users u JOIN tenants t ON t.id = u.tenant_id
        WHERE u.id = $1 FOR NO KEY UPDATE OF u`,
       [userId],
@@ -215,6 +222,12 @@ export function issueLink(
     if (expiresAt === undefined) {
       return { kind: "nothing" } as const;
     }
-    return { kind: "issued", email: found.email, tenantName: found.name, expiresAt } as const;
+    return {
+      kind: "issued",
+      email: found.email,
+      tenantName: found.name,
+      role: found.role,
+      expiresAt,
+    } as const;
   });
 }

@@ -95,7 +95,7 @@ criterion 3).
 | 409 | `contains-bookings` | The period to block contains bookings; the response lists them |
 | 409 | `not-started` | An outcome cannot be recorded before the start time |
 | 409 | `booking-state` | The booking is cancelled or already has an outcome |
-| 409 | `last-owner` | The only owner cannot remove or demote themselves |
+| 409 | `last-owner` | The last owner who can sign in cannot be removed or made an agent, by themselves or by anybody. An owner who was invited and has not accepted does not count |
 | 409 | `already-user` | The address already belongs to a user of this tenant |
 | 409 | `credentials-rejected` | The channel answered and did not accept the credentials (a 401, or another 4xx but 408 and 429); nothing was stored |
 | 409 | `channel-unavailable` | The check on entering could not complete; nothing was stored, and what was stored before is unchanged |
@@ -396,6 +396,23 @@ deployment cannot read the stored value, and then nothing is changed.
 A tenant whose credentials are not verified is not answering: its
 customers' messages are kept and marked, no model is called, and
 nothing is sent.
+
+**The users of a tenant** (M4 unit U10; `notes/m4-u10-users-of-a-tenant.md`).
+Four operations, all an owner's. `listUsers` answers the users who are
+not removed, oldest first; an invited one has `invitation_expires_at`,
+null while no link has been made. `inviteUser` takes an address and a
+role and answers 201 with the user as `invited`, the same for a first
+invitation and for one sent again (which ends the earlier link and
+sets the role now asked for); it answers the same whatever is so of
+the address with another tenant. 409 `already-user` for an active user
+of this tenant; 422 naming `email` or `role`, or `body` for a key that
+is not taken, the address never repeated; 429 with `Retry-After` over 20 invitations an hour for the
+tenant or 3 an hour to one user. `changeUserRole` answers 200 with the
+user and takes effect at that user's next request. `removeUser` answers
+204: the user's sessions end in the same transaction, and an invitation
+taken back empties the address at once. Both answer 409 `last-owner`
+as the table above says, and 404 alike for another tenant's user, a
+removed one and nobody.
 
 **Deleting a service.** A service with bookings is deactivated, not deleted
 (data model). Both answer 204.

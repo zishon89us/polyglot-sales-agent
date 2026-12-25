@@ -2415,10 +2415,17 @@ components:
           - agent
         status:
           type: string
+          description: '`invited`: the person has not set a password yet. A removed user is not listed.'
           enum:
           - invited
           - active
-          - removed
+        invitation_expires_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: For an invited user only. When the invitation's link stops working; null
+            while no link has been made (the email has not gone yet).
       additionalProperties: false
       required:
       - id

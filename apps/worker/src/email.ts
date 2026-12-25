@@ -314,13 +314,15 @@ export function invitationEmail(
   to: string,
   tenantName: string,
   link: string,
+  role: "owner" | "agent",
 ): { to: string; subject: string; text: string } {
   const name = inSubject(tenantName);
   return {
     to,
     subject: `You are invited to ${name === "" ? "a business" : name} on Polyglot Sales Agent`,
     text: [
-      `You have been invited to manage ${name === "" ? "a business" : name} on Polyglot Sales Agent.`,
+      // Design note m4-u10, P19: an owner manages the business; an agent works with it.
+      `You have been invited to ${role === "owner" ? "manage" : "work with"} ${name === "" ? "a business" : name} on Polyglot Sales Agent.`,
       "",
       "Open this link to choose your password:",
       link,
@@ -391,7 +393,7 @@ export function linkHandler(kind: LinkKind, options: InvitationOptions): JobHand
       options.sender,
       job,
       kind === "invitation"
-        ? invitationEmail(issued.email, issued.tenantName, link)
+        ? invitationEmail(issued.email, issued.tenantName, link, issued.role)
         : resetEmail(issued.email, link),
     );
   };

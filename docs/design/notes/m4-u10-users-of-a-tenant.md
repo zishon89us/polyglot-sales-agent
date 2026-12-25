@@ -253,6 +253,28 @@ No route yet: the API's slice is next, and P19's wording with it.
   the index's refusal through (G9); the route answers 503 and the
   owner tries again.
 
+## 5c. As built, third slice: the routes
+
+`apps/api/src/users.ts`: the four routes of section 1, each an owner's
+by the guard, over the functions of 5b; `packages/core/src/user-invite.ts`
+reads the two bodies (P2); the invitation's email says "to work with"
+to an agent (P19), from the role the link's row is read with.
+
+- **A key the body does not take** is a 422 naming `body`, said once.
+- **Tested as requests** (`apps/api/src/users.test.ts`): V1, V2, V7,
+  V8, V9 (the limit for one user), V10, V12 to V17. V3 to V6, V11 and
+  V18 to V19 are the database's and the command's tests.
+- **Not tested as a request:** the tenant's twenty an hour (the
+  function's test holds it), and V1's last step, an agent who accepts
+  a link and signs in: an agent is made directly by the test.
+- **P19 is tested through the worker's job** as well as at the email's
+  own function: the role is the one the user has when the link is
+  made, so a role changed between the invitation and its email gets
+  the new role's wording.
+- **An identifier in capitals** is 404: the guard takes an identifier
+  in lower case only (U5).
+- **Not built:** the screen (U18).
+
 ## 6. What this unit does not do
 
 - No screen.

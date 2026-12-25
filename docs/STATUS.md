@@ -1537,6 +1537,13 @@ M0 Inception met its exit criteria on 2026-11-16; see
   yet. **A limit that does less than it says:** taking an invitation
   back and inviting again makes a new user, so the three an hour to
   one user do not hold; the tenant's twenty do.
+- **M4 unit U10, third slice: the routes** (#416). `GET` and `POST
+  /api/v1/users`, `PATCH` and `DELETE /api/v1/users/{userId}`, all an
+  owner's. An invitation is answered alike whatever is so of the
+  address elsewhere; another tenant's user, a removed one and nobody
+  are 404 alike; an agent is 403 on each. The invitation's email says
+  "to work with" to an agent. **U10 is built but for its screen
+  (U18).**
 - **M4 unit U18, first part: the setup page, design only** (US-D6's
   screen; `design/notes/m4-u18a-setup-page.md`; decisions row 76).
   One page, `/setup`: the tenant's state and what is missing, the

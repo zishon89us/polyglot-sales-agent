@@ -277,12 +277,20 @@ describe("giving an invitation its link", () => {
       kind: "issued",
       email: NEW,
       tenantName: expect.any(String),
+      role: "owner",
       expiresAt: new Date(NOW.getTime() + INVITATION_LIFETIME_MS),
     });
     expect(INVITATION_LIFETIME_MS).toBe(604_800_000);
     expect(await tokens(NEW)).toMatchObject([
       { token_hash: hashOf("one"), expires_at: new Date(NOW.getTime() + INVITATION_LIFETIME_MS) },
     ]);
+  });
+
+  test("L1, for an agent (unit U10's P19): the link's row is read with the role the user has when the link is made", async () => {
+    await administrator.query("UPDATE users SET role = 'agent' WHERE email = $1", [NEW]);
+    expect(
+      await issueLink(app, a.tenantId, tokenId, "invitation", hashOf("one"), NOW),
+    ).toMatchObject({ kind: "issued", email: NEW, role: "agent" });
   });
 
   test("L2: a second run replaces the hash, so the first link is dead", async () => {
