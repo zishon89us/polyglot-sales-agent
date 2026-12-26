@@ -1557,8 +1557,10 @@ M0 Inception met its exit criteria on 2026-11-16; see
   users note's section 9c): an owner invites an agent, who accepts by
   the emailed link, sees no users screen and cannot change a setting,
   by the page or without it. With the setup page's journey this is the
-  plan's exit case for M4 unit U18, **but for one of its "same three
-  checks": the paint time is measured on neither page.** U18 is not
+  plan's exit case for M4 unit U18. Of its "same three checks": the
+  accessibility pass and 360 pixels run on the setup page in its
+  journey, and on the users page only with the API's answers given by
+  the test; **the paint time is measured on neither page.** U18 is not
   marked done for that reason, and because decisions row 77 is not
   answered.
 - **The setup page runs against the real API in a browser** (#52;

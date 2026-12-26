@@ -331,8 +331,8 @@ built as written, with what follows.
 ## 9c. As built: the journey against the real API
 
 `browser/users-journey.browser.test.ts` runs in a real browser against
-the real API, the real worker and a database, two people in a browser
-each. It is the plan's case for unit U18.
+the real API, the real worker and a database, two people in one
+browser, each in a context of their own with cookies of its own. It is the plan's case for unit U18.
 
 - **Run:** an owner reaches the page by its link and invites an agent;
   the worker writes the email, and the list read again says how long
@@ -351,6 +351,11 @@ each. It is the plan's case for unit U18.
   the sign-in page with no word of having been signed out, since a
   page loaded afresh never knew them; the sentence is said only to a
   page that was open.
+- **Seen in the run, and not changed:** a removed person who tries to
+  sign in is told to wait or to reset their password, neither of which
+  helps, which is the price of saying nothing about who exists; a
+  demoted owner's open page keeps showing the list until their next
+  press.
 - **Not run:** taking back an invitation and then opening its link;
   "Send a new link"; an owner removing themselves; the limits on
   invitations; the accessibility pass and the paint time (the pass

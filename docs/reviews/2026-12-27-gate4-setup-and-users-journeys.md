@@ -109,3 +109,19 @@ No High finding, so no narrow review follows; every fix below is checked by the 
 | A11 | Partly fixed: `until` gives up after twenty seconds, under a test's thirty, so its own message is the one shown. The rest of a file is not skipped after a failure: in 10e |
 | A12 | Fixed |
 | Product matters | Not changed; in 10e for the maintainer |
+
+## Author's response, Part B
+
+No High finding, so no narrow review follows; every fix below is checked by the author only.
+
+| Id | Answer |
+| --- | --- |
+| B1 | Fixed the first way: the case waits for the reading that follows the refusal before it ends |
+| B2 | Fixed: the channel's part is waited for before the page is said to have no form |
+| B3 | Fixed: the traceability row's text is in the cell for what is built, "Not yet: the screen" is gone, and it says criterion 6 is shown for a demotion only; STATUS says where the accessibility pass and 360 pixels run for each page |
+| B4 | Fixed: the case asserts the sign-in page has no notice |
+| B5 | Fixed: the fixed wait is gone; the case waits until the agent's browser is seen to have asked for the session again, and then holds that it asked for no route of the users |
+| B6 | Fixed: 90 seconds for that case |
+| B7 | Fixed: 9c says one browser, a context each |
+| A3 | Applies here through the browser files' configuration, changed with Part A |
+| Product matters | Not changed; in 9c as seen in the run |

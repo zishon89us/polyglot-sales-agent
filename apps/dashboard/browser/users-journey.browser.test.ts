@@ -103,7 +103,7 @@ describe("an owner invites an agent", () => {
     expect(await agent.textContent('[data-state="in"] p')).toBe(`Signed in as ${AGENT} (agent).`);
     await again(owner).click();
     await expect.poll(() => row(owner, AGENT).getAttribute("data-status")).toBe("active");
-  });
+  }, 90_000);
 });
 
 describe("what an agent can and cannot do (US-D7, 2)", () => {
@@ -113,7 +113,10 @@ describe("what an agent can and cannot do (US-D7, 2)", () => {
     await agent.goto(`${real.origin}/users`);
     await expect.poll(() => agent.locator("[data-owners-only]").textContent()).toBe(OWNERS_ONLY);
     expect(await agent.locator("form, ul").count()).toBe(0);
-    await agent.waitForTimeout(300);
+    // What the agent's browser asked is recorded: the session, asked again by this page, is in it.
+    await expect
+      .poll(() => agentCalls.filter((call) => call === "GET /api/v1/session").length)
+      .toBeGreaterThanOrEqual(2);
     expect(agentCalls.filter((call) => call.includes("/users"))).toEqual([]);
   });
 
@@ -121,6 +124,10 @@ describe("what an agent can and cannot do (US-D7, 2)", () => {
     await agent.goto(`${real.origin}/setup`);
     await expect
       .poll(() => agent.locator('[data-region="settings"]').getAttribute("data-state"))
+      .toBe("here");
+    // Both parts are read before anything is said of what the page has not got.
+    await expect
+      .poll(() => agent.locator('[data-region="channel"]').getAttribute("data-state"))
       .toBe("here");
     expect(await agent.locator("[data-only-an-owner]").textContent()).toBe(ONLY_AN_OWNER);
     expect(await agent.locator('[data-region="settings"]').textContent()).toContain(
@@ -181,7 +188,15 @@ describe("the owner changes and removes (US-D7, 3 and 6)", () => {
     const question = row(owner, OWNER).locator("[data-question]");
     await expect.poll(() => question.count()).toBe(1);
     expect(await question.textContent()).toContain("Make yourself an agent?");
+    // After the refusal the page reads the list again, and holds its one lock until that is
+    // answered: the next case's press must not come before.
+    const read = owner.waitForResponse(
+      (response) =>
+        response.request().method() === "GET" &&
+        new URL(response.url()).pathname === "/api/v1/users",
+    );
     await question.getByRole("button", { name: /^Make me an agent/ }).click();
+    await read;
     await expect
       .poll(() => notice(owner).textContent())
       .toBe(
@@ -206,6 +221,8 @@ describe("the owner changes and removes (US-D7, 3 and 6)", () => {
     await agent.goto(`${real.origin}/setup`);
     await agent.waitForURL(`${real.origin}/sign-in`);
     await agent.waitForSelector('button[type="submit"]:not([disabled])');
+    // A page loaded afresh never knew them: it says nothing of their having been signed out.
+    expect(await agent.locator("#notice").count()).toBe(0);
     await agent.locator("#field-email").fill(AGENT);
     await agent.locator("#field-password").fill(AGENT_WORDS);
     await agent.locator('button[type="submit"]').click();
