@@ -1553,6 +1553,15 @@ M0 Inception met its exit criteria on 2026-11-16; see
   browser case exists. The token is an argument of one call and is
   put in that request's body; the file keeps and returns nothing of
   it.
+- **The setup page runs against the real API in a browser** (#52;
+  the setup note's section 10e). An invited owner sets a password,
+  signs in, fills in the settings and the hours, connects the number
+  through the stand-in for WhatsApp and reads "The assistant is
+  answering customers.": the first half of the plan's exit case for
+  U18. The run found that an entering with the business account left
+  empty is refused, which the earlier browser cases, answered by the
+  test, could not show. **Not run:** WhatsApp unreachable, the paint
+  time.
 - **M4 unit U18, second part, second slice: the users page** (#52;
   the note's W3 to W15, section 9b). An owner sees who can sign in,
   invites, changes a role and removes, on `/users`; an agent is told
