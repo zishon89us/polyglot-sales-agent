@@ -1553,6 +1553,16 @@ M0 Inception met its exit criteria on 2026-11-16; see
   browser case exists. The token is an argument of one call and is
   put in that request's body; the file keeps and returns nothing of
   it.
+- **The test harness waits before it drops a test database** (seen
+  once in CI on #440: every test passed and the run failed on one
+  unhandled error, a connection ended by the server, code 57P01).
+  `pg.Pool.end()` is settled before the pool's connections have
+  closed; a database dropped by force right after ended them from the
+  server's side. The harness now gives connections one second to go by
+  themselves and ends by force only what is left. A test with forty
+  connections failed one run in three without the wait on this machine
+  and passes with it; it is a test of a race, so a pass without the
+  wait was possible, and a failure with it is not expected.
 - **M4 unit U18, second part, second slice: the users page** (#52;
   the note's W3 to W15, section 9b). An owner sees who can sign in,
   invites, changes a role and removes, on `/users`; an agent is told

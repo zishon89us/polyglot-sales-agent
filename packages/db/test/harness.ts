@@ -53,6 +53,8 @@ if (
     "PSA_TEST_ADMIN_URL does not point at this machine. Set PSA_TEST_ALLOW_REMOTE=1 only for a server you can afford to lose.",
   );
 }
+/** How long a drop waits for connections to close by themselves before it ends them. */
+export const DROP_WAITS_MS = 1000;
 const PASSWORDS: RolePasswords = {
   [MIGRATE_ROLE]: setting("PSA_DB_MIGRATE_PASSWORD"),
   [APP_ROLE]: setting("PSA_DB_APP_PASSWORD"),
@@ -126,6 +128,22 @@ export async function createTestDatabase(options: {
     await Promise.allSettled(open.map((connection) => connection.end()));
     const last = await admin();
     try {
+      // A pool a test has just ended may still be closing its connections: `pg.Pool.end()` is
+      // settled when the pool has let go of its clients, not when they have gone. Ended from
+      // here by force, such a connection fails with 57P01, the pool says so to nobody, and a
+      // run in which every test passed fails. So the connections are given a moment to go by
+      // themselves; only what is still there afterwards is ended by force.
+      const deadline = Date.now() + DROP_WAITS_MS;
+      for (;;) {
+        const others = await last.query<{ count: string }>(
+          "SELECT count(*) AS count FROM pg_stat_activity WHERE datname = $1",
+          [name],
+        );
+        if (others.rows[0]?.count === "0" || Date.now() >= deadline) {
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
       await last.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
     } finally {
       await last.end();
