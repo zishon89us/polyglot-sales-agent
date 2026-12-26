@@ -530,11 +530,23 @@ password, signs in and sets the business up.
   that field. The cases with the API's answers given by the test had
   sent it empty and been answered as the test chose.
 - **One tenant serves every case,** not one for each as section 7
-  planned: together they enter credentials six times, under the ten an
-  hour.
+  planned: three enterings and one check are counted, of the ten an
+  hour (a refusal for a value's form is not counted).
+- **"Changes nothing" is asked of the API,** on a page loaded afresh
+  after each refusal, and not read off a page that a refusal never
+  updates (Gate 4, A1, A2).
+- **What "answering" means here** is the API's word for the tenant's
+  state. No customer's message is sent in this run.
+- **Two things about the pages, seen in these runs and not changed:**
+  the credentials form does not say beforehand that the business
+  account is required; and an agent's first page offers "Set up your
+  business", which leads to a page they can only read. Both are the
+  maintainer's to decide.
 - **Not run:** S3 (WhatsApp not reached) and S4 (an agent; the users
   page's journey has it); the paint time; the accessibility pass in
-  the state of S2.
+  the state of S2. S9 does not read the bodies of answers. A failure
+  early in the file makes the later cases fail too, each after its own
+  wait.
 
 ## 11. The design review's findings, answered
 

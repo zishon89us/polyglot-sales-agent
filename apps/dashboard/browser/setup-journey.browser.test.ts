@@ -4,8 +4,9 @@
 // owner sets a password, signs in, and sets the business up until the
 // assistant is answering.
 //
-// One tenant serves every case: together they enter credentials fewer
-// times than the ten an hour a tenant is allowed.
+// One tenant serves every case: three enterings and one check are counted
+// against the ten an hour a tenant is allowed (a refusal for a value's form
+// is not counted).
 
 import { AxeBuilder } from "@axe-core/playwright";
 import type { BrowserContext, Page } from "playwright-core";
@@ -34,8 +35,8 @@ const ACCOUNT = "200000000000001";
 let real: Real;
 let context: BrowserContext;
 let page: Page;
-/** Every request the page made, with its body. */
-const requests: { method: string; url: string; body: string | null }[] = [];
+/** Every request the page made, with its body and its headers. */
+const requests: { method: string; url: string; body: string | null; headers: string }[] = [];
 
 beforeAll(async () => {
   const database = await createTestDatabase({ migrate: true });
@@ -46,7 +47,14 @@ beforeAll(async () => {
   });
   context = await real.browser.newContext({ viewport: { width: 1280, height: 900 } });
   context.on("request", (request) => {
-    requests.push({ method: request.method(), url: request.url(), body: request.postData() });
+    const made = { method: request.method(), url: request.url(), body: request.postData() };
+    const at = requests.push({ ...made, headers: "" }) - 1;
+    void request.allHeaders().then(
+      (headers) => {
+        requests[at] = { ...made, headers: JSON.stringify(headers) };
+      },
+      () => undefined,
+    );
   });
   page = await context.newPage();
   await real.operatorSetsUp(OWNER);
@@ -126,7 +134,10 @@ describe("a business set up from nothing", () => {
     const [warning] = warningSentences(["default-language-has-no-templates"]);
     expect(warning).toBeDefined();
     expect(notice).toContain(warning as string);
-    expect(await region("settings").textContent()).toContain("Urdu");
+    // Read back from the API on a page loaded afresh: the form's choice, and what is shown.
+    await openSetup();
+    expect(await form("settings").locator("#field-default_language").inputValue()).toBe("ur");
+    expect(await region("settings").locator("dl").first().textContent()).toContain("Urdu");
   });
 
   test("S7: a refused setting keeps what was typed, is marked, and the notice says nothing was saved; a setting that is right is saved after it", async () => {
@@ -138,10 +149,14 @@ describe("a business set up from nothing", () => {
     expect(await settings.locator("#field-currency").inputValue()).toBe("rupees");
     expect(await settings.locator("#field-currency").getAttribute("aria-invalid")).toBe("true");
     expect(await settings.locator("#field-support_contact").inputValue()).toBe("+15550100");
-    // Nothing was saved, the contact that was right included.
+    // Nothing was saved, the contact that was right included: asked of the API on a page loaded afresh.
+    await openSetup();
     expect(await missing()).toContain("Give a contact customers can be pointed to.");
+    expect(await missing()).toContain("Choose the currency your prices are in.");
+    expect(await settings.locator("#field-support_contact").inputValue()).toBe("");
 
     await settings.locator("#field-currency").fill("PKR");
+    await settings.locator("#field-support_contact").fill("+15550100");
     await settings.locator("#field-notification_email").fill("desk@example.com");
     await settings.getByRole("button", { name: "Save" }).click();
     await expect.poll(() => said("settings-notice").textContent()).toBe(SAVED);
@@ -209,9 +224,12 @@ describe("the number's credentials", () => {
       .poll(() => said("credentials-notice").textContent())
       .toBe("WhatsApp did not accept these credentials for this number. Nothing was changed.");
     await nowhere(WRONG_TOKEN);
+    // Asked of the API on a page loaded afresh: neither this nor the two refusals before it changed anything.
+    await openSetup();
     expect(await main().textContent()).toBe("No WhatsApp number is connected.");
     expect(await missing()).toEqual(["Connect your WhatsApp number."]);
     expect(await state()).toBe(NOT_ANSWERING);
+    expect(await form("credentials").locator("#field-phone_number_id").inputValue()).toBe("");
   });
 
   test("S1, S9: with the token the stand-in accepts the number is connected, and the assistant is answering customers", async () => {
@@ -258,7 +276,7 @@ describe("the number's credentials", () => {
 });
 
 describe("over the whole run", () => {
-  test("S9: a token went nowhere but in the body of the one request that enters credentials, and never in an address", () => {
+  test("S9: a token went nowhere but in the body of the one request that enters credentials: in no address, header, cookie, or line any process wrote", async () => {
     const withToken = requests.filter(
       (one) =>
         one.url.includes("local-only-") ||
@@ -270,6 +288,18 @@ describe("over the whole run", () => {
       expect(one.method).toBe("PUT");
       expect(new URL(one.url).pathname).toBe("/api/v1/tenant/channel");
       expect(one.url).not.toContain("local-only-");
+    }
+    // Nor in any header of any request, the cookies the browser holds, or anything the API,
+    // the worker, the stand-in or the dashboard wrote.
+    expect(requests.some((one) => one.headers.includes("x-csrf-token"))).toBe(true);
+    for (const secret of [DEMO_TOKEN, WRONG_TOKEN]) {
+      for (const one of requests) {
+        expect(one.headers).not.toContain(secret);
+      }
+      expect(JSON.stringify(await context.cookies())).not.toContain(secret);
+      for (const output of real.outputs()) {
+        expect(output).not.toContain(secret);
+      }
     }
     // Every request of the run went to the dashboard itself.
     for (const one of requests) {
