@@ -29,11 +29,13 @@ export interface Real {
   readonly operatorSetsUp: (owner: string) => Promise<void>;
   /** The newest link of a kind the worker has written, once there are `count` of them. */
   readonly link: (kind: "invitation" | "reset", count: number) => Promise<string>;
-  /** Waits until `read` gives something, for at most thirty seconds. */
+  /** Waits until `read` gives something, for at most twenty seconds. */
   readonly until: <T>(
     what: string,
     read: () => T | undefined | Promise<T | undefined>,
   ) => Promise<T>;
+  /** Everything the API, the worker, the stand-in and the dashboard have written. */
+  readonly outputs: () => string[];
   readonly stop: () => Promise<void>;
 }
 
@@ -41,7 +43,8 @@ async function until<T>(
   what: string,
   read: () => T | undefined | Promise<T | undefined>,
 ): Promise<T> {
-  const deadline = Date.now() + 30_000;
+  // Under a test's own thirty seconds, so that what was waited for is what the failure says.
+  const deadline = Date.now() + 20_000;
   for (;;) {
     const found = await read();
     if (found !== undefined) {
@@ -62,37 +65,52 @@ export interface OnDatabase {
 }
 
 export async function startReal(database: OnDatabase): Promise<Real> {
-  const found = Object.values(networkInterfaces())
-    .flat()
-    .find((one) => one !== undefined && one.family === "IPv4" && !one.internal);
-  if (found === undefined) {
-    throw new Error(
-      "this machine has no IPv4 address but a loopback one: the browser journeys cannot run here",
-    );
-  }
   const children: ChildProcess[] = [];
   let dashboard: Running | undefined;
   let browser: Browser | undefined;
+  /** Each step is tried whatever became of the one before; the database is dropped last, always. */
   const stop = async (): Promise<void> => {
-    await browser?.close();
-    await dashboard?.stop();
-    // Each child is waited for, so that its connections are closed before the database goes.
-    await Promise.all(
-      children.map(
-        (child) =>
-          new Promise<void>((done) => {
-            if (child.exitCode !== null || child.signalCode !== null) {
-              done();
-              return;
-            }
-            child.once("exit", () => done());
-            child.kill("SIGTERM");
-          }),
-      ),
-    );
-    await database.drop();
+    try {
+      await browser?.close();
+    } finally {
+      try {
+        await dashboard?.stop();
+      } finally {
+        try {
+          // Each child is waited for, so that its connections are closed before the database
+          // goes; one that does not leave when asked is made to.
+          await Promise.all(
+            children.map(
+              (child) =>
+                new Promise<void>((done) => {
+                  if (child.exitCode !== null || child.signalCode !== null) {
+                    done();
+                    return;
+                  }
+                  const force = setTimeout(() => child.kill("SIGKILL"), 5000);
+                  child.once("exit", () => {
+                    clearTimeout(force);
+                    done();
+                  });
+                  child.kill("SIGTERM");
+                }),
+            ),
+          );
+        } finally {
+          await database.drop();
+        }
+      }
+    }
   };
   try {
+    const found = Object.values(networkInterfaces())
+      .flat()
+      .find((one) => one !== undefined && one.family === "IPv4" && !one.internal);
+    if (found === undefined) {
+      throw new Error(
+        "this machine has no IPv4 address but a loopback one: the browser journeys cannot run here",
+      );
+    }
     const apiPort = await freePort();
     const mockPort = await freePort();
     const dashboardPort = await freePort();
@@ -114,11 +132,11 @@ export async function startReal(database: OnDatabase): Promise<Real> {
       PSA_MODEL_SCRIPT: "tools/demo-model-script.json",
       PSA_PROMPT_CANARY: "localonlycanary0000000000000000",
     };
-    const run = (file: string, more: Record<string, string> = {}): (() => string) => {
+    const run = (file: string, given: Record<string, string> = settings): (() => string) => {
       let output = "";
       const child = spawn(process.execPath, [file], {
         cwd: ROOT,
-        env: environment({ PATH: process.env["PATH"] ?? "", ...settings, ...more }),
+        env: environment({ PATH: process.env["PATH"] ?? "", ...given }),
         stdio: ["ignore", "pipe", "pipe"],
       });
       child.stdout?.on("data", (chunk: Buffer) => {
@@ -131,11 +149,14 @@ export async function startReal(database: OnDatabase): Promise<Real> {
       return () => output;
     };
     // The stand-in answers a credentials check: 200 for its one token, 401 for any other.
+    // It is given what it needs, and nothing else of the product's: no database, no keys.
     const mock = run("apps/mock-whatsapp/src/main.ts", {
+      PSA_ENV: "development",
       PSA_MOCK_PORT: String(mockPort),
       PSA_MOCK_ACCESS_TOKEN: DEMO_TOKEN,
+      PSA_WHATSAPP_APP_SECRET: settings["PSA_WHATSAPP_APP_SECRET"] as string,
     });
-    run("apps/api/src/main.ts");
+    const api = run("apps/api/src/main.ts");
     // No email settings: the worker writes each email, link and all, to its output.
     const worker = run("apps/worker/src/main.ts");
     dashboard = await start({
@@ -151,10 +172,15 @@ export async function startReal(database: OnDatabase): Promise<Real> {
       ))
         ? true
         : undefined,
-    );
+    ).catch((error: unknown) => {
+      // What the API said on its way down is the reason, if it went down.
+      throw new Error(`${error instanceof Error ? error.message : error}. It wrote: ${api()}`);
+    });
     await until("the stand-in for WhatsApp", () =>
       mock().includes("listening") ? true : undefined,
-    );
+    ).catch((error: unknown) => {
+      throw new Error(`${error instanceof Error ? error.message : error}. It wrote: ${mock()}`);
+    });
     const path = process.env["PSA_BROWSER"];
     browser = await chromium.launch(
       path === undefined || path === "" ? {} : { executablePath: path },
@@ -179,6 +205,7 @@ export async function startReal(database: OnDatabase): Promise<Real> {
           return links.length >= count ? links.at(-1)?.[0] : undefined;
         }),
       until,
+      outputs: () => [api(), worker(), mock(), dashboard?.output() ?? ""],
       stop,
     };
   } catch (error) {
