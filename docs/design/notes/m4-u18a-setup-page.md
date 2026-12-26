@@ -508,6 +508,46 @@ neither. With these the page has every form of section 2.
   manager or a browser's own memory does with the field (section 8);
   the paint time.
 
+## 10e. As built: the journey against the real API
+
+`browser/setup-journey.browser.test.ts` runs section 7's cases in a
+real browser against the real API, the real worker, a database and the
+stand-in for WhatsApp (`apps/mock-whatsapp`), started by
+`browser/real.ts`. An owner invited by the operator's command sets a
+password, signs in and sets the business up.
+
+- **Run:** S1 (connected with the token the stand-in accepts, and "The
+  assistant is answering customers."), S2 (a token the stand-in
+  refuses changes nothing), S5, S6 (read back on a page loaded
+  afresh), S7 (a refused setting; a token pasted as the identifier),
+  S8 (the replace question, the token pasted twice), S9 (after each
+  the token is in no field, markup, storage or address, and over the
+  whole run in no request but the body of the one that enters
+  credentials), "Check now", and the accessibility pass and 360 pixels
+  on the page with the assistant answering.
+- **Found by it, and held by a case:** the API takes all three values,
+  so an entering with the business account left empty is refused at
+  that field. The cases with the API's answers given by the test had
+  sent it empty and been answered as the test chose.
+- **One tenant serves every case,** not one for each as section 7
+  planned: three enterings and one check are counted, of the ten an
+  hour (a refusal for a value's form is not counted).
+- **"Changes nothing" is asked of the API,** on a page loaded afresh
+  after each refusal, and not read off a page that a refusal never
+  updates (Gate 4, A1, A2).
+- **What "answering" means here** is the API's word for the tenant's
+  state. No customer's message is sent in this run.
+- **Two things about the pages, seen in these runs and not changed:**
+  the credentials form does not say beforehand that the business
+  account is required; and an agent's first page offers "Set up your
+  business", which leads to a page they can only read. Both are the
+  maintainer's to decide.
+- **Not run:** S3 (WhatsApp not reached) and S4 (an agent; the users
+  page's journey has it); the paint time; the accessibility pass in
+  the state of S2. S9 does not read the bodies of answers. A failure
+  early in the file makes the later cases fail too, each after its own
+  wait.
+
 ## 11. The design review's findings, answered
 
 The report is `docs/reviews/2026-12-23-design-m4-u18a-setup-page.md`,
