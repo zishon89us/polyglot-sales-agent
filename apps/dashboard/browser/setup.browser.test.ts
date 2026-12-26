@@ -18,6 +18,13 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { type StandIn, standIn } from "../test/harness.ts";
 import { type Running, start } from "../test/process.ts";
 
+/**
+ * How long a step of a page may wait before it fails: half a case's own time, so that a case
+ * that waits for something that never comes fails saying what it waited for, and not only
+ * that its time ran out (seen twice in CI, with nothing to say which step).
+ */
+const WAITS_MS = 15_000;
+
 let api: StandIn;
 let app: Running;
 let browser: Browser;
@@ -99,6 +106,7 @@ async function open(
   enters: unknown[];
 }> {
   const context = await browser.newContext({ viewport: { width, height: 900 } });
+  context.setDefaultTimeout(WAITS_MS);
   const page = await context.newPage();
   const calls: string[] = [];
   const saves: unknown[] = [];
@@ -322,6 +330,7 @@ describe("what the setup page shows", () => {
     let asked = 0;
     let hold: ((value: [number, unknown]) => void) | undefined;
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    context.setDefaultTimeout(WAITS_MS);
     const page = await context.newPage();
     const json = (route: Route, [status, body]: [number, unknown]) =>
       route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
@@ -394,6 +403,7 @@ describe("what the setup page shows", () => {
       go = resolve;
     });
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    context.setDefaultTimeout(WAITS_MS);
     const page = await context.newPage();
     const json = (route: Route, status: number, body: unknown) =>
       route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
