@@ -134,15 +134,21 @@ export async function createTestDatabase(options: {
       // run in which every test passed fails. So the connections are given a moment to go by
       // themselves; only what is still there afterwards is ended by force.
       const deadline = Date.now() + DROP_WAITS_MS;
-      for (;;) {
-        const others = await last.query<{ count: string }>(
-          "SELECT count(*) AS count FROM pg_stat_activity WHERE datname = $1",
-          [name],
-        );
-        if (others.rows[0]?.count === "0" || Date.now() >= deadline) {
-          break;
+      try {
+        for (;;) {
+          // Clients only: a worker of the server's own in this database is not waited for.
+          const others = await last.query<{ count: string }>(
+            `SELECT count(*) AS count FROM pg_stat_activity
+              WHERE datname = $1 AND backend_type = 'client backend' AND pid <> pg_backend_pid()`,
+            [name],
+          );
+          if (others.rows[0]?.count === "0" || Date.now() >= deadline) {
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 20));
         }
-        await new Promise((resolve) => setTimeout(resolve, 20));
+      } catch {
+        // Looking is a courtesy to connections on their way out: if it fails, the drop is still made.
       }
       await last.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
     } finally {

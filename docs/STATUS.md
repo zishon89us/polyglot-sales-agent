@@ -1559,10 +1559,12 @@ M0 Inception met its exit criteria on 2026-11-16; see
   `pg.Pool.end()` is settled before the pool's connections have
   closed; a database dropped by force right after ended them from the
   server's side. The harness now gives connections one second to go by
-  themselves and ends by force only what is left. A test with forty
-  connections failed one run in three without the wait on this machine
-  and passes with it; it is a test of a race, so a pass without the
-  wait was possible, and a failure with it is not expected.
+  themselves and ends by force only what is left. **The cause is worked
+  out from the library's code and a test, not read from that CI run.**
+  The race itself was met one run in three with forty idle connections
+  in a pool, and not at all with twenty-four, so the test does not
+  race: it closes one connection a third of a second after the drop is
+  asked for, and holds that the server did not end it.
 - **M4 unit U18, second part, second slice: the users page** (#52;
   the note's W3 to W15, section 9b). An owner sees who can sign in,
   invites, changes a role and removes, on `/users`; an agent is told
