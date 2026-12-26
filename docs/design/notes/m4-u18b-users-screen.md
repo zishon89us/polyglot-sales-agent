@@ -328,6 +328,39 @@ built as written, with what follows.
   and an owner's own demotion); the paint time; anything against the
   real API.
 
+## 9c. As built: the journey against the real API
+
+`browser/users-journey.browser.test.ts` runs in a real browser against
+the real API, the real worker and a database, two people in one
+browser, each in a context of their own with cookies of its own. It is the plan's case for unit U18.
+
+- **Run:** an owner reaches the page by its link and invites an agent;
+  the worker writes the email, and the list read again says how long
+  the link lasts; the agent accepts by the link and signs in. The
+  agent has no link to the users, is told at `/users` that the page is
+  an owner's with no route of the users asked, reads the setup page
+  with no form on it, and is refused by the API (403, `forbidden-role`)
+  on a change of a setting, an invitation and the list, sent with
+  their own session and forgery token without the page. The owner
+  makes the agent an owner (who then has the page) and an agent again
+  after the question (whose page then becomes an agent's at its next
+  press); cannot make themselves, the last owner, an agent; and
+  removes the agent after the question, whose session is ended at
+  once and who can no longer sign in.
+- **Learned by it:** a removed person who loads a page afresh lands on
+  the sign-in page with no word of having been signed out, since a
+  page loaded afresh never knew them; the sentence is said only to a
+  page that was open.
+- **Seen in the run, and not changed:** a removed person who tries to
+  sign in is told to wait or to reset their password, neither of which
+  helps, which is the price of saying nothing about who exists; a
+  demoted owner's open page keeps showing the list until their next
+  press.
+- **Not run:** taking back an invitation and then opening its link;
+  "Send a new link"; an owner removing themselves; the limits on
+  invitations; the accessibility pass and the paint time (the pass
+  runs on this page with the API's answers given by the test).
+
 ## 10. The design review's findings, answered
 
 The review (`docs/reviews/2026-12-26-design-m4-u18b-users-screen.md`)
