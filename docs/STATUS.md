@@ -1565,6 +1565,25 @@ M0 Inception met its exit criteria on 2026-11-16; see
   in a pool, and not at all with twenty-four, so the test does not
   race: it closes one connection a third of a second after the drop is
   asked for, and holds that the server did not end it.
+- **The users page runs against the real API in a browser** (#52; the
+  users note's section 9c): an owner invites an agent, who accepts by
+  the emailed link, sees no users screen and cannot change a setting,
+  by the page or without it. With the setup page's journey this is the
+  plan's exit case for M4 unit U18. Of its "same three checks": the
+  accessibility pass and 360 pixels run on the setup page in its
+  journey, and on the users page only with the API's answers given by
+  the test; **the paint time is measured on neither page.** U18 is not
+  marked done for that reason, and because decisions row 77 is not
+  answered.
+- **The setup page runs against the real API in a browser** (#52;
+  the setup note's section 10e). An invited owner sets a password,
+  signs in, fills in the settings and the hours, connects the number
+  through the stand-in for WhatsApp and reads "The assistant is
+  answering customers.": the first half of the plan's exit case for
+  U18. The run found that an entering with the business account left
+  empty is refused, which the earlier browser cases, answered by the
+  test, could not show. **Not run:** WhatsApp unreachable, the paint
+  time.
 - **M4 unit U18, second part, second slice: the users page** (#52;
   the note's W3 to W15, section 9b). An owner sees who can sign in,
   invites, changes a role and removes, on `/users`; an agent is told
