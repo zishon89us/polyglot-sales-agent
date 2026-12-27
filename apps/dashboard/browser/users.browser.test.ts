@@ -16,6 +16,16 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { type StandIn, standIn } from "../test/harness.ts";
 import { type Running, start } from "../test/process.ts";
 
+/**
+ * How long a step that waits on the page may wait before it fails: an action on an element, a
+ * reading of one, a navigation, a wait for an address. Half a case's own time, so that a case
+ * waiting early for something that never comes fails saying what it waited for, and not only
+ * that its time ran out (seen twice in CI, with nothing to say which step: #447). A wait that
+ * begins late in a case can still outlast the case, and a step that asks the browser itself
+ * (running a script in the page, closing a context) has no limit at all.
+ */
+const WAITS_MS = 15_000;
+
 let api: StandIn;
 let app: Running;
 let browser: Browser;
@@ -98,6 +108,7 @@ async function open(
   sent: unknown[];
 }> {
   const context = await browser.newContext({ viewport: { width, height: 900 } });
+  context.setDefaultTimeout(WAITS_MS);
   const page = await context.newPage();
   const calls: string[] = [];
   const sent: unknown[] = [];
@@ -761,6 +772,7 @@ describe("an owner's own row, and an owner who is one no longer (W4, W10)", () =
       releaseSession = resolve;
     });
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    context.setDefaultTimeout(WAITS_MS);
     const page = await context.newPage();
     const calls: string[] = [];
     let sessions = 0;

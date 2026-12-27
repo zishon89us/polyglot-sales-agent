@@ -1553,6 +1553,12 @@ M0 Inception met its exit criteria on 2026-11-16; see
   browser case exists. The token is an argument of one call and is
   put in that request's body; the file keeps and returns nothing of
   it.
+- **A browser case of the setup page timed out twice in CI, and the
+  cause is not found** (#447). Two different cases of
+  `setup.browser.test.ts`, on two runs of #444, which changes nothing
+  that file uses. Each step of a page in the two files with test-given
+  answers now has fifteen seconds, so that the next such failure says
+  which step waited. That is a way to find the fault, not a fix of it.
 - **The test harness waits before it drops a test database** (seen
   once in CI on #440: every test passed and the run failed on one
   unhandled error, a connection ended by the server, code 57P01).
