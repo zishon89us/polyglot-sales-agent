@@ -1559,6 +1559,18 @@ M0 Inception met its exit criteria on 2026-11-16; see
   that file uses. Each step of a page in the two files with test-given
   answers now has fifteen seconds, so that the next such failure says
   which step waited. That is a way to find the fault, not a fix of it.
+- **The test harness waits before it drops a test database** (seen
+  once in CI on #440: every test passed and the run failed on one
+  unhandled error, a connection ended by the server, code 57P01).
+  `pg.Pool.end()` is settled before the pool's connections have
+  closed; a database dropped by force right after ended them from the
+  server's side. The harness now gives connections one second to go by
+  themselves and ends by force only what is left. **The cause is worked
+  out from the library's code and a test, not read from that CI run.**
+  The race itself was met one run in three with forty idle connections
+  in a pool, and not at all with twenty-four, so the test does not
+  race: it closes one connection a third of a second after the drop is
+  asked for, and holds that the server did not end it.
 - **The users page runs against the real API in a browser** (#52; the
   users note's section 9c): an owner invites an agent, who accepts by
   the emailed link, sees no users screen and cannot change a setting,
