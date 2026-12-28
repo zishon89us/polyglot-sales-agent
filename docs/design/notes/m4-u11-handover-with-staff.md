@@ -56,7 +56,7 @@ section 2; decisions rows 53, 55, 67, 68 and 70; issues #80, #90, #138,
 
 | Exists (M3, M4 so far) | Added here | Not here |
 | --- | --- | --- |
-| `handovers` with seven states, of which `waiting`, `detached` and `closed-unanswered` (reason `expired`) are entered | The states `in-progress`, `handed-back`, and `closed-unanswered` with reason `handed-back-unanswered` are entered | `answered`, `followed-up`, the other closing reasons (U12, U16) |
+| `handovers` with seven states, of which `waiting`, `detached` and `closed-unanswered` (reason `expired`) are entered | The states `in-progress`, `handed-back`, `closed-unanswered` with reason `handed-back-unanswered`, **and `answered` when the session of an `in-progress` handover ends** (A13) | `answered` by staff closing; `followed-up`; the other closing reasons (U12, U16) |
 | A trigger makes, adds to or re-attaches a handover (H1), under the conversation's lock | The trigger `staff`: a takeover | Staff closing a handover (U12) |
 | The customer is told once at a handover | Nothing is told for the reason `staff` (row 70) | The emails to staff (U15), the escalation clock (U16) |
 | The assistant does not answer a handed-over session (H3) | The assistant answers again after a hand-back, at the customer's next message | The list and the reading of a conversation (U13), the screens (U17) |
@@ -71,7 +71,7 @@ section 2; decisions rows 53, 55, 67, 68 and 70; issues #80, #90, #138,
 | D3 | What a takeover inherits (#80) | For a handover whose only reason is `staff`: the customer is told nothing, at the takeover **and at their next message** (A9), and unsent assistant replies are discarded. Emails and the clock are U15's and U16's, which read this row. **Once any other reason is on the handover, that reason's telling is owed** (A9) | Row 70, proposed |
 | D4 | How a hold ends without its holder (#90) | **A hold is a column that is cleared, and once cleared never comes back.** Cleared by: its holder releasing; an owner releasing; a hand-back; the handover detaching; the holder's removal (US-D7, 4); **whatever deletes the holder's last dashboard session** (a sign-out, a password reset); **and the holder's next sign-in, if they had no live session at that moment** (so a session that ran out cannot give a hold back hours later). Between a session running out and one of those, the column is still set and the hold is **not in force**: it counts as unheld for a take, which clears it. A holder with two sessions who signs out of one keeps their holds | Row 67, proposed; the mechanism is this note's |
 | D5 | When `waiting` becomes `in-progress` (#143) | When the channel accepts a staff member's message (status `sent`), as the state machines already say. A message stored, queued, held or failed changes nothing | State machines, section 2 |
-| D6 | The session's counts after a hand-back (#138, #89) | **The turn cap counts from the hand-back.** The cap is not a column: it is the number of turns with a model call among the session's traces. A new column, `sessions.turns_counted_from`, is set at a hand-back, and the count takes only traces after it, in both places it is read. So after (d) the cap bounds the turns between two hand-backs, not a session's. The counts of fallbacks and of unreadable batches in a row need nothing: every handover already sets both to 0, and nothing counts while the assistant is silent. **The day's token budget is the tenant's and is not touched: a session handed over for the budget and handed back is handed over again at the customer's next message, and told again** | #138; proposed here |
+| D6 | The session's counts after a hand-back (#138, #89) | **The turn cap counts from the hand-back.** The cap is not a column: it is the number of turns with a model call among the session's traces. A new column, `sessions.turns_counted_from`, is set at a hand-back, and the count takes only traces whose call began (`started_at`) strictly after it, in both places it is read; while it is null every trace counts. So after (d) the cap bounds the turns between two hand-backs, not a session's. The counts of fallbacks and of unreadable batches in a row need nothing: every handover already sets both to 0, and nothing counts while the assistant is silent. **The day's token budget is the tenant's and is not touched: a session handed over for the budget and handed back is handed over again at the customer's next message, and told again** | #138; proposed here |
 | D7 | Rows 53 and 55 (a wrong alarm, and a limit, used to mean silence for up to a day) | Nothing is built for them here. What changes is that a person can now end the silence: take over, or hand back so that the assistant answers. Both rows stay the maintainer's | Rows 53, 55 |
 
 ## 4. The hold, in the machine
@@ -84,7 +84,8 @@ section 2; decisions rows 53, 55, 67, 68 and 70; issues #80, #90, #138,
 | Take over | Held by the asker | Stays (no change, answered as done) | Refused, `not-holder` |
 | Release | Refused, `not-holder` | Unheld | An owner: unheld. An agent: refused, `not-holder` |
 | Hand back | Refused, `not-holder`: take it first | Ends (A5) | Refused, `not-holder`, for an owner too: release, take, then hand back |
-| The session ends, or M3's 24 hours of silence run out on an unheld `waiting` handover | Detached | Detached, and the hold cleared in the same statement (A13) | The same |
+| The session ends | `waiting`: detached. `in-progress`: `answered` | The same, and the hold cleared in the same statement (A13) | The same |
+| M3's 24 hours of silence run out (`waiting` only) | Detached | Does not happen while the hold is in force (A13) | The same |
 | The holder is removed | — | — | Unheld, in the removal's own transaction |
 | The holder's last dashboard session is deleted (sign-out, password reset) | — | Unheld, for every handover they hold | — |
 | The holder's sessions have all run out, none deleted | — | — | **Not in force:** a take by another succeeds and replaces the holder; an owner's release clears it; the handover is answered as held by "nobody" |
@@ -109,12 +110,12 @@ detached is held.
 | A6 | **Releasing** leaves the handover as it is, attached and unheld, so that it is on the waiting list for anybody (API, "Taking over and holding"). **A handover made by a takeover and released with no other reason on it is still a handover:** the session stays the staff's until somebody hands it back or it ends, **and the 24 hours of silence count from the release** (A13). When its session ends it is `detached` like any other, sits on the waiting list as unanswered and counts in the handover rate until a trigger finds it after 14 days; closing it is U12's |
 | A7 | **A staff member's message accepted by the channel** moves an attached handover from `waiting` to `in-progress` and sets `answered_at` once (D5). This unit builds that one function, taking the handover and the time; U14 calls it from the step that records a send. Who may send, and a message accepted after its sender stopped holding, are U14's to state and test |
 | A8 | **Another trigger while a handover made by a takeover is open** is absorbed (H1): the reason is added and the urgent mark set for an emergency. **The hold stays,** since a held handover is not detached by the 24 hours (A13); M3's emergency path, which detaches a silent handover before attaching again, therefore never detaches a held one |
-| A9 | **What the customer is told** (#140; this changes M3's rule for a reason that is added). A telling "a person will reply" is owed for an attachment when the handover has a reason other than `staff` and no telling of this attachment is live. It is checked where M3 checks it, at a customer's message in a handed-over session, **and now also when a reason is added:** a customer's or the model's trigger absorbed by a staff-only handover is told once, then. A handover with `staff` alone owes none, so a customer writing during such a hold is sent nothing. An emergency is told as M3 tells it, whatever the reasons |
+| A9 | **What the customer is told** (#140; this changes M3's rule for a reason that is added). A telling "a person will reply" is owed for an attachment when the handover has a reason other than `staff` and no telling of this attachment is live. It is checked where M3 checks it, at a customer's message in a handed-over session, **and now also when a reason is added:** a customer's or the model's trigger absorbed by a staff-only handover is told once, then. A handover with `staff` alone owes none, so a customer writing during such a hold is sent nothing. **It is owed only in `waiting`:** once a person has replied, a reason added is not told "a person will reply". Adding `staff` at a take is not a reason added for this rule (A4: nothing is told). The join of a customer's message reads the reasons after a tap's trigger was applied, not before. An emergency is told as M3 tells it, whatever the reasons and the state |
 | A10 | **Who may act:** any staff user of the tenant, owner or agent, may take over and hand back what they hold (US-D7, 2: an agent reads and replies to conversations). Only an owner may release another's hold. Nobody acts on another tenant's conversation: its identifier is answered 404 like any that does not exist |
-| A11 | **Every take, release, hand-back, and hold cleared by a removal, a deleted session or a sign-in is in the audit log,** with the handover, the user who acted, the user whose hold it was when that is another, and no text of any message and no number or name of the customer |
+| A11 | **Every take (naming the holder it replaced, if any), release, hand-back, and hold ended by A13's one function is in the audit log,** with the handover, the user who acted, the user whose hold it was when that is another, and no text of any message and no number or name of the customer |
 | A12 | **A removed holder** (US-D7, 4): the removal's transaction sets every handover that user holds unheld. Their handovers stay as they are, attached, on the waiting list. It takes no conversation's lock (section 7). **A take that began before the removal cannot leave a hold by a removed user:** A1's share lock on the asker's row waits for the removal or makes the removal wait, and after a removal the take is refused |
-| A13 | **Detaching and the hold.** Both places that detach (the session's end in `sessions.ts`; `detachHandover`) clear the hold in the same statement. **M3's 24 hours of silence do not detach a handover whose hold is set;** for an unheld one they count from the later of its attachment and the last time a hold on it ended (a new column, `hold_ended_at`). A hold found not in force by that check is cleared then, and the 24 hours start. So a hold lasts until its holder, an owner, the holder's sessions or the session's end ends it, and no shorter |
-| A14 | **H1 and H3 are held by the database as before** (the partial unique index; the check that a session is named exactly in the two attached states), and this unit adds: a hold only in the two attached states, by a check; `answered_at` set exactly in `in-progress`, `handed-back` and `answered`, by a check |
+| A13 | **Ending a session, the 24 hours, and the hold.** (1) **A session's end:** a `waiting` handover attached to it becomes `detached`, as M3 built; **an `in-progress` one becomes `answered`,** with `ended_at` set and `answered_at` kept, as the state machines say (M3's statement touched only `waiting`, since `in-progress` could not exist). Both clear the hold in the same statement. (2) **M3's 24 hours of silence apply to `waiting` only;** the two places that test them (the join of a customer's message, the emergency path) share one rule and skip it for `in-progress`, which stays the staff's until handed back or the session ends. For a `waiting` handover: held and in force, not detached; held and not in force, the hold is ended then and the 24 hours start; unheld, they count from the later of its attachment and `hold_ended_at`. (3) **One function ends a hold,** setting `held_by_user_id` to null and `hold_ended_at`, and writes the audit entry; every path that ends a hold on a handover that stays attached calls it: a release by the holder or an owner, the removal, the deleting of a last session, a sign-in with none live, the check of (2), and a take that replaces a hold not in force. So a hold lasts until its holder, an owner, the holder's sessions or the session's end ends it, and no shorter |
+| A14 | **H1 and H3 are held by the database as before** (the partial unique index; the check that a session is named exactly in the two attached states), and this unit adds: a hold only in the two attached states, by a check; `answered_at` set exactly in `in-progress`, `handed-back` and `answered`, by a check. **Every statement that changes a handover's state was read against both checks:** the two of A13 (1), the 14-day close and the re-attachment (they act on rows with no hold and no `answered_at`), A5 and A7 |
 
 ## 6. The API
 
@@ -195,7 +196,12 @@ case, and the forgery check of every changing route.
 - **Detaching (A13):** a held handover is not detached after 24 hours;
   an emergency after 24 hours of hold keeps the hold; a released one
   is detached 24 hours after the release; a session's end detaches a
-  held one and storing the customer's next message does not fail.
+  held one and storing the customer's next message does not fail;
+  **an `in-progress`, held handover whose session ends is `answered`
+  and unheld, the next message is stored and answered, and the next
+  trigger makes a new handover;** an unheld `in-progress` one over 24
+  hours old is not detached and costs no model call; each path of
+  A13 (3) sets `hold_ended_at`.
 - **The hand-back:** from `waiting`, and from `in-progress` reached by
   calling A7's function; the closing reason; the turn cap counted
   anew, and a session at the cap answered after a hand-back; a
@@ -239,7 +245,7 @@ case, and the forgery check of every changing route.
    `sessions.turns_counted_from`); the functions of A2 to A8, A12 and
    A13 in `packages/db`, with the changes they make to what M3 built:
    `applyHandoverTrigger` (A9), the two detachments (A13), the join of
-   a customer's message (A9, A13), the retry of a send (A2), the turn
+   a customer's message and the emergency path (A9, A13), the retry of a send (A2), the turn
    count (D6), sign-in and the deleting of sessions (D4); the audit
    entries; section 8's tests at the database.
 2. **The routes,** with U14: the three operations, the inventory,
@@ -279,6 +285,19 @@ is built before it.**
 | E14 | Stated in A6; closing such a handover is left to U12 |
 | E15 | Fixed: the header says criterion 3 is met in part |
 | E16 | Fixed in section 8: the missing tests are named; A7 is cut to what can be tested before U14; the three cases that could not fail because of this unit are taken out |
+
+**The narrow review** (Part B of the review file) found E2 and E3
+fixed in the design, and E1 fixed with a new High finding, N1.
+
+| Id | Answer |
+| --- | --- |
+| N1 (High) | Fixed: A13 (1). A session ending on an `in-progress` handover makes it `answered`, as the state machines say; section 2 says the state is entered here; A14 says every state change was read against the two checks; a test is named. **Part C of the review file checks this fix** |
+| N2 | Fixed: A13 (2). The 24 hours are for `waiting` only |
+| N3 | Fixed: A13 (3). One function ends a hold on every path |
+| N4 | Fixed: the emergency path is in section 10 and shares A13 (2)'s rule |
+| N5 | Fixed: A11 |
+| N6, N7 | Fixed: A9 |
+| N8 | Fixed: D6 names `started_at`, strictly after, null counts all |
 
 Not checked by the review, and not by the author either: whether a
 contact can have two conversations; whether a turn in flight can run a
