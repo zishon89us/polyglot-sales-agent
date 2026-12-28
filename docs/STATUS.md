@@ -1556,8 +1556,13 @@ M0 Inception met its exit criteria on 2026-11-16; see
 - **M4 unit U11, the handover with staff, is designed**
   (`design/notes/m4-u11-handover-with-staff.md`): the hold put into
   the handover machine, a takeover, a release, a hand-back, and what
-  each locks. Eight choices are decisions row 78, **not answered**; it
-  also rests on rows 67 and 70, not answered either. **No code.**
+  each locks. **Its design review found three rules that could not be
+  built as written** (the 24-hour detachment against a hold, what a
+  customer is told at their next message, the turn cap's count); the
+  note is revised, and a narrow review of those three is in the review
+  file. Eleven choices are decisions row 78, **not answered**; it also
+  rests on rows 67 and 70, not answered either. The note now proposes
+  that the routes are not served before unit U14. **No code.**
 - **The setup page does not meet NFR-P4** (#451, needs-human). The
   two journeys against the real API now measure the paint time on
   `/setup` and `/users`, and run the accessibility pass and 360 pixels
