@@ -1575,8 +1575,10 @@ M0 Inception met its exit criteria on 2026-11-16; see
   up to 2,776 ms in CI and 2,956 ms locally, held to 3,000, by a thin
   margin. **A first version of the measurement read too early and
   passed the setup page at 1.2 seconds; its review found that.** The
-  sign-in pages' journey (J10) reads that early way; its figures are
-  not rechecked. **M4 unit U18's exit case is therefore not met on
+  sign-in pages' journey (J10) read that early way too; it now reads
+  the settled way and both its pages hold (locally `/sign-in` 1,244 ms
+  and `/` 2,848 ms, the second a paragraph drawn once the session is
+  known; CI's figures are in the pull request). **M4 unit U18's exit case is therefore not met on
   the paint time,** and U18 is built on decisions row 77, not answered.
 - **A browser case of the setup page timed out twice in CI, and the
   cause is not found** (#447). Two different cases of

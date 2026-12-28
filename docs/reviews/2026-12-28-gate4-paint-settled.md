@@ -75,3 +75,11 @@ The fixes are checked by the author only; no further review was run.
 | Q5, Q8 | Fixed in #452: J10 calls `settledPaint` and closes its context in a `finally` |
 | Q6 | Not done: with no frame the case ends at its 180-second limit, without a message of its own |
 | Q7 | Fixed: the comment of `paintOf`; the P6 row of the earlier response is corrected here and not there, that file being the record of what was said then. A missing entry now reads as no candidate and fails the case at once |
+
+### Added with #452
+
+Q5 and Q8 are done there as said: J10 calls `settledPaint`, closes its
+context in a `finally`, and holds at least one candidate on every
+load. Locally, 21 of 21: `/sign-in` 1,260 ms; `/` 2,848 ms, a
+paragraph drawn once the session is known. CI's figures for Q2 are in
+the pull request.
