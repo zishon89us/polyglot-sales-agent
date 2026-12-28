@@ -218,11 +218,19 @@ export async function startReal(database: OnDatabase): Promise<Real> {
 type Cookies = Parameters<Awaited<ReturnType<Browser["newContext"]>>["addCookies"]>[0];
 
 /**
- * NFR-P4, as the sign-in pages' journey measures it (its case J10): a
- * page loaded five times, each in a context of its own with nothing
- * kept, on the tooling's "Fast 3G" and a processor slowed four times.
- * Gives the worst largest paint, the worst time until `usable` is on
- * the page, and what the largest paint was of.
+ * NFR-P4: a page loaded five times, each in a context of its own with
+ * nothing kept, on the tooling's "Fast 3G" and a processor slowed four
+ * times, on a screen 360 by 640. Gives the worst largest paint with
+ * every candidate of that load, and the worst time until `usable` is on the page.
+ *
+ * The largest paint is read after the page has settled: once `usable`
+ * is there, two frames and a second and a half more (half a second was
+ * not enough on a slowed processor), and then the last candidate the
+ * browser has. Read at the moment `usable` appears, as the
+ * sign-in pages' journey reads it (its case J10), the content that
+ * `usable` itself brought is not yet painted and is missed: on the setup
+ * page that gave the heading's time, 1.2 seconds, where the largest
+ * paint is of the settings, over 3.
  */
 export async function paintOf(
   browser: Browser,
@@ -230,9 +238,8 @@ export async function paintOf(
   usable: string,
   cookies: Cookies,
 ): Promise<{ paint: number; usable: number; element: string }> {
-  const paints: number[] = [];
+  let worst = { paint: -1, element: "" };
   const usables: number[] = [];
-  let element = "";
   for (let load = 0; load < 5; load += 1) {
     const fresh = await browser.newContext({ viewport: { width: 360, height: 640 } });
     try {
@@ -254,24 +261,39 @@ export async function paintOf(
       const paint = await tab.evaluate(
         () =>
           new Promise<{ at: number; element: string }>((resolve) => {
-            new PerformanceObserver((list) => {
-              const last = list.getEntries().at(-1) as
-                | (PerformanceEntry & { element?: Element })
-                | undefined;
-              resolve({
-                at: last?.startTime ?? -1,
-                element: `${last?.element?.tagName ?? "?"}: ${(last?.element?.textContent ?? "").slice(0, 40)}`,
+            const settle = () => {
+              type Candidate = PerformanceEntry & { element?: Element; size?: number };
+              const seen: Candidate[] = [];
+              const observer = new PerformanceObserver((list) => {
+                seen.push(...(list.getEntries() as Candidate[]));
               });
-            }).observe({ type: "largest-contentful-paint", buffered: true });
+              observer.observe({ type: "largest-contentful-paint", buffered: true });
+              // The buffered candidates are given in a callback of their own: after it, the last is known.
+              setTimeout(() => {
+                seen.push(...(observer.takeRecords() as Candidate[]));
+                observer.disconnect();
+                resolve({
+                  at: seen.at(-1)?.startTime ?? -1,
+                  element: seen
+                    .map(
+                      (one) =>
+                        `${one.element?.tagName ?? "?"} "${(one.element?.textContent ?? "").slice(0, 30)}" at ${Math.round(one.startTime)} ms, size ${one.size ?? "?"}`,
+                    )
+                    .join("; then "),
+                });
+              }, 1_500);
+            };
+            requestAnimationFrame(() => requestAnimationFrame(settle));
           }),
       );
-      paints.push(paint.at);
-      element = paint.element;
+      if (paint.at > worst.paint) {
+        worst = { paint: paint.at, element: paint.element };
+      }
     } finally {
       await fresh.close();
     }
   }
-  return { paint: Math.max(...paints), usable: Math.max(...usables), element };
+  return { ...worst, usable: Math.max(...usables) };
 }
 
 const field = (on: Page, name: string) => on.locator(`#field-${name}`);
