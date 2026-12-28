@@ -5,13 +5,14 @@
 // cannot change a setting; the owner changes the agent's role and
 // removes them. One run, in order.
 
+import { AxeBuilder } from "@axe-core/playwright";
 import type { BrowserContext, Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { APP_ROLE, CROSS_ROLE } from "../../../packages/db/src/index.ts";
 import { createTestDatabase } from "../../../packages/db/test/harness.ts";
 import { ONLY_AN_OWNER } from "../lib/setup-messages.ts";
 import { INVITED, INVITED_NOW, OWNERS_ONLY, REMOVED, ROLE_CHANGED } from "../lib/users-messages.ts";
-import { accept, type Real, signIn, startReal } from "./real.ts";
+import { accept, paintOf, type Real, signIn, startReal } from "./real.ts";
 
 const OWNER = "owner@example.com";
 const AGENT = "agent@example.com";
@@ -232,4 +233,37 @@ describe("the owner changes and removes (US-D7, 3 and 6)", () => {
     );
     expect(new URL(agent.url()).pathname).toBe("/sign-in");
   });
+});
+
+describe("the same checks as every page (NFR-U2, U3, P4)", () => {
+  test("the owner's page of users, with an invitation waiting on it: the accessibility rules find nothing, and at 360 pixels nothing scrolls sideways", async () => {
+    await openUsers(owner);
+    await owner.locator("#field-email").fill("second@example.com");
+    await owner.locator('[data-form="invite"]').getByRole("button", { name: "Invite" }).click();
+    await expect.poll(() => rows(owner).count()).toBe(2);
+    await owner.setViewportSize({ width: 360, height: 900 });
+    const found = await new AxeBuilder({ page: owner }).analyze();
+    expect(found.violations.map((one) => one.id)).toEqual([]);
+    expect(found.passes.length).toBeGreaterThan(0);
+    const sizes = await owner.evaluate(() => [
+      document.documentElement.scrollWidth,
+      document.documentElement.clientWidth,
+    ]);
+    expect(sizes[0]).toBeLessThanOrEqual(sizes[1] as number);
+    expect(sizes[1]).toBe(360);
+  });
+
+  test("NFR-P4: on a slow line and a slow processor the users page's largest paint comes within 3 seconds; the time until its list is there is recorded", async () => {
+    const measured = await paintOf(
+      real.browser,
+      `${real.origin}/users`,
+      '[data-region="people"][data-state="here"]',
+      await owners.cookies(),
+    );
+    console.info(
+      `NFR-P4, worst of five: /users paint ${Math.round(measured.paint)} ms (${measured.element}), list there ${Math.round(measured.usable)} ms`,
+    );
+    expect(measured.paint).toBeGreaterThan(0);
+    expect(measured.paint).toBeLessThanOrEqual(3_000);
+  }, 180_000);
 });

@@ -1553,6 +1553,14 @@ M0 Inception met its exit criteria on 2026-11-16; see
   browser case exists. The token is an argument of one call and is
   put in that request's body; the file keeps and returns nothing of
   it.
+- **M4 unit U18's exit case is run whole** (#52). The two journeys
+  against the real API now also measure the paint time on `/setup` and
+  `/users` (NFR-P4), and run the accessibility pass and 360 pixels on
+  the users page too. On the machine they were written on: `/setup`
+  1,232 ms, `/users` 2,916 ms of 3,000 allowed, the second being the
+  list's heading, drawn only after the session is known. **U18 is
+  built on decisions row 77, which the maintainer has not answered;**
+  nothing else of its exit case is open.
 - **A browser case of the setup page timed out twice in CI, and the
   cause is not found** (#447). Two different cases of
   `setup.browser.test.ts`, on two runs of #444, which changes nothing

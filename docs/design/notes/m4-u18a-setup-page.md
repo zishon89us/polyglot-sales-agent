@@ -542,9 +542,15 @@ password, signs in and sets the business up.
   account is required; and an agent's first page offers "Set up your
   business", which leads to a page they can only read. Both are the
   maintainer's to decide.
+- **The paint time (NFR-P4)** is measured at the end of the run as
+  the sign-in pages' journey measures it: five loads on "Fast 3G" and
+  a processor slowed four times, the worst taken, held to 3 seconds.
+  On the machine it was written on: 1,232 ms, **and the largest paint
+  is the page's heading, which the server sends.** The settings were
+  there after 3,751 ms, which is recorded and held to nothing: the
+  requirement is of the largest paint.
 - **Not run:** S3 (WhatsApp not reached) and S4 (an agent; the users
-  page's journey has it); the paint time; the accessibility pass in
-  the state of S2. S9 does not read the bodies of answers. A failure
+  page's journey has it); the accessibility pass in the state of S2. S9 does not read the bodies of answers. A failure
   early in the file makes the later cases fail too, each after its own
   wait.
 

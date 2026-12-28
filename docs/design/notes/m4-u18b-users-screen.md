@@ -358,8 +358,17 @@ browser, each in a context of their own with cookies of its own. It is the plan'
   press.
 - **Not run:** taking back an invitation and then opening its link;
   "Send a new link"; an owner removing themselves; the limits on
-  invitations; the accessibility pass and the paint time (the pass
-  runs on this page with the API's answers given by the test).
+  invitations.
+- **The same three checks** are run at the end, on the owner's page
+  with an invitation waiting on it: the accessibility pass, 360
+  pixels, and the paint time (NFR-P4), measured as the sign-in pages'
+  journey measures it. On the machine it was written on the largest
+  paint came at 2,916 ms of the 3,000 allowed, **and it is the list's
+  heading, which is drawn only once the API has said who is signed
+  in**; the list was there after 3,677 ms. That machine measured the
+  first page at 3,068 ms the day before, where CI measured 1,192 ms,
+  so CI's figure is expected well under; the margin here is thin all
+  the same, and a slower machine fails it.
 
 ## 10. The design review's findings, answered
 

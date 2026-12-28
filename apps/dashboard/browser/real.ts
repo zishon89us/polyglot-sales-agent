@@ -214,6 +214,66 @@ export async function startReal(database: OnDatabase): Promise<Real> {
   }
 }
 
+/** What a signed-in browser holds: Playwright's own shape of a cookie. */
+type Cookies = Parameters<Awaited<ReturnType<Browser["newContext"]>>["addCookies"]>[0];
+
+/**
+ * NFR-P4, as the sign-in pages' journey measures it (its case J10): a
+ * page loaded five times, each in a context of its own with nothing
+ * kept, on the tooling's "Fast 3G" and a processor slowed four times.
+ * Gives the worst largest paint, the worst time until `usable` is on
+ * the page, and what the largest paint was of.
+ */
+export async function paintOf(
+  browser: Browser,
+  address: string,
+  usable: string,
+  cookies: Cookies,
+): Promise<{ paint: number; usable: number; element: string }> {
+  const paints: number[] = [];
+  const usables: number[] = [];
+  let element = "";
+  for (let load = 0; load < 5; load += 1) {
+    const fresh = await browser.newContext({ viewport: { width: 360, height: 640 } });
+    try {
+      await fresh.addCookies(cookies);
+      const tab = await fresh.newPage();
+      const client = await fresh.newCDPSession(tab);
+      await client.send("Network.enable");
+      await client.send("Network.setCacheDisabled", { cacheDisabled: true });
+      await client.send("Network.emulateNetworkConditions", {
+        offline: false,
+        latency: 562.5,
+        downloadThroughput: (1.44 * 1024 * 1024) / 8,
+        uploadThroughput: (675 * 1024) / 8,
+      });
+      await client.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+      await tab.goto(address, { waitUntil: "commit" });
+      await tab.waitForSelector(usable, { timeout: 30_000 });
+      usables.push(await tab.evaluate(() => performance.now()));
+      const paint = await tab.evaluate(
+        () =>
+          new Promise<{ at: number; element: string }>((resolve) => {
+            new PerformanceObserver((list) => {
+              const last = list.getEntries().at(-1) as
+                | (PerformanceEntry & { element?: Element })
+                | undefined;
+              resolve({
+                at: last?.startTime ?? -1,
+                element: `${last?.element?.tagName ?? "?"}: ${(last?.element?.textContent ?? "").slice(0, 40)}`,
+              });
+            }).observe({ type: "largest-contentful-paint", buffered: true });
+          }),
+      );
+      paints.push(paint.at);
+      element = paint.element;
+    } finally {
+      await fresh.close();
+    }
+  }
+  return { paint: Math.max(...paints), usable: Math.max(...usables), element };
+}
+
 const field = (on: Page, name: string) => on.locator(`#field-${name}`);
 const ready = (on: Page) => on.waitForSelector('button[type="submit"]:not([disabled])');
 

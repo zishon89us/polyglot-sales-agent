@@ -24,7 +24,7 @@ import {
   SAVED,
   warningSentences,
 } from "../lib/setup-messages.ts";
-import { accept, DEMO_TOKEN, type Real, signIn, startReal, WRONG_TOKEN } from "./real.ts";
+import { accept, DEMO_TOKEN, paintOf, type Real, signIn, startReal, WRONG_TOKEN } from "./real.ts";
 
 const OWNER = "owner@example.com";
 const PASSWORD = "local-only owner words";
@@ -318,4 +318,18 @@ describe("over the whole run", () => {
     ]);
     expect(sizes[0]).toBeLessThanOrEqual(sizes[1] as number);
   });
+
+  test("NFR-P4: on a slow line and a slow processor the setup page's largest paint comes within 3 seconds; the time until its settings are there is recorded", async () => {
+    const measured = await paintOf(
+      real.browser,
+      `${real.origin}/setup`,
+      '[data-region="settings"][data-state="here"]',
+      await context.cookies(),
+    );
+    console.info(
+      `NFR-P4, worst of five: /setup paint ${Math.round(measured.paint)} ms (${measured.element}), settings there ${Math.round(measured.usable)} ms`,
+    );
+    expect(measured.paint).toBeGreaterThan(0);
+    expect(measured.paint).toBeLessThanOrEqual(3_000);
+  }, 180_000);
 });
