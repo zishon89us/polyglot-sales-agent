@@ -1559,7 +1559,9 @@ M0 Inception met its exit criteria on 2026-11-16; see
   each locks. **Its design review found three rules that could not be
   built as written** (the 24-hour detachment against a hold, what a
   customer is told at their next message, the turn cap's count); the
-  note is revised, and a narrow review of those three is in the review
+  note is revised. A narrow review found one more (a session ending
+  on a handover staff had answered), and a third check found that
+  fixed with nothing High left; all three reports are in the review
   file. Eleven choices are decisions row 78, **not answered**; it also
   rests on rows 67 and 70, not answered either. The note now proposes
   that the routes are not served before unit U14. **No code.**
@@ -1567,10 +1569,10 @@ M0 Inception met its exit criteria on 2026-11-16; see
   two journeys against the real API now measure the paint time on
   `/setup` and `/users`, and run the accessibility pass and 360 pixels
   on the users page too. `/setup`: in CI the largest paint is of the
-  settings, 3,336 ms against 3,000 (locally 3,528 ms with no settings
+  settings, 3,336 and 3,412 ms against 3,000 (locally 3,528 ms with no settings
   saved, and the heading at 1.2 s with them saved: the fonts differ); its
   case records the figure and does not hold the limit. `/users`:
-  2,744 ms in CI, up to 2,940 ms locally, held to 3,000, by a thin
+  up to 2,776 ms in CI and 2,956 ms locally, held to 3,000, by a thin
   margin. **A first version of the measurement read too early and
   passed the setup page at 1.2 seconds; its review found that.** The
   sign-in pages' journey (J10) read that early way too; it now reads

@@ -34,6 +34,7 @@ import {
   WRONG_ORIGIN,
 } from "../lib/messages.ts";
 import { APP, environment, freePort, type Running, start } from "../test/process.ts";
+import { settledPaint } from "./real.ts";
 
 const ROOT = join(APP, "..", "..");
 const OWNER = "owner@example.com";
@@ -899,64 +900,47 @@ describe("every page: accessibility, a narrow screen, and speed", () => {
     const measure = async (path: string, usable: string, signedInAs: boolean) => {
       const paints: number[] = [];
       const usables: number[] = [];
+      const candidates: number[] = [];
       let element = "";
       for (let load = 0; load < 5; load += 1) {
         const fresh = await newContext();
-        if (signedInAs) {
-          await fresh.addCookies(cookies);
+        try {
+          if (signedInAs) {
+            await fresh.addCookies(cookies);
+          }
+          const tab = await fresh.newPage();
+          const client = await fresh.newCDPSession(tab);
+          await client.send("Network.enable");
+          await client.send("Network.setCacheDisabled", { cacheDisabled: true });
+          // The tooling's "Fast 3G".
+          await client.send("Network.emulateNetworkConditions", {
+            offline: false,
+            latency: 562.5,
+            downloadThroughput: (1.44 * 1024 * 1024) / 8,
+            uploadThroughput: (675 * 1024) / 8,
+          });
+          await client.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+          await tab.goto(`${origin}${path}`, { waitUntil: "commit" });
+          await tab.waitForSelector(usable, { timeout: 30_000 });
+          usables.push(await tab.evaluate(() => performance.now()));
+          // Read once the page is quiet, not at the moment `usable`
+          // appears: what `usable` brought is not painted yet then (#451).
+          const paint = await settledPaint(tab);
+          if (paint.at >= Math.max(-1, ...paints)) {
+            element = paint.element;
+          }
+          paints.push(paint.at);
+          candidates.push(paint.candidates);
+        } finally {
+          await fresh.close();
         }
-        const tab = await fresh.newPage();
-        const client = await fresh.newCDPSession(tab);
-        await client.send("Network.enable");
-        await client.send("Network.setCacheDisabled", { cacheDisabled: true });
-        // The tooling's "Fast 3G".
-        await client.send("Network.emulateNetworkConditions", {
-          offline: false,
-          latency: 562.5,
-          downloadThroughput: (1.44 * 1024 * 1024) / 8,
-          uploadThroughput: (675 * 1024) / 8,
-        });
-        await client.send("Emulation.setCPUThrottlingRate", { rate: 4 });
-        await tab.goto(`${origin}${path}`, { waitUntil: "commit" });
-        await tab.waitForSelector(usable, { timeout: 30_000 });
-        usables.push(await tab.evaluate(() => performance.now()));
-        // Read once the page has settled, not at the moment `usable`
-        // appears: what `usable` brought is not painted yet then, and a
-        // larger block among it was missed (#451).
-        const paint = await tab.evaluate(
-          () =>
-            new Promise<{ at: number; element: string }>((resolve) => {
-              const settle = () => {
-                type Candidate = PerformanceEntry & { element?: Element; size?: number };
-                const seen: Candidate[] = [];
-                const observer = new PerformanceObserver((list) => {
-                  seen.push(...(list.getEntries() as Candidate[]));
-                });
-                observer.observe({ type: "largest-contentful-paint", buffered: true });
-                setTimeout(() => {
-                  seen.push(...(observer.takeRecords() as Candidate[]));
-                  observer.disconnect();
-                  resolve({
-                    at: seen.at(-1)?.startTime ?? -1,
-                    element: seen
-                      .map(
-                        (one) =>
-                          `${one.element?.tagName ?? "?"} "${(one.element?.textContent ?? "").slice(0, 30)}" at ${Math.round(one.startTime)} ms, size ${one.size ?? "?"}`,
-                      )
-                      .join("; then "),
-                  });
-                }, 1_500);
-              };
-              requestAnimationFrame(() => requestAnimationFrame(settle));
-            }),
-        );
-        if (paint.at >= Math.max(-1, ...paints)) {
-          element = paint.element;
-        }
-        paints.push(paint.at);
-        await fresh.close();
       }
-      return { paint: Math.max(...paints), usable: Math.max(...usables), element };
+      return {
+        paint: Math.max(...paints),
+        usable: Math.max(...usables),
+        element,
+        candidates: Math.min(...candidates),
+      };
     };
 
     const signInPage = await measure("/sign-in", 'button[type="submit"]:not([disabled])', false);
@@ -964,8 +948,8 @@ describe("every page: accessibility, a narrow screen, and speed", () => {
     console.info(
       `NFR-P4, worst of five: /sign-in paint ${Math.round(signInPage.paint)} ms (${signInPage.element}), usable ${Math.round(signInPage.usable)} ms; / paint ${Math.round(home.paint)} ms (${home.element}), usable ${Math.round(home.usable)} ms`,
     );
-    expect(signInPage.paint).toBeGreaterThan(500);
-    expect(home.paint).toBeGreaterThan(500);
+    expect(signInPage.candidates).toBeGreaterThanOrEqual(1);
+    expect(home.candidates).toBeGreaterThanOrEqual(1);
     expect(signInPage.paint).toBeLessThanOrEqual(3_000);
     expect(home.paint).toBeLessThanOrEqual(3_000);
   }, 180_000);

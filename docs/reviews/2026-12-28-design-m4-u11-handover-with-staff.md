@@ -102,3 +102,129 @@ All paths are under `/tmp/review-u`. "Note" is `docs/design/notes/m4-u11-handove
 - The "users have no name" claim: I saw only the column grants in migration 0021 (`email`, `password_hash`, `role`, `removed_at`), not the table definition.
 - `m4-u10-users-of-a-tenant.md`, the route inventory, the #381 test itself, the audit function's columns, and the executable model `handover_machine.py`.
 - Nothing was run.
+
+---
+
+# Part B: the narrow review of E1, E2 and E3
+
+By a second independent subagent, read only, of the revised note
+(commit `docs(design): the handover note revised after its review`).
+Unedited. It found a new High finding, N1; the note's section 11
+answers N1 to N8, and Part C below is the check of N1's fix.
+
+# Narrow re-review: E1, E2, E3 of the handover-with-staff note (M4 U11)
+
+Read only; nothing was run. Paths are under `/tmp/review-u`. "Note" is `docs/design/notes/m4-u11-handover-with-staff.md`.
+
+| Id | Verdict |
+| --- | --- |
+| E1 | **Fixed, with a new problem** (N1 High, N2 to N4 Medium, N5 Low) |
+| E2 | **Fixed in the design** (N6, N7 Low) |
+| E3 | **Fixed in the design** (N8 Low) |
+
+## E1: the 24 hours and the session's end against a hold
+
+What is now sound:
+- Both statements that set `state = 'detached'` (`packages/db/src/handover.ts:289-295`, `packages/db/src/sessions.ts:94-98`) have a rule that clears the hold in the same statement (A13, note line 116), and both are in section 10 (note lines 240-242).
+- For a `waiting` handover, held or not, the new check is satisfied on both paths. The other state changes (the 14-day close at `handover.ts:183-188`, re-attachment at `212-221`) either act on an already unheld row or end in an attached state.
+- "Hold set but not in force" is defined: the check clears it and the 24 hours start then (A13). It can be built in the worker's transaction: `user_sessions` is readable by `psa_app` under the tenant's policy (`packages/db/migrations/0021_users.up.sql:114-119`).
+- No unending silence: a holder's dashboard sessions run out, the customer's next message then clears the hold, and 24 hours later the handover detaches.
+
+New findings:
+
+| Id | Sev | What is wrong | Evidence | What to change |
+| --- | --- | --- | --- | --- |
+| N1 | High | **A session ending on an `in-progress` handover has no buildable rule.** Three readings, and the two the note supports fail. (a) Section 4 as written, "→ detached": `answered_at` stays set in `detached`, so A14's new check fails inside `openSession`, and storing the customer's next message fails. (b) The code as it is: both detaching statements act only on `state = 'waiting'`, so the handover stays `in-progress`, held, on an ended session. The next trigger in the new session is "attached", sets `state = 'waiting'` with `answered_at` set, and the same check fails at a turn's end; the stale hold also moves to the new session. (c) The state machine, "→ `answered`": all checks pass, but section 2 says `answered` is not entered in this unit. Reachable once A7 is called (by this unit's own test, then by U14's real send). | Note lines 59, 87, 110, 117; `sessions.ts:94-98`; `handover.ts:211-221, 291-292`; `docs/design/state-machines.md:176, 193-195` | State the session-end rule for `in-progress`: either `answered` (hold cleared, `ended_at` set, `answered_at` kept), or `detached` with `answered_at` cleared and the machine changed. Widen both statements' `WHERE`. Add a test: in-progress, held, session ends, next message stored, next trigger. |
+| N2 | Medium | **The 24-hour check against `in-progress` is unstated.** `waitingHandover` returns both attached states, but `detachHandover` acts only on `waiting`. For an unheld `in-progress` handover over 24 hours old, `joinHandover` detaches nothing and returns "none". The turn then calls the model, and at its end finds the handover and stores no reply. Every customer message costs a model call and a counted turn for silence. Section 4 says "unheld `waiting`"; A13 says "an unheld one". | `packages/db/src/outbound.ts:597-609, 380-386`; `handover.ts:274-275, 291-292`; note lines 87, 116 | Say in A13 that the 24 hours apply to `waiting` only, and that `joinHandover` and the emergency path skip the check for `in-progress`. Add a test. |
+| N3 | Medium | **`hold_ended_at` is defined by meaning, not set on each path.** A6 (release) and A13's own check say so. A12 (removal), D4 (last session deleted; sign-in with none live) and an owner's release do not. If one path misses it, a handover attached over 24 hours ago is detached at the customer's next message and the assistant answers at once. No check can enforce it. | Note lines 72, 109, 115, 116 | List every path that ends a hold on an attached handover as setting `hold_ended_at`, or name one function all of them call. Add a test per path. |
+| N4 | Medium | **The emergency path is not in section 10's list.** A8's "therefore never detaches a held one" is true only if `raiseEmergency`'s own copy of the 24-hour test is changed. As built it tests `attachedAt` alone and calls `detachHandover`, which under A13 would clear the hold and re-attach unheld. Section 8's test would catch it; the list of changes would not prompt it. | `outbound.ts:1161-1171`; note lines 111, 240-243 | Add the emergency path to section 10 and state the shared rule once: held and in force; held and not in force; unheld from the later time. |
+| N5 | Low | A11 does not list a hold cleared by A13's check, or one replaced by a take, among audited events. | Note line 114 | Add them or say why not. |
+
+## E2: what the customer is told
+
+A9 is enough to build both places from. The rule sits inside `applyHandoverTrigger`, so every call site inherits it (`outbound.ts:390, 613, 1172, 1260, 1988`).
+
+- **Takeover, then button tap:** the tap's trigger is "added" and A9 tells there. The telling is stored with `created_at = at >= attached_at`, so `joinHandover`'s `live` query in the same transaction finds it and does not tell again (`outbound.ts:611-630`; `handover.ts:115-128`). Told once.
+- **Button tap, then takeover:** told at creation (`handover.ts:254-255`). A4 adds `staff`; a live telling exists, so nothing more. Told once.
+- **Model trigger absorbed by a staff-only handover:** told at the turn's end (`outbound.ts:387-401`); the next message finds it live. Told once.
+- **Staff-only hold, customer writes:** `joinHandover` must skip when the only reason is `staff`. A9 states it and section 8 has the test.
+- **Emergency:** unaffected. The emergency branch comes first in `applyHandoverTrigger` (`handover.ts:252-253`), its telling carries the handover's id and so counts as live, and `needsEmergency` in `joinHandover` is independent of the new rule. An urgent handover always has a non-staff reason (`0013` line 33-34).
+
+| Id | Sev | What is unclear | Evidence | What to change |
+| --- | --- | --- | --- | --- |
+| N6 | Low | A4 says "nothing is told", but A9's "also when a reason is added" read literally tells at a take that adds `staff` to a handover whose tellings all failed. Told once at most either way. | Note lines 107, 112 | Say whether adding `staff` is a reason added for A9. |
+| N7 | Low | A model trigger absorbed by a staff-only handover that is already `in-progress` tells "a person will reply" after a person has replied. `joinHandover` must also read the reasons after the tap's trigger, not from `waiting.reasons` read at line 597. | `outbound.ts:597, 613`; note line 112 | State both. |
+
+## E3: the turn cap
+
+`turnsOf` is read in exactly two places (`outbound.ts:118-119`, used at `208` and `905`), and D6 with section 10 covers both. `ai_traces` has three time columns (`packages/db/migrations/0009_traces.up.sql:12, 18, 21`): `created_at`, `turn_started_at` (the turn's) and `started_at` (the call's). The index `(tenant_id, session_id, started_at)` at line 81 serves a comparison on `started_at`. The rule is buildable.
+
+A turn across the hand-back cannot be miscounted by more than one. During a hold no model call is made (`joinHandover` returns before it), so the only straddling case is a turn begun before a takeover whose call starts after a hand-back seconds later. With `started_at` it is counted after, which is right, since its reply is stored. With `turn_started_at` it is left out.
+
+| Id | Sev | What is unclear | Evidence | What to change |
+| --- | --- | --- | --- | --- |
+| N8 | Low | D6 says "traces after it" without naming the column. `started_at` is the app's clock at millisecond precision (`packages/db/src/traces.ts:18, 48`); `turns_counted_from` would be the database's clock. A null value (never handed back) must count everything. | Note line 74 | Name `started_at`, strictly greater, null counts all. |
+
+## Not checked
+
+- `lease.ts` (whether `holdsLease` locks the conversation row), so the lock order of the new hold-clearing write inside `joinHandover` is taken on the note's word.
+- `signin.ts`: the expression for a session that has run out, and each place sessions are deleted.
+- `outbound.ts:1028-1037, 1232-1265, 1988`, read only as grep hits.
+- Whether a turn that spans a takeover and a hand-back within one model call stores its reply (it would; this is E9 and E6 territory).
+- Whether a contact can have two conversations; the note itself leaves this open.
+- E4 to E16, and anything outside these three areas.
+
+---
+
+# Part C: the check of N1's fix
+
+By a third independent subagent, read only, of the note after commit
+`docs(design): the handover note after the narrow review`. Unedited.
+The note's section 11 answers L1 to L4.
+
+# Re-check of N1 (M4 U11 handover note): read only, nothing run
+
+## Verdict
+
+**N1: fixed in the design.** I found no ordinary sequence in which a statement fails a constraint or leaves a state the note does not define. No new High finding; four Low ones below.
+
+All paths are under `/tmp/review-u`. "Note" is `docs/design/notes/m4-u11-handover-with-staff.md`.
+
+## Why the fix holds
+
+- **The rule now exists and matches the machine.** A13 (1) (note:117) sends `in-progress` to `answered` at a session's end, as `docs/design/state-machines.md:176` and `:193-195` say. Section 2 (note:59) says the state is entered here, section 4 (note:87) agrees, and a test is named (note:200-202).
+- **`answered` is closed for the unique index.** `handovers_one_open_for_a_contact` covers only `waiting`, `in-progress`, `detached`, `followed-up` (`packages/db/migrations/0013_handovers.up.sql:50-51`).
+- **`answered` with `ended_at` set and no `closed_reason` is allowed.** `handovers_closed_has_its_end` requires `ended_at` in `answered` (`0013:35-36`), and `closed_reason` is nullable with only a shape check (`0013:26`).
+- **Sessions end in exactly one place.** The only statement setting `sessions.ended_at` is `packages/db/src/sessions.ts:88`, inside `openSession`. The other grep hit, `packages/db/src/handover.ts:185`, is `handovers.ended_at`.
+- **`detachHandover` is called only by the two 24-hour paths** (`packages/db/src/outbound.ts:607`, `:1169`). A13 (2) limits those to `waiting`, so its `WHERE state = 'waiting'` (`handover.ts:291-292`) stays correct.
+
+## The walks
+
+| Sequence | Result |
+| --- | --- |
+| `in-progress`, held → session ends | `sessions.ts:94-98`, widened per A13 (1): `answered`, `ended_at` set, `answered_at` kept, hold cleared. Passes both A14 checks and `0013:31-32`, `:35-36`, provided `session_id` is nulled (L1). |
+| → customer's next message stored | `sessionFor` gets `undefined` and inserts a new session (`sessions.ts:128-142`). No handover is attached, so the assistant answers. |
+| → next trigger | The select at `handover.ts:176` does not see `answered`, so a new `waiting` row is inserted (`handover.ts:197-204`) with no hold and no `answered_at`. The index permits it. |
+| `in-progress` → hand-back (A5, note:109) | `handed-back` with `answered_at` kept and the hold ended. Passes, provided `ended_at` is set (L1). |
+| `waiting` → hand-back | `closed-unanswered` with no `answered_at`. Passes. |
+| `in-progress`, unheld, over 24 h → customer message | A13 (2): skipped, stays `in-progress`, no model call. Defined. Silence lasts until staff take and hand back, or the customer is quiet for 24 hours; that is the machine's own rule (`state-machines.md:169`, `:176`), not silence nobody can end. |
+| `waiting`, held → session ends | `detached`, `session_id` null, hold cleared in the same statement, `answered_at` null. Passes. A later trigger re-attaches a row with no hold and no `answered_at` (`handover.ts:212-221`), and the 14-day close acts on the same kind of row (`handover.ts:183-188`). |
+| Session over by time but not yet touched, staff act first | Hand-back gives `handed-back`. A take that looks for an active session runs `openSession`, which applies A13 (1), and then finds no open handover and no session, so it is refused `no-active-session` (A3). Defined. |
+
+## New findings (all Low)
+
+| Id | What | Evidence | Change |
+| --- | --- | --- | --- |
+| L1 | A13 (1) does not say `session_id` becomes null for `answered`, nor which time `ended_at` takes (the session's end or when it was noticed). A5 does not say `ended_at` is set. Both are forced by existing checks, so a builder would hit them at once, but the note should state them. | Note:117, :109; `0013:31-32`, `:35-36`; `sessions.ts:95` uses `s.ended_at` for `detached_at` | Add "`session_id` null, `ended_at` = the session's `ended_at`" to A13 (1), and "`ended_at` set" to A5. |
+| L2 | A14's claim that the re-attachment acts only on rows with no hold and no `answered_at` is not true of the statement itself. `handover.ts:211-221` sets `state = 'waiting'` for any open row whose session differs, `in-progress` included, which would fail the `answered_at` check and carry a hold across. It is safe only because of two facts the note does not state: one conversation per contact, and every trigger runs after `openSession` in its transaction. | `handover.ts:211, 215`; `packages/db/migrations/0001_core_tables.up.sql:87`; `outbound.ts:336/390, 1153/1172, 1221/1260, 1986/1988` | State both premises in A14, or restrict the attach branch to `detached` and `followed-up`. The note's open question at :302-305 (two conversations) looks answered by `0001:87`. |
+| L3 | A6 says a released handover "when its session ends is `detached` like any other". That is true only for `waiting`; a released `in-progress` one becomes `answered` under A13 (1). | Note:110 against :117 | Reword A6. |
+| L4 | A hold cleared by a session's end does not go through A13 (3)'s function, so it sets no `hold_ended_at` and writes no audit entry. This is consistent with the note's wording ("stays attached") but is not said outright, and A11 lists no such entry. | Note:115, :117 | Say it is intended, or add the entry. |
+
+## Not checked
+
+- The bodies in `outbound.ts`: I saw only grep hits. That `openSession` precedes the trigger at `:613` in the same transaction, and that a turn's session is always the open one when its trigger is applied, are inferred from call order.
+- That the `UNIQUE (tenant_id, contact_id)` at `0001:87` belongs to `conversations`: inferred from its position between the contacts and messages tables, not read.
+- Migration 0028 and the exact text of the two new checks: they do not exist yet. In particular, whether the hold check also covers `held_at` and `hold_ended_at`.
+- Contact deletion (`state-machines.md:181`), the follow-up states, and U12/U14/U16 paths.
+- Concurrency and lock order, the emergency path's body, sign-in and session deletion.
+- N2 to N8 and E1 to E16.
