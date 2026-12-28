@@ -4,7 +4,8 @@ Status: **proposed, revised after its design review**, 2026-12-28. The
 review is `docs/reviews/2026-12-28-design-m4-u11-handover-with-staff.md`;
 it found three rules that could not be built as first written, and
 section 11 answers each finding. Section 9 lists what the maintainer
-has not said yes to. **No code is built from this note yet.**
+has not said yes to. **Built so far:** the columns, their checks and
+what a session's end does (section 10, 1, in part).
 
 Requirements: US-C6, 7 (the hand-back) and 9 (for the reason `staff`);
 US-D3, 2, 4 and 5, and 3 in part (the record refuses a second holder;
@@ -116,6 +117,7 @@ detached is held.
 | A12 | **A removed holder** (US-D7, 4): the removal's transaction sets every handover that user holds unheld. Their handovers stay as they are, attached, on the waiting list. It takes no conversation's lock (section 7). **A take that began before the removal cannot leave a hold by a removed user:** A1's share lock on the asker's row waits for the removal or makes the removal wait, and after a removal the take is refused |
 | A13 | **Ending a session, the 24 hours, and the hold.** (1) **A session's end:** a `waiting` handover attached to it becomes `detached`, as M3 built; **an `in-progress` one becomes `answered`,** with `session_id` null, `ended_at` the session's own end and `answered_at` kept, as the state machines say (M3's statement touched only `waiting`, since `in-progress` could not exist). Both clear the hold in the same statement; since the handover does not stay attached, this is not (3)'s function: it sets no `hold_ended_at` and writes no audit entry, on purpose. (2) **M3's 24 hours of silence apply to `waiting` only;** the two places that test them (the join of a customer's message, the emergency path) share one rule and skip it for `in-progress`, which stays the staff's until handed back or the session ends. For a `waiting` handover: held and in force, not detached; held and not in force, the hold is ended then and the 24 hours start; unheld, they count from the later of its attachment and `hold_ended_at`. (3) **One function ends a hold,** setting `held_by_user_id` to null and `hold_ended_at`, and writes the audit entry; every path that ends a hold on a handover that stays attached calls it: a release by the holder or an owner, the removal, the deleting of a last session, a sign-in with none live, the check of (2), and a take that replaces a hold not in force. So a hold lasts until its holder, an owner, the holder's sessions or the session's end ends it, and no shorter |
 | A14 | **H1 and H3 are held by the database as before** (the partial unique index; the check that a session is named exactly in the two attached states), and this unit adds: a hold only in the two attached states, by a check; `answered_at` set exactly in `in-progress`, `handed-back` and `answered`, by a check. **Every statement that changes a handover's state was read against both checks:** the two of A13 (1), the 14-day close (a `detached` row: no hold, no `answered_at`), A5, A7, and the re-attachment. **The re-attachment's statement is restricted to `detached` and `followed-up`:** as built it would set any open row of another session to `waiting`, an `in-progress` one included. That cannot happen today, since a contact has one conversation (migration 0001) and every trigger runs after the session was opened in its transaction, which ends an old session's handover first; the restriction makes it not depend on that |
+| A15 | **A turn in flight runs no tool after a takeover.** As built, the step that runs a tool checks the turn's lease and nothing else, so a turn whose model call returned after a takeover could still make a booking, and its reply, which would have told the customer, is then not stored (A1). The step that runs a tool therefore also checks, in its own transaction, whether the session has been handed over, and if so runs nothing and ends the turn as A1 does. (Found by reading the code after the reviews; it was the question they left open) |
 
 ## 6. The API
 
@@ -186,6 +188,8 @@ case, and the forgery check of every changing route.
   is answered by nobody and **the customer is sent nothing**. After a
   hand-back the next message is answered; **with a turn job queued
   across the hand-back,** the messages of the hold are not.
+- **A tool (A15):** a takeover between a turn's model call and its
+  tool: the tool is not run and nothing is booked.
 - **The hold:** each cell of section 4's table; an owner releasing an
   agent's; an agent refused another's; two sessions and a sign-out of
   one (kept); the last session deleted (cleared); a session run out
@@ -309,8 +313,8 @@ design, no new High finding, four Low.
 | L3 | Fixed: A6 |
 | L4 | Stated in A13 (1): intended |
 
-**All three reviews read the note and the code; none ran anything, and
-no code exists.** Not checked by any of them or by the author: whether
-a turn in flight can run a tool (a booking) after a takeover. **That
-is to be read in the code before the record is built,** and the note
-changed if it is so.
+**All three reviews read the note and the code; none ran anything.**
+The question they left open, whether a turn in flight can run a tool
+(a booking) after a takeover, was read in the code when the record was
+begun: **it can, as built.** Rule A15 is added for it, and no review
+has read A15.

@@ -424,6 +424,16 @@ mark the message of ours that told the customer; it is a system reply,
 never held back or discarded for a newer message. `reply_checks.outcome`
 may be `handed-over`.
 
+**Added in M4 unit U11** (migration 0028;
+`notes/m4-u11-handover-with-staff.md`): `held_by_user_id`, `held_at`,
+`hold_ended_at`, `answered_at`, and on `sessions`
+`turns_counted_from`. Three checks: a hold has its time; a hold only
+in `waiting` and `in-progress`; `answered_at` set exactly in
+`in-progress`, `handed-back` and `answered`. **Nothing takes a hold or
+answers yet.** What is built is what a session's end does: a `waiting`
+handover is detached, one that is `in-progress` becomes `answered`,
+and both lose their hold in the same statement.
+
 | Column | Notes |
 | --- | --- |
 | `contact_id`, `session_id` (nullable) | Attached to a session only in `waiting` and `in-progress` |

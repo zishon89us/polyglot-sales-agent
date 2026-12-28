@@ -89,11 +89,20 @@ export async function openSession(
     session.id,
   ]);
   // What ending a session does. Later units add to this one place.
-  // A handover attached to it is detached: the assistant answers the
-  // customer's next message, in a new session (US-C6, 8).
+  // A handover attached to it is no longer attached: the assistant
+  // answers the customer's next message, in a new session (US-C6, 8).
+  // One that nobody answered is detached and stays open; one that staff
+  // answered is over, as `answered`. A hold ends with the attachment,
+  // in the same statement (design note M4 U11, A13).
   await tx.query(
-    `UPDATE handovers h SET state = 'detached', session_id = NULL, detached_at = s.ended_at
-     FROM sessions s WHERE s.id = $1 AND h.session_id = s.id AND h.state = 'waiting'`,
+    `UPDATE handovers h
+     SET state = CASE h.state WHEN 'waiting' THEN 'detached' ELSE 'answered' END,
+         session_id = NULL,
+         detached_at = CASE h.state WHEN 'waiting' THEN s.ended_at ELSE h.detached_at END,
+         ended_at = CASE h.state WHEN 'waiting' THEN NULL ELSE s.ended_at END,
+         held_by_user_id = NULL, held_at = NULL
+     FROM sessions s
+     WHERE s.id = $1 AND h.session_id = s.id AND h.state IN ('waiting', 'in-progress')`,
     [session.id],
   );
   // Its customer messages nobody dealt with are over 24 hours old: the
