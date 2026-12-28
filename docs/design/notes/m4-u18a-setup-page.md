@@ -542,16 +542,26 @@ password, signs in and sets the business up.
   account is required; and an agent's first page offers "Set up your
   business", which leads to a page they can only read. Both are the
   maintainer's to decide.
-- **The paint time (NFR-P4)** is measured at the end of the run as
-  the sign-in pages' journey measures it: five loads on "Fast 3G" and
-  a processor slowed four times, the worst taken, held to 3 seconds.
-  On the machine it was written on: 1,232 ms, **and the largest paint
-  is the page's heading, which the server sends.** The settings were
-  there after 3,751 ms, which is recorded and held to nothing: the
-  requirement is of the largest paint.
+- **The paint time (NFR-P4) is measured at the end of the run, and
+  the setup page does not meet it** (#451). Five loads on "Fast 3G"
+  and a processor slowed four times, on a screen 360 by 640, the worst
+  taken. **In CI the largest paint is of the settings: 3,336 ms against
+  3,000.** On the machine this was written on it is the same with no
+  settings saved yet (a paragraph, 3,528 ms); with settings saved the
+  heading is the largest there (1,224 ms), the fonts being other than
+  CI's. Which block is largest depends on the machine; CI's is the
+  figure that counts. The heading, which
+  the server sends, is painted at about 1.2 seconds; the settings come
+  after three trips on the slow line, one after another. The case
+  records the figure and holds only that it is under 6 seconds. **The
+  first measurement gave the heading's time and passed:** it read the
+  largest paint when the settings appeared in the page, before they
+  were painted. It now waits a second and a half after that. The
+  sign-in pages' journey (J10) reads the first way and uses a wider
+  screen; its figures are not corrected here.
 - **Not run:** S3 (WhatsApp not reached) and S4 (an agent; the users
-  page's journey has it); the accessibility pass in the state of S2. S9 does not read the bodies of answers. A failure
-  early in the file makes the later cases fail too, each after its own
+  page's journey has it); the accessibility pass in the state of S2.
+  S9 does not read the bodies of answers. A failure early in the file makes the later cases fail too, each after its own
   wait.
 
 ## 11. The design review's findings, answered

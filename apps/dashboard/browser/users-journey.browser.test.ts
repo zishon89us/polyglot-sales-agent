@@ -235,7 +235,7 @@ describe("the owner changes and removes (US-D7, 3 and 6)", () => {
   });
 });
 
-describe("the same checks as every page (NFR-U2, U3, P4)", () => {
+describe("the checks of a main screen, held on this one too (NFR-U2, U3, P4)", () => {
   test("the owner's page of users, with an invitation waiting on it: the accessibility rules find nothing, and at 360 pixels nothing scrolls sideways", async () => {
     await openUsers(owner);
     await owner.locator("#field-email").fill("second@example.com");
@@ -244,7 +244,7 @@ describe("the same checks as every page (NFR-U2, U3, P4)", () => {
     await owner.setViewportSize({ width: 360, height: 900 });
     const found = await new AxeBuilder({ page: owner }).analyze();
     expect(found.violations.map((one) => one.id)).toEqual([]);
-    expect(found.passes.length).toBeGreaterThan(0);
+    expect(found.passes.length).toBeGreaterThan(5);
     const sizes = await owner.evaluate(() => [
       document.documentElement.scrollWidth,
       document.documentElement.clientWidth,
@@ -263,7 +263,7 @@ describe("the same checks as every page (NFR-U2, U3, P4)", () => {
     console.info(
       `NFR-P4, worst of five: /users paint ${Math.round(measured.paint)} ms (${measured.element}), list there ${Math.round(measured.usable)} ms`,
     );
-    expect(measured.paint).toBeGreaterThan(0);
+    expect(measured.paint).toBeGreaterThan(1_000);
     expect(measured.paint).toBeLessThanOrEqual(3_000);
   }, 180_000);
 });
