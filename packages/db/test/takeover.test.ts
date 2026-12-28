@@ -9,6 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest"
 import { applyHandoverTrigger } from "../src/handover.ts";
 import {
   APP_ROLE,
+  applyRateLimit,
   beginTurn,
   type Database,
   finishTurn,
@@ -90,12 +91,16 @@ beforeEach(async () => {
   );
 });
 
-/** A dashboard session of a user, made and last used at T0 + `ms`: live for an hour after. */
-async function signedIn(user: string, ms: number, of = tenant): Promise<void> {
+/**
+ * A dashboard session of a user, made and last used at T0 + `ms`: live for
+ * an hour after. `usedMs` is when it was last used, if later: it then
+ * lives an hour from that, and twelve hours from when it was made at most.
+ */
+async function signedIn(user: string, ms: number, of = tenant, usedMs = ms): Promise<void> {
   await administrator.query(
     `INSERT INTO user_sessions (tenant_id, user_id, session_id_hash, csrf_token, created_at, last_used_at)
-     VALUES ($1, $2, $3, $4, $5, $5)`,
-    [of, user, randomBytes(32), randomBytes(32), at(ms)],
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+    [of, user, randomBytes(32), randomBytes(32), at(ms), at(usedMs)],
   );
 }
 
@@ -345,6 +350,45 @@ describe("a second user (section 4)", () => {
     ]);
   });
 
+  test("a session used a minute ago but made twelve hours ago has run out: the hold is not in force; a moment before that it is", async () => {
+    // Made at 0, used throughout: it ends at twelve hours, to the millisecond.
+    await signedIn(first, 0, tenant, 12 * HOUR - MINUTE);
+    await signedIn(second, 11 * HOUR);
+    await arrives(0);
+    await take(first, MINUTE);
+    await arrives(11 * HOUR + 30 * MINUTE);
+    expect(await take(second, 12 * HOUR - 1)).toEqual({ kind: "not-holder" });
+    expect(await take(second, 12 * HOUR)).toMatchObject({ kind: "taken", made: "held" });
+  });
+
+  test("a session not used for an hour has run out at the hour, and not a moment before", async () => {
+    await signedIn(first, 0);
+    await signedIn(second, 30 * MINUTE);
+    await arrives(0);
+    await take(first, MINUTE);
+    expect(await take(second, HOUR - 1)).toEqual({ kind: "not-holder" });
+    expect(await take(second, HOUR)).toMatchObject({ kind: "taken", made: "held" });
+  });
+
+  test("a handover staff answered and nobody holds is taken, and stays answered", async () => {
+    await signedIn(first, 0);
+    await signedIn(second, 0);
+    await arrives(0);
+    await take(first, MINUTE);
+    await administrator.query(
+      "UPDATE handovers SET state = 'in-progress', answered_at = $1, held_by_user_id = NULL, held_at = NULL",
+      [at(2 * MINUTE)],
+    );
+    expect(await take(second, 3 * MINUTE)).toMatchObject({
+      kind: "taken",
+      made: "held",
+      told: null,
+    });
+    expect(await handovers()).toEqual([
+      { state: "in-progress", reasons: ["staff"], holder: second },
+    ]);
+  });
+
   test("two users taking at once: one handover, one holder, the other refused (H1)", async () => {
     await signedIn(first, 0);
     await signedIn(second, 0);
@@ -394,6 +438,28 @@ describe("a handover attached to no session (A3)", () => {
       { state: "detached", reasons: ["requested"], holder: null },
     ]);
     expect(await audits()).toEqual([]);
+  });
+
+  test("one that had the reason staff alone: a take attaches it and tells nothing; a customer's trigger attaches it and tells once", async () => {
+    await signedIn(first, 0);
+    await arrives(0);
+    await take(first, MINUTE);
+    await arrives(25 * HOUR);
+    expect(await handovers()).toEqual([{ state: "detached", reasons: ["staff"], holder: null }]);
+    await signedIn(first, 25 * HOUR);
+    expect(await take(first, 25 * HOUR + MINUTE)).toMatchObject({
+      kind: "taken",
+      made: "attached",
+      told: null,
+    });
+    expect(await sent()).toEqual([]);
+
+    await arrives(50 * HOUR + MINUTE);
+    expect((await handovers())[0]?.state).toBe("detached");
+    expect((await triggers("requested", 50 * HOUR + 2 * MINUTE)).told).toBe("handover");
+    await arrives(50 * HOUR + 3 * MINUTE);
+    expect(await joins(50 * HOUR + 4 * MINUTE)).toBe("handed-over");
+    expect(await sent()).toEqual([{ body: TOLD, status: "pending", class: "system-reply" }]);
   });
 
   test("one over 14 days old is closed and a new one made, for the reason staff alone", async () => {
@@ -451,6 +517,55 @@ describe("a turn in flight (A1, A15)", () => {
     );
     expect(end).toBe("handed-over");
     expect(await sent()).toEqual([]);
+    expect(
+      await one<number>(
+        "SELECT count(*)::int AS value FROM messages WHERE direction = 'inbound' AND handled_at IS NULL",
+      ),
+    ).toBe(0);
+  });
+
+  test("a takeover between the step that looks for a handover and the rate limit: no notice of a pause is sent, and the batch is dealt with", async () => {
+    await signedIn(first, 0);
+    await arrives(0);
+    const turn = await begin(MINUTE);
+    await take(first, MINUTE + 1_000);
+    const limited = await applyRateLimit(app, tenant, await conversation(), turn, idsOf(turn), {
+      notice: () => "Too many messages.",
+      batch: idsOf(turn),
+      starts: true,
+      now: at(MINUTE + 2_000),
+    });
+    expect(limited).toBe("handed-over");
+    expect(await sent()).toEqual([]);
+    expect(
+      await one<number>(
+        "SELECT count(*)::int AS value FROM messages WHERE direction = 'inbound' AND handled_at IS NULL",
+      ),
+    ).toBe(0);
+    expect(await one<string | null>("SELECT lease_token AS value FROM conversations")).toBeNull();
+  });
+
+  test("a take at once with a customer's message, and at once with a turn's end, many times: no deadlock, one handover, the asker holds it", async () => {
+    await signedIn(first, 0);
+    for (let run = 0; run < 6; run += 1) {
+      await administrator.query("TRUNCATE messages, conversations, contacts, jobs CASCADE");
+      await arrives(0);
+      const turn = await begin(MINUTE);
+      const id = await conversation();
+      const [, taken, end] = await Promise.all([
+        arrives(MINUTE + 500),
+        take(first, MINUTE + 1_000),
+        finishTurn(app, tenant, id, turn, idsOf(turn), "a reply", at(MINUTE + 1_000), {
+          turnId: TURN,
+          language: "ar",
+        }),
+      ]);
+      expect(taken).toMatchObject({ kind: "taken" });
+      expect(["stored", "handed-over", "newer-message"]).toContain(end);
+      expect(await handovers()).toEqual([{ state: "waiting", reasons: ["staff"], holder: first }]);
+      // Whatever the order, no reply of the assistant is left to be sent.
+      expect((await sent()).filter((row) => row.status === "pending")).toEqual([]);
+    }
   });
 
   test("a takeover between the model's answer and its tool: the tool is not run and the conversation is given up", async () => {
@@ -479,6 +594,35 @@ describe("a turn in flight (A1, A15)", () => {
     expect(ran).toBe(false);
     expect(await one<number>("SELECT count(*)::int AS value FROM tool_calls")).toBe(0);
     expect(await one<string | null>("SELECT lease_token AS value FROM conversations")).toBeNull();
+  });
+
+  test("the same when staff have answered the session", async () => {
+    await signedIn(first, 0);
+    await arrives(0);
+    const turn = await begin(MINUTE);
+    await take(first, MINUTE + 1_000);
+    await administrator.query("UPDATE handovers SET state = 'in-progress', answered_at = $1", [
+      at(MINUTE + 2_000),
+    ]);
+    let ran = false;
+    const result = await runTool(
+      app,
+      tenant,
+      {
+        conversationId: await conversation(),
+        token: turn.token,
+        sessionId: turn.sessionId,
+        turnId: TURN,
+        tool: "find_times",
+        arguments: {},
+      },
+      async () => {
+        ran = true;
+        return { outcome: "done", result: {} };
+      },
+    );
+    expect(result).toEqual({ kind: "lost-lease" });
+    expect(ran).toBe(false);
   });
 
   test("with no takeover the tool runs as before", async () => {
@@ -550,7 +694,7 @@ describe("the 24 hours of silence (A13, 2)", () => {
       tell,
       now: at(25 * HOUR + MINUTE),
     });
-    expect(raised).toMatchObject({ made: "added" });
+    expect(raised).toMatchObject({ made: "added", told: "emergency" });
     expect(await handovers()).toEqual([
       { state: "waiting", reasons: ["staff", "emergency"], holder: first },
     ]);

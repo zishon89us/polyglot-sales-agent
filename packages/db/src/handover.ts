@@ -269,6 +269,9 @@ export async function applyHandoverTrigger(
   } else if (made !== "added") {
     told = owes(reasons) ? "handover" : null;
   } else if (open?.state === "waiting" && !owes(open.reasons) && owes(reasons)) {
+    // Nothing tells for `staff` alone, so no telling of this attachment
+    // can be live here today; the look is kept so that the rule does not
+    // rest on that.
     told = (await toldThisAttachment(tx, id)) ? null : "handover";
   }
   if (told !== null) {
