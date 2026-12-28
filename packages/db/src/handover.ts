@@ -256,11 +256,20 @@ export async function applyHandoverTrigger(
       );
     }
   }
+  // "A person will reply" is owed for a reason other than `staff`: a
+  // takeover tells the customer nothing (design note M4 U11, A9; decisions
+  // row 70). It is owed when the session becomes handed over, and when
+  // such a reason is added to a handover that had `staff` alone and still
+  // waits for its first staff message, unless a telling of this
+  // attachment is live.
+  const owes = (list: readonly string[]): boolean => list.some((reason) => reason !== "staff");
   let told: HandoverResult["told"] = null;
   if (emergency && !(await emergencyToldLately(tx, trigger))) {
     told = "emergency";
   } else if (made !== "added") {
-    told = "handover";
+    told = owes(reasons) ? "handover" : null;
+  } else if (open?.state === "waiting" && !owes(open.reasons) && owes(reasons)) {
+    told = (await toldThisAttachment(tx, id)) ? null : "handover";
   }
   if (told !== null) {
     await tellCustomer(tx, trigger, id, told === "emergency");
@@ -268,25 +277,46 @@ export async function applyHandoverTrigger(
   return { handoverId: id, made, reasons, told };
 }
 
+/** Whether a telling of the handover's present attachment is waiting or reached the channel. */
+export async function toldThisAttachment(tx: Tx, handoverId: string): Promise<boolean> {
+  const live = await tx.query(
+    `SELECT 1 FROM messages m JOIN handovers h ON h.id = m.handover_id
+     WHERE h.id = $1 AND m.created_at >= h.attached_at
+       AND m.status IN ('pending', 'sending', 'sent', 'delivered', 'read')
+     LIMIT 1`,
+    [handoverId],
+  );
+  return live.rowCount > 0;
+}
+
 /** The handover a session is handed over by, if it is. */
 export async function waitingHandover(
   tx: Tx,
   sessionId: string,
-): Promise<{ id: string; reasons: string[]; attachedAt: string; urgent: boolean } | undefined> {
+): Promise<
+  { id: string; state: string; reasons: string[]; attachedAt: string; urgent: boolean } | undefined
+> {
   const found = await tx.query<{
     id: string;
+    state: string;
     reasons: string[];
     attached_at: string;
     urgent: boolean;
   }>(
-    `SELECT id, reasons, attached_at::text, urgent FROM handovers
+    `SELECT id, state, reasons, attached_at::text, urgent FROM handovers
      WHERE session_id = $1 AND state IN ('waiting', 'in-progress') FOR UPDATE`,
     [sessionId],
   );
   const row = found.rows[0];
   return row === undefined
     ? undefined
-    : { id: row.id, reasons: row.reasons, attachedAt: row.attached_at, urgent: row.urgent };
+    : {
+        id: row.id,
+        state: row.state,
+        reasons: row.reasons,
+        attachedAt: row.attached_at,
+        urgent: row.urgent,
+      };
 }
 
 /**

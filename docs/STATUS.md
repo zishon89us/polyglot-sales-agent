@@ -1553,8 +1553,21 @@ M0 Inception met its exit criteria on 2026-11-16; see
   browser case exists. The token is an argument of one call and is
   put in that request's body; the file keeps and returns nothing of
   it.
-- **M4 unit U11's columns are built, and nothing fills them yet**
-  (migration 0028): who holds a handover and since when, when a hold
+- **A staff user can take a conversation over, in the database only**
+  (`takeOver`; design note M4 U11, A1 to A4, A9, A13, A15). No route
+  serves it and no screen reaches it. The session is handed over for
+  the reason `staff` and held by the asker; an assistant reply that
+  waited is discarded; the customer is told nothing, also when they
+  write during the hold, and is told once if another reason is added.
+  A second user is refused while the holder is signed in, and takes it
+  once the holder's sessions have run out. A held handover is not
+  detached by the 24 hours; a turn in flight stores no reply and runs
+  no tool after a takeover. **Not built: releasing and handing back,
+  so a conversation taken over stays the staff's until its session
+  ends; the holder's removal and sign-out; the retry of a reply that
+  was being sent.** Built on decisions row 78, not answered.
+- **M4 unit U11's columns are built** (migration 0028; the item above
+  fills three of them): who holds a handover and since when, when a hold
   last ended, when staff answered, and on a session where its turn cap
   counts from. The table refuses a hold on a handover attached to no
   session and an answer out of its states. A session's end now ends a
