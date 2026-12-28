@@ -157,6 +157,11 @@ export type TakeOver =
  * transaction: the asker's own row, then the contact, the conversation
  * and the handover. It neither takes nor waits for the conversation's
  * lease: a turn in flight finds the handover where it ends.
+ *
+ * The asker is a user of the tenant who is not removed; that they are
+ * signed in is the caller's to have checked (a route's guard), and is
+ * not looked at here. So the asker's own hold is answered `already`
+ * whether or not it was in force a moment ago: asking is being there.
  */
 export function takeOver(
   app: Database,

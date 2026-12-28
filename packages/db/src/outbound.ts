@@ -776,12 +776,24 @@ export function applyRateLimit(
     readonly starts: boolean;
     readonly now?: Date;
   },
-): Promise<"free" | "paused" | "pause-started" | "lost-lease" | "session-over"> {
+): Promise<"free" | "paused" | "pause-started" | "handed-over" | "lost-lease" | "session-over"> {
   return withTenant(poolOf(app), tenantId, async (tx) => {
     if (!(await holdsLease(tx, conversationId, turn.token))) {
       return "lost-lease";
     }
     const at = await stamp(tx, given.now);
+    if ((await waitingHandover(tx, turn.sessionId)) !== undefined) {
+      // Staff took the session over since step 10 looked: the customer is
+      // sent no notice of a pause in it, and the batch is theirs to read
+      // (M4 U11, A1).
+      await tx.query(
+        `UPDATE messages SET handled_at = $2::timestamptz
+         WHERE id = ANY($1::uuid[]) AND direction = 'inbound' AND handled_at IS NULL`,
+        [handled, at],
+      );
+      await releaseLease(tx, conversationId, turn.token);
+      return "handed-over";
+    }
     const drop = async (): Promise<void> => {
       await tx.query(
         `UPDATE messages SET handled_at = $2::timestamptz, rate_paused = true

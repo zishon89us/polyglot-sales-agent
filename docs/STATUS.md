@@ -1574,8 +1574,13 @@ M0 Inception met its exit criteria on 2026-11-16; see
   write during the hold, and is told once if another reason is added.
   A second user is refused while the holder is signed in, and takes it
   once the holder's sessions have run out. A held handover is not
-  detached by the 24 hours; a turn in flight stores no reply and runs
-  no tool after a takeover. Built on decisions row 78, not answered.
+  detached by the 24 hours; a turn in flight stores no reply, sends no
+  notice of a pause and runs no tool after a takeover. **Not built:
+  the holder's removal, sign-out and sign-in (a hold that lapsed is in
+  force again if its holder signs in before anybody takes it); the
+  retry of a reply that was being sent.** The function does not check
+  that the asker is signed in: the route will. Built on decisions row
+  78, not answered.
 - **M4 unit U11's columns are built** (migration 0028; the item above
   fills three of them): who holds a handover and since when, when a hold
   last ended, when staff answered, and on a session where its turn cap
