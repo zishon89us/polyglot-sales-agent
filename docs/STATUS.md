@@ -1559,7 +1559,9 @@ M0 Inception met its exit criteria on 2026-11-16; see
   each locks. **Its design review found three rules that could not be
   built as written** (the 24-hour detachment against a hold, what a
   customer is told at their next message, the turn cap's count); the
-  note is revised, and a narrow review of those three is in the review
+  note is revised. A narrow review found one more (a session ending
+  on a handover staff had answered), and a third check found that
+  fixed with nothing High left; all three reports are in the review
   file. Eleven choices are decisions row 78, **not answered**; it also
   rests on rows 67 and 70, not answered either. The note now proposes
   that the routes are not served before unit U14. **No code.**

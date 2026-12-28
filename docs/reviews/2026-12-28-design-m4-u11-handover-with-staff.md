@@ -173,3 +173,58 @@ A turn across the hand-back cannot be miscounted by more than one. During a hold
 - Whether a turn that spans a takeover and a hand-back within one model call stores its reply (it would; this is E9 and E6 territory).
 - Whether a contact can have two conversations; the note itself leaves this open.
 - E4 to E16, and anything outside these three areas.
+
+---
+
+# Part C: the check of N1's fix
+
+By a third independent subagent, read only, of the note after commit
+`docs(design): the handover note after the narrow review`. Unedited.
+The note's section 11 answers L1 to L4.
+
+# Re-check of N1 (M4 U11 handover note): read only, nothing run
+
+## Verdict
+
+**N1: fixed in the design.** I found no ordinary sequence in which a statement fails a constraint or leaves a state the note does not define. No new High finding; four Low ones below.
+
+All paths are under `/tmp/review-u`. "Note" is `docs/design/notes/m4-u11-handover-with-staff.md`.
+
+## Why the fix holds
+
+- **The rule now exists and matches the machine.** A13 (1) (note:117) sends `in-progress` to `answered` at a session's end, as `docs/design/state-machines.md:176` and `:193-195` say. Section 2 (note:59) says the state is entered here, section 4 (note:87) agrees, and a test is named (note:200-202).
+- **`answered` is closed for the unique index.** `handovers_one_open_for_a_contact` covers only `waiting`, `in-progress`, `detached`, `followed-up` (`packages/db/migrations/0013_handovers.up.sql:50-51`).
+- **`answered` with `ended_at` set and no `closed_reason` is allowed.** `handovers_closed_has_its_end` requires `ended_at` in `answered` (`0013:35-36`), and `closed_reason` is nullable with only a shape check (`0013:26`).
+- **Sessions end in exactly one place.** The only statement setting `sessions.ended_at` is `packages/db/src/sessions.ts:88`, inside `openSession`. The other grep hit, `packages/db/src/handover.ts:185`, is `handovers.ended_at`.
+- **`detachHandover` is called only by the two 24-hour paths** (`packages/db/src/outbound.ts:607`, `:1169`). A13 (2) limits those to `waiting`, so its `WHERE state = 'waiting'` (`handover.ts:291-292`) stays correct.
+
+## The walks
+
+| Sequence | Result |
+| --- | --- |
+| `in-progress`, held → session ends | `sessions.ts:94-98`, widened per A13 (1): `answered`, `ended_at` set, `answered_at` kept, hold cleared. Passes both A14 checks and `0013:31-32`, `:35-36`, provided `session_id` is nulled (L1). |
+| → customer's next message stored | `sessionFor` gets `undefined` and inserts a new session (`sessions.ts:128-142`). No handover is attached, so the assistant answers. |
+| → next trigger | The select at `handover.ts:176` does not see `answered`, so a new `waiting` row is inserted (`handover.ts:197-204`) with no hold and no `answered_at`. The index permits it. |
+| `in-progress` → hand-back (A5, note:109) | `handed-back` with `answered_at` kept and the hold ended. Passes, provided `ended_at` is set (L1). |
+| `waiting` → hand-back | `closed-unanswered` with no `answered_at`. Passes. |
+| `in-progress`, unheld, over 24 h → customer message | A13 (2): skipped, stays `in-progress`, no model call. Defined. Silence lasts until staff take and hand back, or the customer is quiet for 24 hours; that is the machine's own rule (`state-machines.md:169`, `:176`), not silence nobody can end. |
+| `waiting`, held → session ends | `detached`, `session_id` null, hold cleared in the same statement, `answered_at` null. Passes. A later trigger re-attaches a row with no hold and no `answered_at` (`handover.ts:212-221`), and the 14-day close acts on the same kind of row (`handover.ts:183-188`). |
+| Session over by time but not yet touched, staff act first | Hand-back gives `handed-back`. A take that looks for an active session runs `openSession`, which applies A13 (1), and then finds no open handover and no session, so it is refused `no-active-session` (A3). Defined. |
+
+## New findings (all Low)
+
+| Id | What | Evidence | Change |
+| --- | --- | --- | --- |
+| L1 | A13 (1) does not say `session_id` becomes null for `answered`, nor which time `ended_at` takes (the session's end or when it was noticed). A5 does not say `ended_at` is set. Both are forced by existing checks, so a builder would hit them at once, but the note should state them. | Note:117, :109; `0013:31-32`, `:35-36`; `sessions.ts:95` uses `s.ended_at` for `detached_at` | Add "`session_id` null, `ended_at` = the session's `ended_at`" to A13 (1), and "`ended_at` set" to A5. |
+| L2 | A14's claim that the re-attachment acts only on rows with no hold and no `answered_at` is not true of the statement itself. `handover.ts:211-221` sets `state = 'waiting'` for any open row whose session differs, `in-progress` included, which would fail the `answered_at` check and carry a hold across. It is safe only because of two facts the note does not state: one conversation per contact, and every trigger runs after `openSession` in its transaction. | `handover.ts:211, 215`; `packages/db/migrations/0001_core_tables.up.sql:87`; `outbound.ts:336/390, 1153/1172, 1221/1260, 1986/1988` | State both premises in A14, or restrict the attach branch to `detached` and `followed-up`. The note's open question at :302-305 (two conversations) looks answered by `0001:87`. |
+| L3 | A6 says a released handover "when its session ends is `detached` like any other". That is true only for `waiting`; a released `in-progress` one becomes `answered` under A13 (1). | Note:110 against :117 | Reword A6. |
+| L4 | A hold cleared by a session's end does not go through A13 (3)'s function, so it sets no `hold_ended_at` and writes no audit entry. This is consistent with the note's wording ("stays attached") but is not said outright, and A11 lists no such entry. | Note:115, :117 | Say it is intended, or add the entry. |
+
+## Not checked
+
+- The bodies in `outbound.ts`: I saw only grep hits. That `openSession` precedes the trigger at `:613` in the same transaction, and that a turn's session is always the open one when its trigger is applied, are inferred from call order.
+- That the `UNIQUE (tenant_id, contact_id)` at `0001:87` belongs to `conversations`: inferred from its position between the contacts and messages tables, not read.
+- Migration 0028 and the exact text of the two new checks: they do not exist yet. In particular, whether the hold check also covers `held_at` and `hold_ended_at`.
+- Contact deletion (`state-machines.md:181`), the follow-up states, and U12/U14/U16 paths.
+- Concurrency and lock order, the emergency path's body, sign-in and session deletion.
+- N2 to N8 and E1 to E16.
