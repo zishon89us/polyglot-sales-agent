@@ -146,7 +146,9 @@ describe("the migration runner, against PostgreSQL", () => {
         expect(await schemaFingerprint(client), `down from ${applied + 1}`).toBe(level[applied]);
       }
     }
-  });
+    // Three steps for every migration there is, so it grows with each one
+    // added: with 27 it passed the default 5 seconds once in CI.
+  }, 30_000);
 
   test("a migration that fails part-way leaves nothing behind and is not recorded", async () => {
     const next = String(project.length + 1).padStart(4, "0");
