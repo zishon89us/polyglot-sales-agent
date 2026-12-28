@@ -276,3 +276,41 @@ None found.
 | E2 | Not changed, and stated in the note's A1: a wish to stop that only the model read in such a turn is not applied, as it is not in a session handed over while the turn ran. A STOP by keyword or button is applied as before |
 | E3 | Not done: no test of the rule in the fallback of a failed turn or the reply to an unreadable message |
 | E4, E5 | Not changed |
+
+---
+
+# Part D: the check of E1's fix
+
+By a fourth independent subagent, read only. Unedited. No High
+finding; its two Low ones are not acted on.
+
+## E1: fixed
+
+**(1) Closed.** In begin → take → hand-back → finishTurn with `reasons` containing `emergency`:
+- `packages/db/src/outbound.ts:391-395`: `emergency` is true, so `!emergency && handedBackSince(...)` short-circuits; the first clause is false because `handover !== undefined`. The "handed-over" branch is skipped.
+- `outbound.ts:402-424` runs `applyHandoverTrigger`. With no open handover (`packages/db/src/handover.ts:194-206`) it inserts a new `waiting` handover with `urgent = true`, enqueues the staff notice (`:231-240`), and tells the customer the emergency text (`:267-268`, `:277-278`).
+- The one exception is the existing rule at `handover.ts:139-152`: no second emergency text if one is pending or was sent within the hour.
+
+**(2) The guard opens nothing.**
+- **Second take after the hand-back:** the same branch runs. `applyHandoverTrigger` finds the staff's open handover (`handover.ts:207-229`), merges `emergency` into its reasons and sets `urgent`, with the notice and the emergency text as above. That is the right result.
+- **`emergency` with a `reply`:** impossible; `outbound.ts:378-382` throws first. The path stores no assistant reply.
+- **Batch and lease:** the emergency path still calls `markHandled()` and `releaseLease` (`outbound.ts:421-422`).
+
+**(3) Test** (`packages/db/test/hand-back.test.ts:454-490`).
+- Without the guard, the emergency half fails at `:478` (it would get "handed-over", not "stored"), and at `:479` and `:484`.
+- The `requested` half (`:486-487`) still proves B1's rule for a turn carrying its own handover: "handed-over" and no waiting handover.
+
+## New findings
+
+- **Low:** the emergency path also runs `applyFlag()` and `insertChecks` (`outbound.ts:417-420`), so a model-read stop/resume in the same turn is applied in the hand-back window, whereas alone it is dropped (E2). Other reasons listed beside `emergency` also land on the new handover. Neither loses an emergency or answers a staff message.
+- **Low (test):** neither half asserts `handled_at` or the lease release, and the second-take case has no test.
+
+No High findings.
+
+## Not checked
+
+- The body of `handedBackSince` (`handover.ts:303` onward) and `waitingHandover`.
+- The worker side (`apps/worker/src/turn.ts`, `HANDOVER_FLAGS`).
+- What state the hand-back leaves the old handover in; I inferred it is closed from the test expecting reasons `["emergency"]` only.
+- `tellCustomer` above `handover.ts:120`.
+- Nothing was run.
