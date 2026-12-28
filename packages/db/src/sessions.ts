@@ -100,7 +100,7 @@ export async function openSession(
          session_id = NULL,
          detached_at = CASE h.state WHEN 'waiting' THEN s.ended_at ELSE h.detached_at END,
          ended_at = CASE h.state WHEN 'waiting' THEN NULL ELSE s.ended_at END,
-         held_by_user_id = NULL, held_at = NULL
+         held_by_user_id = NULL, held_at = NULL, hold_ended_at = NULL
      FROM sessions s
      WHERE s.id = $1 AND h.session_id = s.id AND h.state IN ('waiting', 'in-progress')`,
     [session.id],

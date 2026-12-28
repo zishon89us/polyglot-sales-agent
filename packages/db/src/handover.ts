@@ -299,7 +299,7 @@ export async function waitingHandover(
 export async function detachHandover(tx: Tx, sessionId: string, detachedAt: string): Promise<void> {
   await tx.query(
     `UPDATE handovers SET state = 'detached', session_id = NULL, detached_at = $2::timestamptz,
-                          held_by_user_id = NULL, held_at = NULL
+                          held_by_user_id = NULL, held_at = NULL, hold_ended_at = NULL
      WHERE session_id = $1 AND state = 'waiting'`,
     [sessionId, detachedAt],
   );

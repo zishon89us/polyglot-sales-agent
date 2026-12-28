@@ -94,6 +94,7 @@ interface Handover {
   attached: boolean;
   holder: string | null;
   held: boolean;
+  holdEnded: boolean;
   answered: boolean;
   ended: string | null;
   detached: string | null;
@@ -102,7 +103,8 @@ interface Handover {
 const handovers = (): Promise<Handover[]> =>
   rows<Handover>(
     `SELECT state, session_id IS NOT NULL AS attached, held_by_user_id AS holder,
-            held_at IS NOT NULL AS held, answered_at IS NOT NULL AS answered,
+            held_at IS NOT NULL AS held, hold_ended_at IS NOT NULL AS "holdEnded",
+            answered_at IS NOT NULL AS answered,
             round(extract(epoch FROM ended_at) * 1000 - ${T0})::text AS ended,
             round(extract(epoch FROM detached_at) * 1000 - ${T0})::text AS detached
      FROM handovers ORDER BY created_at, id`,
@@ -127,10 +129,15 @@ async function handedOver(to: { held: boolean; answered: boolean }): Promise<str
     }),
   );
   if (to.held) {
-    await administrator.query("UPDATE handovers SET held_by_user_id = $1, held_at = $2", [
-      user,
-      at(1_000),
-    ]);
+    // As the tenant's own role, which is what will take a hold. An earlier
+    // hold ended a second before, so the time of that is there to be cleared.
+    await withTenant(pool, tenant, (tx) =>
+      tx.query("UPDATE handovers SET held_by_user_id = $1, held_at = $2, hold_ended_at = $3", [
+        user,
+        at(1_000),
+        at(500),
+      ]),
+    );
   }
   if (to.answered) {
     await administrator.query("UPDATE handovers SET state = 'in-progress', answered_at = $1", [
@@ -176,6 +183,14 @@ describe("what the table itself refuses (A14)", () => {
     await refused("state = 'in-progress'", [], "handovers_answered_exactly");
   });
 
+  test("the time a hold ended, on a handover that is attached to no session", async () => {
+    await handedOver({ held: false, answered: false });
+    await administrator.query(
+      "UPDATE handovers SET state = 'detached', session_id = NULL, detached_at = now()",
+    );
+    await refused("hold_ended_at = now()", [], "handovers_hold_end_only_while_attached");
+  });
+
   test("a detached handover that keeps an answer", async () => {
     await handedOver({ held: false, answered: true });
     await refused(
@@ -196,6 +211,7 @@ describe("a session's end (A13, 1)", () => {
         attached: false,
         holder: null,
         held: false,
+        holdEnded: false,
         answered: false,
         ended: null,
         detached: String(24 * HOUR),
@@ -218,6 +234,7 @@ describe("a session's end (A13, 1)", () => {
           attached: false,
           holder: null,
           held: false,
+          holdEnded: false,
           answered: true,
           ended: String(24 * HOUR),
           detached: null,
@@ -278,9 +295,15 @@ describe("the 24 hours of silence (A13)", () => {
     await withTenant(pool, tenant, (tx) =>
       detachHandover(tx, session, at(24 * HOUR).toISOString()),
     );
-    expect((await handovers()).map((row) => [row.state, row.holder, row.held])).toEqual([
-      ["detached", null, false],
-    ]);
+    expect(
+      (await handovers()).map((row) => [
+        row.state,
+        row.holder,
+        row.held,
+        row.holdEnded,
+        row.detached,
+      ]),
+    ).toEqual([["detached", null, false, false, String(24 * HOUR)]]);
   });
 
   test("a handover staff answered is not detached by it", async () => {
@@ -295,6 +318,31 @@ describe("the 24 hours of silence (A13)", () => {
 });
 
 describe("attaching again (A14)", () => {
+  test("a waiting, held handover left on a session that ended is not carried, hold and all, into the next: no check of the table would stop it", async () => {
+    const old = await handedOver({ held: true, answered: false });
+    // What cannot happen through the code: a session ended without its handover.
+    await administrator.query("UPDATE sessions SET ended_at = $1", [at(HOUR)]);
+    await arrives(2 * HOUR);
+    const conversation = await one<string>("SELECT id AS value FROM conversations");
+    const session = await one<string>("SELECT id AS value FROM sessions WHERE ended_at IS NULL");
+    expect(session).not.toBe(old);
+    await expect(
+      withTenant(pool, tenant, (tx) =>
+        applyHandoverTrigger(tx, {
+          tenantId: tenant,
+          conversationId: conversation,
+          sessionId: session,
+          reasons: ["requested"],
+          at: at(2 * HOUR).toISOString(),
+          tell,
+        }),
+      ),
+    ).rejects.toThrow("attached to another session");
+    expect(await rows("SELECT session_id, held_by_user_id, reasons FROM handovers")).toEqual([
+      { session_id: old, held_by_user_id: user, reasons: ["requested"] },
+    ]);
+  });
+
   test("a handover attached to one session is not moved to another: the trigger fails and nothing changes", async () => {
     await handedOver({ held: true, answered: true });
     const conversation = await one<string>("SELECT id AS value FROM conversations");

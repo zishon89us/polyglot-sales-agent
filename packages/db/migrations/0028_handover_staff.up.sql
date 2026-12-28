@@ -20,7 +20,13 @@ ALTER TABLE handovers
   -- A hold belongs to a handover attached to a session, and to no other.
   ADD CONSTRAINT handovers_held_only_while_attached
     CHECK (held_by_user_id IS NULL OR state IN ('waiting', 'in-progress')),
-  -- Answered exactly in the states that come after a staff member's message.
+  -- The time is of the present attachment: gone when the attachment is.
+  ADD CONSTRAINT handovers_hold_end_only_while_attached
+    CHECK (hold_ended_at IS NULL OR state IN ('waiting', 'in-progress')),
+  -- Answered exactly in the states that come after a staff member's
+  -- message. Nothing before this migration enters one of those states, so
+  -- no row the application made fails it; a row put into one by hand does,
+  -- and the migration stops there for a person to look.
   ADD CONSTRAINT handovers_answered_exactly
     CHECK ((answered_at IS NOT NULL) = (state IN ('in-progress', 'handed-back', 'answered')));
 -- A removal clears every hold of the user it removes.
