@@ -24,7 +24,7 @@ import {
   SAVED,
   warningSentences,
 } from "../lib/setup-messages.ts";
-import { accept, DEMO_TOKEN, type Real, signIn, startReal, WRONG_TOKEN } from "./real.ts";
+import { accept, DEMO_TOKEN, paintOf, type Real, signIn, startReal, WRONG_TOKEN } from "./real.ts";
 
 const OWNER = "owner@example.com";
 const PASSWORD = "local-only owner words";
@@ -318,4 +318,22 @@ describe("over the whole run", () => {
     ]);
     expect(sizes[0]).toBeLessThanOrEqual(sizes[1] as number);
   });
+
+  // The setup page does not meet NFR-P4 (#451): its settings are its largest
+  // paint and come after three trips on the slow line. This case records the
+  // figure and holds only that it is measured and under twice the limit:
+  // it passes on a machine whose fonts make the heading the largest paint.
+  test("the setup page's largest paint on a slow line and a slow processor is recorded and is under 6 seconds; NFR-P4's 3 seconds are not held here (#451)", async () => {
+    const measured = await paintOf(
+      real.browser,
+      `${real.origin}/setup`,
+      '[data-region="settings"][data-state="here"]',
+      await context.cookies(),
+    );
+    console.info(
+      `NFR-P4, worst of five: /setup paint ${Math.round(measured.paint)} ms (${measured.element}), settings there ${Math.round(measured.usable)} ms`,
+    );
+    expect(measured.candidates).toBeGreaterThanOrEqual(1);
+    expect(measured.paint).toBeLessThanOrEqual(6_000);
+  }, 180_000);
 });

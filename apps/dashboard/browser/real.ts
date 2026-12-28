@@ -214,6 +214,106 @@ export async function startReal(database: OnDatabase): Promise<Real> {
   }
 }
 
+/** What a signed-in browser holds: Playwright's own shape of a cookie. */
+type Cookies = Parameters<Awaited<ReturnType<Browser["newContext"]>>["addCookies"]>[0];
+
+/**
+ * The largest paint of a page that is already loaded, read once it has
+ * been quiet: two frames, and then until a second and a half have
+ * passed with no new candidate, ten seconds at most. Gives the last
+ * candidate's time, every candidate in words, and how many there were
+ * (none is a paint of -1).
+ *
+ * Read at the moment the page's content appears in the document, that
+ * content is not painted yet and a larger block among it is missed: the
+ * first version of these cases gave the setup page its heading's 1.2
+ * seconds where its settings are the largest paint, after 3 (#451).
+ */
+export function settledPaint(
+  tab: Page,
+): Promise<{ at: number; element: string; candidates: number }> {
+  return tab.evaluate(
+    () =>
+      new Promise<{ at: number; element: string; candidates: number }>((resolve) => {
+        const settle = () => {
+          type Candidate = PerformanceEntry & { element?: Element; size?: number };
+          const seen: Candidate[] = [];
+          let quiet: ReturnType<typeof setTimeout> | undefined;
+          const done = () => {
+            clearTimeout(quiet);
+            clearTimeout(last);
+            seen.push(...(observer.takeRecords() as Candidate[]));
+            observer.disconnect();
+            resolve({
+              at: seen.at(-1)?.startTime ?? -1,
+              candidates: seen.length,
+              element: seen
+                .map(
+                  (one) =>
+                    `${one.element?.tagName ?? "?"} "${(one.element?.textContent ?? "").slice(0, 30)}" at ${Math.round(one.startTime)} ms, size ${one.size ?? "?"}`,
+                )
+                .join("; then "),
+            });
+          };
+          const observer = new PerformanceObserver((list) => {
+            seen.push(...(list.getEntries() as Candidate[]));
+            clearTimeout(quiet);
+            quiet = setTimeout(done, 1_500);
+          });
+          const last = setTimeout(done, 10_000);
+          quiet = setTimeout(done, 1_500);
+          observer.observe({ type: "largest-contentful-paint", buffered: true });
+        };
+        requestAnimationFrame(() => requestAnimationFrame(settle));
+      }),
+  );
+}
+
+/**
+ * NFR-P4: a page loaded five times, each in a context of its own with
+ * nothing kept, on the tooling's "Fast 3G" and a processor slowed four
+ * times, on a screen 360 by 640 (the sign-in pages' journey, J10, uses
+ * the browser's own wider screen). Gives the worst largest paint, read
+ * by `settledPaint`, with every candidate of that load, and the worst
+ * time until `usable` is on the page.
+ */
+export async function paintOf(
+  browser: Browser,
+  address: string,
+  usable: string,
+  cookies: Cookies,
+): Promise<{ paint: number; usable: number; element: string; candidates: number }> {
+  let worst = { paint: -1, element: "", candidates: 0 };
+  const usables: number[] = [];
+  for (let load = 0; load < 5; load += 1) {
+    const fresh = await browser.newContext({ viewport: { width: 360, height: 640 } });
+    try {
+      await fresh.addCookies(cookies);
+      const tab = await fresh.newPage();
+      const client = await fresh.newCDPSession(tab);
+      await client.send("Network.enable");
+      await client.send("Network.setCacheDisabled", { cacheDisabled: true });
+      await client.send("Network.emulateNetworkConditions", {
+        offline: false,
+        latency: 562.5,
+        downloadThroughput: (1.44 * 1024 * 1024) / 8,
+        uploadThroughput: (675 * 1024) / 8,
+      });
+      await client.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+      await tab.goto(address, { waitUntil: "commit" });
+      await tab.waitForSelector(usable, { timeout: 30_000 });
+      usables.push(await tab.evaluate(() => performance.now()));
+      const paint = await settledPaint(tab);
+      if (paint.at > worst.paint) {
+        worst = { paint: paint.at, element: paint.element, candidates: paint.candidates };
+      }
+    } finally {
+      await fresh.close();
+    }
+  }
+  return { ...worst, usable: Math.max(...usables) };
+}
+
 const field = (on: Page, name: string) => on.locator(`#field-${name}`);
 const ready = (on: Page) => on.waitForSelector('button[type="submit"]:not([disabled])');
 

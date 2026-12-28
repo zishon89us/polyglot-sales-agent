@@ -358,8 +358,20 @@ browser, each in a context of their own with cookies of its own. It is the plan'
   press.
 - **Not run:** taking back an invitation and then opening its link;
   "Send a new link"; an owner removing themselves; the limits on
-  invitations; the accessibility pass and the paint time (the pass
-  runs on this page with the API's answers given by the test).
+  invitations.
+- **Three checks of a main screen** are run at the end, on the owner's
+  page with an invitation waiting on it: the accessibility pass, 360
+  pixels, and the paint time (NFR-P4). The requirements name the main
+  screens and the users screen is not among them; they are held here
+  as an extension. The paint is measured as the setup page's is
+  (`m4-u18a-setup-page.md`, 10e): read once no new candidate has come
+  for a second and a half after the list is there, on a screen 360 by 640. The largest paint is the
+  list's heading, drawn only once the API has said who is signed in:
+  **2,744 and 2,776 ms in CI, and 2,916 to 2,956 ms on the machine
+  this was written on, of the 3,000 allowed.** Nothing the list brings is
+  larger. The margin is thin, part of the time is the slowed
+  processor's, and a slower runner fails it; #451 lists what would
+  move it. The list was there after 3,466 ms in CI.
 
 ## 10. The design review's findings, answered
 
