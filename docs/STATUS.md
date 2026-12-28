@@ -1559,8 +1559,12 @@ M0 Inception met its exit criteria on 2026-11-16; see
   handover stays attached and unheld, the assistant stays silent, and
   the 24 hours of silence count from then. The holder hands back: the
   handover is over (`handed-back` if staff answered, otherwise closed
-  as handed back unanswered), what arrived during the hold is not
-  answered, and the assistant answers the next message. **The turn cap
+  as handed back unanswered), nothing that arrived before the
+  hand-back is answered (also a message from just before the take that
+  had no answer yet), and the assistant answers the next message. **A
+  take now takes the conversation from a turn in flight:** the code's
+  review found that a turn running across a take and a hand-back
+  stored its answer to an old message. **The turn cap
   of the session counts from the hand-back**, which is choice (d) of
   decisions row 78, not answered. Nothing sends a staff member's
   message yet, so `in-progress` and `handed-back` are reached only by

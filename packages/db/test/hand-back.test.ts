@@ -6,15 +6,20 @@
 import { randomBytes } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { applyHandoverTrigger } from "../src/handover.ts";
 import {
   APP_ROLE,
   answerHandover,
+  applyRateLimit,
   beginTurn,
   type Database,
+  finishTurn,
   handBack,
   joinHandover,
   modelUse,
+  raiseEmergency,
   releaseHold,
+  runTool,
   storeInbound,
   type TurnStart,
   takeOver,
@@ -240,6 +245,17 @@ describe("releasing a hold (A6)", () => {
     await take(first, MINUTE);
     await signedIn(second, 2 * HOUR);
     await arrives(2 * HOUR);
+    // An agent is refused another's hold, in force or not.
+    const third = (
+      await administrator.query<{ id: string }>(
+        `INSERT INTO users (tenant_id, email, password_hash, role)
+         VALUES ($1, 'third@example.com', '$local-only$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'agent')
+         RETURNING id`,
+        [tenant],
+      )
+    ).rows[0]?.id as string;
+    await signedIn(third, 2 * HOUR);
+    expect(await release(third, 2 * HOUR + MINUTE)).toEqual({ kind: "not-holder" });
     expect(await release(second, 2 * HOUR + MINUTE)).toEqual({ kind: "released" });
     expect((await record())?.holder).toBeNull();
   });
@@ -318,6 +334,218 @@ describe("handing back (A5)", () => {
     expect(next.messages.map((message) => message.body)).toEqual(["and now?"]);
   });
 
+  test("a turn in flight across a take and a hand-back stores nothing: its reply would answer a message from before staff had the conversation (H3)", async () => {
+    for (const during of [false, true]) {
+      await administrator.query(
+        "TRUNCATE messages, conversations, contacts, jobs, user_sessions, audit_log CASCADE",
+      );
+      await signedIn(first, 0);
+      await arrives(0, "first");
+      const turn = await begin(30_000);
+      await take(first, MINUTE);
+      if (during) {
+        await arrives(90_000, "second, to the staff");
+      }
+      await back(first, 2 * MINUTE);
+      const end = await finishTurn(
+        app,
+        tenant,
+        await conversation(),
+        turn,
+        turn.messages.map((message) => message.id),
+        "an answer to first",
+        at(2 * MINUTE + 1_000),
+        { turnId: NOBODY, language: "ar" },
+      );
+      expect(end, `a message during the hold: ${during}`).toBe("handed-over");
+      expect(await one<string | null>("SELECT lease_token AS value FROM conversations")).toBeNull();
+      expect(
+        await one<number>(
+          "SELECT count(*)::int AS value FROM messages WHERE direction = 'outbound'",
+        ),
+      ).toBe(0);
+    }
+  });
+
+  test("a turn that began during the hold and reaches its first look after the hand-back answers nothing: its batch was the staff's (A5)", async () => {
+    await signedIn(first, 0);
+    await arrives(0);
+    await take(first, 1_000);
+    await arrives(2_000, "to the staff");
+    const turn = await begin(MINUTE);
+    await back(first, MINUTE + 1_000);
+    const ids = turn.messages.map((message) => message.id);
+    expect(
+      await joinHandover(app, tenant, await conversation(), turn, ids, {
+        tapped: false,
+        tell,
+        now: at(MINUTE + 2_000),
+      }),
+    ).toBe("handed-over");
+    expect(await one<string | null>("SELECT lease_token AS value FROM conversations")).toBeNull();
+    // The next message is the assistant's: its turn began after the hand-back.
+    await arrives(2 * MINUTE, "and now?");
+    expect(await joins(3 * MINUTE)).toBe("none");
+  });
+
+  test("a tool, and the notice of a rate-limit pause, of a turn in flight across a take and a hand-back: neither happens", async () => {
+    await signedIn(first, 0);
+    await arrives(0);
+    const turn = await begin(30_000);
+    await take(first, MINUTE);
+    await back(first, 2 * MINUTE);
+    let ran = false;
+    const tool = await runTool(
+      app,
+      tenant,
+      {
+        conversationId: await conversation(),
+        token: turn.token,
+        sessionId: turn.sessionId,
+        turnId: NOBODY,
+        tool: "find_times",
+        arguments: {},
+      },
+      async () => {
+        ran = true;
+        return { outcome: "done", result: {} };
+      },
+    );
+    expect([tool, ran]).toEqual([{ kind: "lost-lease" }, false]);
+
+    await administrator.query("TRUNCATE messages, conversations, contacts, jobs CASCADE");
+    await arrives(3 * MINUTE);
+    const again = await begin(3 * MINUTE + 30_000);
+    await take(first, 4 * MINUTE);
+    await back(first, 5 * MINUTE);
+    const batch = again.messages.map((message) => message.id);
+    expect(
+      await applyRateLimit(app, tenant, await conversation(), again, batch, {
+        notice: () => "Too many messages.",
+        batch,
+        starts: true,
+        now: at(5 * MINUTE + 1_000),
+      }),
+    ).toBe("handed-over");
+    expect(
+      await one<number>("SELECT count(*)::int AS value FROM messages WHERE direction = 'outbound'"),
+    ).toBe(0);
+  });
+
+  test("an emergency in a turn in flight at a take is not lost: it is added to the staff's handover and the customer is told", async () => {
+    await signedIn(first, 0);
+    await arrives(0, "help");
+    const turn = await begin(30_000);
+    await take(first, MINUTE);
+    const raised = await raiseEmergency(
+      app,
+      tenant,
+      await conversation(),
+      turn,
+      turn.messages.map((message) => message.id),
+      { tapped: false, tell, now: at(MINUTE + 1_000) },
+    );
+    expect(raised).toMatchObject({ made: "added", told: "emergency" });
+    expect(
+      await rows("SELECT state, reasons, urgent, held_by_user_id AS holder FROM handovers"),
+    ).toEqual([{ state: "waiting", reasons: ["staff", "emergency"], urgent: true, holder: first }]);
+  });
+
+  test("an emergency the model reads in a turn in flight across a take and a hand-back is applied; another reason it reads is not", async () => {
+    for (const reason of ["emergency", "requested"] as const) {
+      await administrator.query(
+        "TRUNCATE messages, conversations, contacts, jobs, user_sessions, audit_log CASCADE",
+      );
+      await signedIn(first, 0);
+      await arrives(0, "first");
+      const turn = await begin(30_000);
+      await take(first, MINUTE);
+      await back(first, 2 * MINUTE);
+      const end = await finishTurn(
+        app,
+        tenant,
+        await conversation(),
+        turn,
+        turn.messages.map((message) => message.id),
+        undefined,
+        at(2 * MINUTE + 1_000),
+        { turnId: NOBODY, language: "ar", handover: { reasons: [reason], tell } },
+      );
+      const open = await rows(
+        "SELECT reasons, urgent FROM handovers WHERE state = 'waiting' ORDER BY created_at",
+      );
+      if (reason === "emergency") {
+        expect(end).toBe("stored");
+        expect(open).toEqual([{ reasons: ["emergency"], urgent: true }]);
+        expect(
+          await one<number>(
+            "SELECT count(*)::int AS value FROM messages WHERE tells = 'emergency'",
+          ),
+        ).toBe(1);
+      } else {
+        expect(end).toBe("handed-over");
+        expect(open).toEqual([]);
+      }
+    }
+  });
+
+  test("a message that arrived just before the take and was not answered is not answered after the hand-back either, until the customer writes again", async () => {
+    await signedIn(first, 0);
+    await arrives(0, "what is the price?");
+    await take(first, 500);
+    await back(first, 1_500);
+    const queued = await beginTurn(app, tenant, await conversation(), at(MINUTE));
+    expect(queued.kind).not.toBe("turn");
+    expect(
+      await one<number>(
+        "SELECT count(*)::int AS value FROM messages WHERE direction = 'inbound' AND handled_at IS NULL",
+      ),
+    ).toBe(0);
+  });
+
+  test("a reply of the assistant that still waited is not sent after the hand-back, and what it answered is not opened again", async () => {
+    await signedIn(first, 0);
+    await arrives(0);
+    // A handover at a limit keeps the reply that waits; a take of it discards nothing.
+    const turn = await begin(MINUTE);
+    await finishTurn(
+      app,
+      tenant,
+      await conversation(),
+      turn,
+      turn.messages.map((message) => message.id),
+      "a reply",
+      at(MINUTE),
+      { turnId: NOBODY, language: "ar" },
+    );
+    const id = await conversation();
+    const session = await one<string>("SELECT id AS value FROM sessions");
+    await withTenant(pool, tenant, (tx) =>
+      applyHandoverTrigger(tx, {
+        tenantId: tenant,
+        conversationId: id,
+        sessionId: session,
+        reasons: ["limit"],
+        at: at(MINUTE + 1_000).toISOString(),
+        tell,
+        keepReplies: true,
+      }),
+    );
+    await take(first, 2 * MINUTE);
+    expect(
+      await one<string>("SELECT status AS value FROM messages WHERE class = 'assistant-reply'"),
+    ).toBe("pending");
+    await back(first, 3 * MINUTE);
+    expect(
+      await one<string>("SELECT status AS value FROM messages WHERE class = 'assistant-reply'"),
+    ).toBe("discarded");
+    expect(
+      await one<number>(
+        "SELECT count(*)::int AS value FROM messages WHERE direction = 'inbound' AND handled_at IS NULL",
+      ),
+    ).toBe(0);
+  });
+
   test("only by the holder: an owner who does not hold it, and anybody when nobody holds it, are refused and nothing changes", async () => {
     await taken();
     expect(await back(second, 2 * MINUTE)).toEqual({ kind: "not-holder" });
@@ -335,6 +563,14 @@ describe("handing back (A5)", () => {
     expect(await back(first, 26 * HOUR)).toEqual({ kind: "handover-state" });
     expect((await record())?.state).toBe("detached");
     expect(await release(first, 26 * HOUR)).toEqual({ kind: "handover-state" });
+
+    await administrator.query("TRUNCATE messages, conversations, contacts, jobs CASCADE");
+    await signedIn(second, 26 * HOUR);
+    await arrives(26 * HOUR);
+    await take(first, 26 * HOUR + MINUTE);
+    await back(first, 26 * HOUR + 2 * MINUTE);
+    expect(await back(first, 26 * HOUR + 3 * MINUTE)).toEqual({ kind: "handover-state" });
+    expect(await release(second, 26 * HOUR + 3 * MINUTE)).toEqual({ kind: "handover-state" });
   });
 
   test("after it a new trigger makes a new handover", async () => {

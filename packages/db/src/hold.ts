@@ -156,7 +156,8 @@ export type TakeOver =
  * discarded when the session becomes handed over by this. One
  * transaction: the asker's own row, then the contact, the conversation
  * and the handover. It neither takes nor waits for the conversation's
- * lease: a turn in flight finds the handover where it ends.
+ * lease: a turn in flight finds the handover where it ends, or finds
+ * that the session was handed back since it began (`handedBackSince`).
  *
  * The asker is a user of the tenant who is not removed; that they are
  * signed in is the caller's to have checked (a route's guard), and is
@@ -295,7 +296,9 @@ async function attachedFor(
     return { kind: "not-found" };
   }
   await lockContactOf(tx, conversationId);
-  await lockConversation(tx, conversationId);
+  if (!(await lockConversation(tx, conversationId))) {
+    return { kind: "not-found" };
+  }
   const at = await stamp(tx, given.now);
   await openSession(tx, conversationId, at);
   const found = await tx.query<{
@@ -352,8 +355,8 @@ export function releaseHold(
  * Hands a conversation back to the assistant (A5), by its holder only.
  * The handover is over: `handed-back` if staff answered, otherwise
  * `closed-unanswered` for the reason `handed-back-unanswered`. The
- * assistant answers the customer's next message, not what arrived during
- * the hold, and its turn cap counts from now (D6).
+ * assistant answers the customer's next message, not what arrived before
+ * the hand-back, and its turn cap counts from now (D6).
  */
 export function handBack(
   app: Database,
@@ -381,12 +384,23 @@ export function handBack(
         held.at,
       ],
     );
-    // What arrived while staff held it is theirs: a turn queued before
-    // this finds nothing to answer.
+    // Every customer message of the session that nobody dealt with is
+    // the staff's to have read: what arrived during the hold, and one that
+    // arrived just before the take and was not yet answered. A turn queued
+    // before this finds nothing to answer.
     await tx.query(
       `UPDATE messages SET handled_at = $2::timestamptz
        WHERE session_id = $1 AND direction = 'inbound' AND handled_at IS NULL`,
       [held.sessionId, held.at],
+    );
+    // A reply of the assistant that still waits is from before staff had
+    // the conversation (one kept at a limit, say). It is not sent after
+    // them, and nothing it answered is opened again.
+    await tx.query(
+      `UPDATE messages SET status = 'discarded', send_not_before = NULL
+       WHERE session_id = $1 AND class = 'assistant-reply' AND status = 'pending'
+         AND unknown_outcomes = 0`,
+      [held.sessionId],
     );
     await tx.query("UPDATE sessions SET turns_counted_from = $2::timestamptz WHERE id = $1", [
       held.sessionId,
