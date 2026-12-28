@@ -1553,6 +1553,11 @@ M0 Inception met its exit criteria on 2026-11-16; see
   browser case exists. The token is an argument of one call and is
   put in that request's body; the file keeps and returns nothing of
   it.
+- **M4 unit U11, the handover with staff, is designed**
+  (`design/notes/m4-u11-handover-with-staff.md`): the hold put into
+  the handover machine, a takeover, a release, a hand-back, and what
+  each locks. Eight choices are decisions row 78, **not answered**; it
+  also rests on rows 67 and 70, not answered either. **No code.**
 - **M4 unit U18's exit case is run whole** (#52). The two journeys
   against the real API now also measure the paint time on `/setup` and
   `/users` (NFR-P4), and run the accessibility pass and 360 pixels on
