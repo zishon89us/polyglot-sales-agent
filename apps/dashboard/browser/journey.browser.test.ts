@@ -920,22 +920,40 @@ describe("every page: accessibility, a narrow screen, and speed", () => {
         await tab.goto(`${origin}${path}`, { waitUntil: "commit" });
         await tab.waitForSelector(usable, { timeout: 30_000 });
         usables.push(await tab.evaluate(() => performance.now()));
+        // Read once the page has settled, not at the moment `usable`
+        // appears: what `usable` brought is not painted yet then, and a
+        // larger block among it was missed (#451).
         const paint = await tab.evaluate(
           () =>
             new Promise<{ at: number; element: string }>((resolve) => {
-              new PerformanceObserver((list) => {
-                const last = list.getEntries().at(-1) as
-                  | (PerformanceEntry & { element?: Element })
-                  | undefined;
-                resolve({
-                  at: last?.startTime ?? -1,
-                  element: `${last?.element?.tagName ?? "?"}: ${(last?.element?.textContent ?? "").slice(0, 40)}`,
+              const settle = () => {
+                type Candidate = PerformanceEntry & { element?: Element; size?: number };
+                const seen: Candidate[] = [];
+                const observer = new PerformanceObserver((list) => {
+                  seen.push(...(list.getEntries() as Candidate[]));
                 });
-              }).observe({ type: "largest-contentful-paint", buffered: true });
+                observer.observe({ type: "largest-contentful-paint", buffered: true });
+                setTimeout(() => {
+                  seen.push(...(observer.takeRecords() as Candidate[]));
+                  observer.disconnect();
+                  resolve({
+                    at: seen.at(-1)?.startTime ?? -1,
+                    element: seen
+                      .map(
+                        (one) =>
+                          `${one.element?.tagName ?? "?"} "${(one.element?.textContent ?? "").slice(0, 30)}" at ${Math.round(one.startTime)} ms, size ${one.size ?? "?"}`,
+                      )
+                      .join("; then "),
+                  });
+                }, 1_500);
+              };
+              requestAnimationFrame(() => requestAnimationFrame(settle));
             }),
         );
+        if (paint.at >= Math.max(-1, ...paints)) {
+          element = paint.element;
+        }
         paints.push(paint.at);
-        element = paint.element;
         await fresh.close();
       }
       return { paint: Math.max(...paints), usable: Math.max(...usables), element };
@@ -946,8 +964,8 @@ describe("every page: accessibility, a narrow screen, and speed", () => {
     console.info(
       `NFR-P4, worst of five: /sign-in paint ${Math.round(signInPage.paint)} ms (${signInPage.element}), usable ${Math.round(signInPage.usable)} ms; / paint ${Math.round(home.paint)} ms (${home.element}), usable ${Math.round(home.usable)} ms`,
     );
-    expect(signInPage.paint).toBeGreaterThan(0);
-    expect(home.paint).toBeGreaterThan(0);
+    expect(signInPage.paint).toBeGreaterThan(500);
+    expect(home.paint).toBeGreaterThan(500);
     expect(signInPage.paint).toBeLessThanOrEqual(3_000);
     expect(home.paint).toBeLessThanOrEqual(3_000);
   }, 180_000);

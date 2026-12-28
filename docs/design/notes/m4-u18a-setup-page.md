@@ -557,8 +557,8 @@ password, signs in and sets the business up.
   first measurement gave the heading's time and passed:** it read the
   largest paint when the settings appeared in the page, before they
   were painted. It now waits a second and a half after that. The
-  sign-in pages' journey (J10) reads the first way and uses a wider
-  screen; its figures are not corrected here.
+  sign-in pages' journey (J10) read the first way too and now reads
+  the settled way, on its own wider screen: both its pages hold.
 - **Not run:** S3 (WhatsApp not reached) and S4 (an agent; the users
   page's journey has it); the accessibility pass in the state of S2.
   S9 does not read the bodies of answers. A failure early in the file makes the later cases fail too, each after its own
