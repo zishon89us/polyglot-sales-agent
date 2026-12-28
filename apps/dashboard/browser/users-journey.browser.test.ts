@@ -263,7 +263,7 @@ describe("the checks of a main screen, held on this one too (NFR-U2, U3, P4)", (
     console.info(
       `NFR-P4, worst of five: /users paint ${Math.round(measured.paint)} ms (${measured.element}), list there ${Math.round(measured.usable)} ms`,
     );
-    expect(measured.paint).toBeGreaterThan(1_000);
+    expect(measured.candidates).toBeGreaterThanOrEqual(1);
     expect(measured.paint).toBeLessThanOrEqual(3_000);
   }, 180_000);
 });

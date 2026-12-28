@@ -218,27 +218,72 @@ export async function startReal(database: OnDatabase): Promise<Real> {
 type Cookies = Parameters<Awaited<ReturnType<Browser["newContext"]>>["addCookies"]>[0];
 
 /**
+ * The largest paint of a page that is already loaded, read once it has
+ * been quiet: two frames, and then until a second and a half have
+ * passed with no new candidate, ten seconds at most. Gives the last
+ * candidate's time, every candidate in words, and how many there were
+ * (none is a paint of -1).
+ *
+ * Read at the moment the page's content appears in the document, that
+ * content is not painted yet and a larger block among it is missed: the
+ * first version of these cases gave the setup page its heading's 1.2
+ * seconds where its settings are the largest paint, after 3 (#451).
+ */
+export function settledPaint(
+  tab: Page,
+): Promise<{ at: number; element: string; candidates: number }> {
+  return tab.evaluate(
+    () =>
+      new Promise<{ at: number; element: string; candidates: number }>((resolve) => {
+        const settle = () => {
+          type Candidate = PerformanceEntry & { element?: Element; size?: number };
+          const seen: Candidate[] = [];
+          let quiet: ReturnType<typeof setTimeout> | undefined;
+          const done = () => {
+            clearTimeout(quiet);
+            clearTimeout(last);
+            seen.push(...(observer.takeRecords() as Candidate[]));
+            observer.disconnect();
+            resolve({
+              at: seen.at(-1)?.startTime ?? -1,
+              candidates: seen.length,
+              element: seen
+                .map(
+                  (one) =>
+                    `${one.element?.tagName ?? "?"} "${(one.element?.textContent ?? "").slice(0, 30)}" at ${Math.round(one.startTime)} ms, size ${one.size ?? "?"}`,
+                )
+                .join("; then "),
+            });
+          };
+          const observer = new PerformanceObserver((list) => {
+            seen.push(...(list.getEntries() as Candidate[]));
+            clearTimeout(quiet);
+            quiet = setTimeout(done, 1_500);
+          });
+          const last = setTimeout(done, 10_000);
+          quiet = setTimeout(done, 1_500);
+          observer.observe({ type: "largest-contentful-paint", buffered: true });
+        };
+        requestAnimationFrame(() => requestAnimationFrame(settle));
+      }),
+  );
+}
+
+/**
  * NFR-P4: a page loaded five times, each in a context of its own with
  * nothing kept, on the tooling's "Fast 3G" and a processor slowed four
- * times, on a screen 360 by 640. Gives the worst largest paint with
- * every candidate of that load, and the worst time until `usable` is on the page.
- *
- * The largest paint is read after the page has settled: once `usable`
- * is there, two frames and a second and a half more (half a second was
- * not enough on a slowed processor), and then the last candidate the
- * browser has. Read at the moment `usable` appears, as the
- * sign-in pages' journey reads it (its case J10), the content that
- * `usable` itself brought is not yet painted and is missed: on the setup
- * page that gave the heading's time, 1.2 seconds, where the largest
- * paint is of the settings, over 3.
+ * times, on a screen 360 by 640 (the sign-in pages' journey, J10, uses
+ * the browser's own wider screen). Gives the worst largest paint, read
+ * by `settledPaint`, with every candidate of that load, and the worst
+ * time until `usable` is on the page.
  */
 export async function paintOf(
   browser: Browser,
   address: string,
   usable: string,
   cookies: Cookies,
-): Promise<{ paint: number; usable: number; element: string }> {
-  let worst = { paint: -1, element: "" };
+): Promise<{ paint: number; usable: number; element: string; candidates: number }> {
+  let worst = { paint: -1, element: "", candidates: 0 };
   const usables: number[] = [];
   for (let load = 0; load < 5; load += 1) {
     const fresh = await browser.newContext({ viewport: { width: 360, height: 640 } });
@@ -258,36 +303,9 @@ export async function paintOf(
       await tab.goto(address, { waitUntil: "commit" });
       await tab.waitForSelector(usable, { timeout: 30_000 });
       usables.push(await tab.evaluate(() => performance.now()));
-      const paint = await tab.evaluate(
-        () =>
-          new Promise<{ at: number; element: string }>((resolve) => {
-            const settle = () => {
-              type Candidate = PerformanceEntry & { element?: Element; size?: number };
-              const seen: Candidate[] = [];
-              const observer = new PerformanceObserver((list) => {
-                seen.push(...(list.getEntries() as Candidate[]));
-              });
-              observer.observe({ type: "largest-contentful-paint", buffered: true });
-              // The buffered candidates are given in a callback of their own: after it, the last is known.
-              setTimeout(() => {
-                seen.push(...(observer.takeRecords() as Candidate[]));
-                observer.disconnect();
-                resolve({
-                  at: seen.at(-1)?.startTime ?? -1,
-                  element: seen
-                    .map(
-                      (one) =>
-                        `${one.element?.tagName ?? "?"} "${(one.element?.textContent ?? "").slice(0, 30)}" at ${Math.round(one.startTime)} ms, size ${one.size ?? "?"}`,
-                    )
-                    .join("; then "),
-                });
-              }, 1_500);
-            };
-            requestAnimationFrame(() => requestAnimationFrame(settle));
-          }),
-      );
+      const paint = await settledPaint(tab);
       if (paint.at > worst.paint) {
-        worst = { paint: paint.at, element: paint.element };
+        worst = { paint: paint.at, element: paint.element, candidates: paint.candidates };
       }
     } finally {
       await fresh.close();

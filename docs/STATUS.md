@@ -1567,10 +1567,10 @@ M0 Inception met its exit criteria on 2026-11-16; see
   two journeys against the real API now measure the paint time on
   `/setup` and `/users`, and run the accessibility pass and 360 pixels
   on the users page too. `/setup`: in CI the largest paint is of the
-  settings, 3,336 ms against 3,000 (locally 3,528 ms with no settings
+  settings, 3,336 and 3,412 ms against 3,000 (locally 3,528 ms with no settings
   saved, and the heading at 1.2 s with them saved: the fonts differ); its
   case records the figure and does not hold the limit. `/users`:
-  2,744 ms in CI, up to 2,940 ms locally, held to 3,000, by a thin
+  up to 2,776 ms in CI and 2,956 ms locally, held to 3,000, by a thin
   margin. **A first version of the measurement read too early and
   passed the setup page at 1.2 seconds; its review found that.** The
   sign-in pages' journey (J10) reads that early way; its figures are
