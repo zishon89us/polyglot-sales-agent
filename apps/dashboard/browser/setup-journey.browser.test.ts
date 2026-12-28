@@ -321,8 +321,9 @@ describe("over the whole run", () => {
 
   // The setup page does not meet NFR-P4 (#451): its settings are its largest
   // paint and come after three trips on the slow line. This case records the
-  // figure and holds only that it is measured and under twice the limit.
-  test("NFR-P4 is not met by the setup page (#451): its largest paint on a slow line and a slow processor is recorded, and is under 6 seconds", async () => {
+  // figure and holds only that it is measured and under twice the limit:
+  // it passes on a machine whose fonts make the heading the largest paint.
+  test("the setup page's largest paint on a slow line and a slow processor is recorded and is under 6 seconds; NFR-P4's 3 seconds are not held here (#451)", async () => {
     const measured = await paintOf(
       real.browser,
       `${real.origin}/setup`,
@@ -332,7 +333,7 @@ describe("over the whole run", () => {
     console.info(
       `NFR-P4, worst of five: /setup paint ${Math.round(measured.paint)} ms (${measured.element}), settings there ${Math.round(measured.usable)} ms`,
     );
-    expect(measured.paint).toBeGreaterThan(1_000);
+    expect(measured.candidates).toBeGreaterThanOrEqual(1);
     expect(measured.paint).toBeLessThanOrEqual(6_000);
   }, 180_000);
 });
