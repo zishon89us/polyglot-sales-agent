@@ -1553,6 +1553,19 @@ M0 Inception met its exit criteria on 2026-11-16; see
   browser case exists. The token is an argument of one call and is
   put in that request's body; the file keeps and returns nothing of
   it.
+- **A hold can be released and a conversation handed back, in the
+  database only** (`releaseHold`, `handBack`, `answerHandover`; design
+  note M4 U11, A5 to A7, D6). A holder, or an owner, releases: the
+  handover stays attached and unheld, the assistant stays silent, and
+  the 24 hours of silence count from then. The holder hands back: the
+  handover is over (`handed-back` if staff answered, otherwise closed
+  as handed back unanswered), what arrived during the hold is not
+  answered, and the assistant answers the next message. **The turn cap
+  of the session counts from the hand-back**, which is choice (d) of
+  decisions row 78, not answered. Nothing sends a staff member's
+  message yet, so `in-progress` and `handed-back` are reached only by
+  tests. Not built: the holder's removal and sign-out, the retry of a
+  reply that was being sent, the lock-order test, the routes.
 - **A staff user can take a conversation over, in the database only**
   (`takeOver`; design note M4 U11, A1 to A4, A9, A13, A15). No route
   serves it and no screen reaches it. The session is handed over for
@@ -1562,10 +1575,7 @@ M0 Inception met its exit criteria on 2026-11-16; see
   A second user is refused while the holder is signed in, and takes it
   once the holder's sessions have run out. A held handover is not
   detached by the 24 hours; a turn in flight stores no reply and runs
-  no tool after a takeover. **Not built: releasing and handing back,
-  so a conversation taken over stays the staff's until its session
-  ends; the holder's removal and sign-out; the retry of a reply that
-  was being sent.** Built on decisions row 78, not answered.
+  no tool after a takeover. Built on decisions row 78, not answered.
 - **M4 unit U11's columns are built** (migration 0028; the item above
   fills three of them): who holds a handover and since when, when a hold
   last ended, when staff answered, and on a session where its turn cap

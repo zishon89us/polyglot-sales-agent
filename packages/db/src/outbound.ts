@@ -114,9 +114,17 @@ function noConversation(where: string): Error {
  *
  * `now` is for tests.
  */
-/** The turns of a session in which the model was called: `$session` is the parameter's place. */
+/**
+ * The turns of a session in which the model was called: `$session` is the
+ * parameter's place. After a hand-back only the turns whose call began
+ * after it count (design note M4 U11, D6): the cap is then of the turns
+ * since staff last looked.
+ */
 const turnsOf = (session: string): string =>
-  `(SELECT count(DISTINCT a.turn_id)::int FROM ai_traces a WHERE a.session_id = ${session})`;
+  `(SELECT count(DISTINCT a.turn_id)::int FROM ai_traces a
+    WHERE a.session_id = ${session}
+      AND a.started_at > coalesce(
+        (SELECT c.turns_counted_from FROM sessions c WHERE c.id = ${session}), '-infinity'))`;
 /** The tokens a tenant's calls have spent since its day began, in its time zone, as of `at`. */
 const spentToday = (tenant: string, at: string): string =>
   `(SELECT coalesce(sum(coalesce(a.input_tokens, 0) + coalesce(a.output_tokens, 0)), 0)
