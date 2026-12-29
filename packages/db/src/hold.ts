@@ -35,8 +35,12 @@ export type HoldEnd =
   | "sessions-ran-out"
   /** The holder was removed from the tenant (A12). */
   | "holder-removed"
-  /** The holder's last dashboard session was deleted: a sign-out, or a password reset (D4). */
+  /** The holder signed out of their last dashboard session (D4). */
   | "signed-out"
+  /** Their last session was deleted because another user signed in on its browser. */
+  | "session-replaced"
+  /** A password reset deleted every session of theirs. */
+  | "password-reset"
   /** The holder signed in with no dashboard session left: a hold that lapsed does not come back (D4). */
   | "signed-in";
 

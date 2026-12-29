@@ -458,14 +458,28 @@ export function useSession(
  * not run out, what they held is unheld (design note M4 U11, D4). A user
  * signed in elsewhere keeps their holds.
  */
-async function endHoldsUnlessSignedIn(tx: Tx, tenantId: string, userId: string): Promise<void> {
-  const at = await stamp(tx, undefined);
+async function endHoldsUnlessSignedIn(
+  tx: Tx,
+  tenantId: string,
+  userId: string,
+  given: { readonly signOut: boolean; readonly now?: Date | undefined },
+): Promise<void> {
+  const at = await stamp(tx, given.now);
   const live = await tx.query(
     `SELECT 1 FROM user_sessions s WHERE s.user_id = $1 AND NOT (${ENDED.replaceAll("$AT", "$2")}) LIMIT 1`,
     [userId, at],
   );
   if (live.rowCount === 0) {
-    await endHoldsOf(tx, tenantId, userId, { why: "signed-out", actorUserId: userId, at });
+    // The user signed out; or their session was on a browser somebody
+    // else then signed in on, which is nobody's act of theirs.
+    await endHoldsOf(
+      tx,
+      tenantId,
+      userId,
+      given.signOut
+        ? { why: "signed-out", actorUserId: userId, at }
+        : { why: "session-replaced", actorUserId: null, at },
+    );
   }
 }
 
@@ -478,9 +492,21 @@ export function endSession(
   app: Database,
   tenantId: string,
   sessionId: string,
-  options: { readonly signOut: boolean },
+  options: { readonly signOut: boolean; readonly now?: Date | undefined },
 ): Promise<boolean> {
   return withTenant(poolOf(app), tenantId, async (tx) => {
+    // The user's row before the session's, as a sign-in takes them: two
+    // sessions of one user ended at once are then one after the other,
+    // and the second sees that none is left (design note M4 U11, D4).
+    const whose = await tx.query<{ user_id: string }>(
+      "SELECT user_id FROM user_sessions WHERE id = $1",
+      [sessionId],
+    );
+    if (whose.rows[0] !== undefined) {
+      await tx.query("SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE", [
+        whose.rows[0].user_id,
+      ]);
+    }
     const ended = await tx.query<{ user_id: string }>(
       "DELETE FROM user_sessions WHERE id = $1 RETURNING user_id",
       [sessionId],
@@ -492,7 +518,7 @@ export function endSession(
     if (options.signOut) {
       await audit(tx, tenantId, "sign-out", userId, true);
     }
-    await endHoldsUnlessSignedIn(tx, tenantId, userId);
+    await endHoldsUnlessSignedIn(tx, tenantId, userId, options);
     return true;
   });
 }
@@ -591,7 +617,8 @@ export function useLink(
     await tx.query("UPDATE auth_tokens SET used_at = $2 WHERE id = $1", [tokenId, at]);
     if (kind === "reset") {
       await tx.query("DELETE FROM user_sessions WHERE user_id = $1", [userId]);
-      await endHoldsOf(tx, tenantId, userId, { why: "signed-out", actorUserId: userId, at });
+      // With no actor, as the reset's own entry below: a link was used.
+      await endHoldsOf(tx, tenantId, userId, { why: "password-reset", actorUserId: null, at });
       await tx.query(
         "DELETE FROM auth_tokens WHERE user_id = $1 AND kind = 'reset' AND used_at IS NULL",
         [userId],

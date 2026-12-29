@@ -176,6 +176,42 @@ describe("the holder is removed (A12; US-D7, 4)", () => {
     expect(await take(one)).toEqual({ kind: "no-such-user" });
   });
 
+  test("a take that has its user's row before the removal asks for it: the take is first, then the removal ends its hold", async () => {
+    const conversation = await arrives(1);
+    // The conversation's row is held by a third party, so the take waits
+    // there, with its own user's row already taken for share.
+    const blocker = await database.administrator();
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query("SELECT 1 FROM conversations WHERE id = $1 FOR UPDATE", [conversation]);
+      const waiting = async (count: number) => {
+        for (let tries = 0; tries < 200; tries += 1) {
+          const now = await administrator.query<{ n: number }>(
+            `SELECT count(*)::int AS n FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+          );
+          if ((now.rows[0]?.n ?? 0) >= count) {
+            return;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        throw new Error(`not ${count} waiting`);
+      };
+      const taking = take(conversation);
+      await waiting(1);
+      const removing = removeUser(app, tenant, owner, holder);
+      await waiting(2);
+      await blocker.query("COMMIT");
+      expect(await taking).toMatchObject({ kind: "taken", made: "created" });
+      expect(await removing).toMatchObject({ kind: "removed" });
+    } finally {
+      await blocker.query("ROLLBACK").catch(() => undefined);
+      await blocker.end();
+    }
+    expect(await handovers()).toEqual([UNHELD]);
+    expect(await ends()).toEqual([["holder-removed", owner, holder]]);
+  });
+
   test("a removal at once with the holder's own take, many times: no deadlock, and never a hold by a removed user", async () => {
     for (let run = 0; run < 6; run += 1) {
       await administrator.query("TRUNCATE messages, conversations, contacts, jobs CASCADE");
@@ -244,11 +280,41 @@ describe("the holder's sessions (D4)", () => {
   });
 
   test("the other session having run out does not keep them: signing out of the live one ends their holds", async () => {
-    await ranOut();
     const live = await signsIn();
     await held();
+    // Put in after the sign-in, which deletes the sessions that had run out.
+    await ranOut();
+    expect(
+      (await administrator.query("SELECT 1 FROM user_sessions WHERE user_id = $1", [holder]))
+        .rowCount,
+    ).toBe(2);
     await endSession(app, tenant, live, { signOut: true });
     expect(await handovers()).toEqual([UNHELD]);
+    expect(await ends()).toEqual([["signed-out", holder, holder]]);
+  });
+
+  test("their only session deleted because somebody else signed in on its browser: the holds end, with no actor", async () => {
+    const only = await signsIn();
+    await held();
+    expect(await endSession(app, tenant, only, { signOut: false })).toBe(true);
+    expect(await handovers()).toEqual([UNHELD]);
+    expect(await ends()).toEqual([["session-replaced", null, holder]]);
+  });
+
+  test("signing out of their two sessions at once, many times: the holds always end", async () => {
+    for (let run = 0; run < 12; run += 1) {
+      await administrator.query(
+        "TRUNCATE messages, conversations, contacts, jobs, user_sessions CASCADE",
+      );
+      const one = await signsIn();
+      const two = await signsIn();
+      await held();
+      await Promise.all([
+        endSession(app, tenant, one, { signOut: true }),
+        endSession(app, tenant, two, { signOut: true }),
+      ]);
+      expect(await handovers(), `run ${run}`).toEqual([UNHELD]);
+    }
   });
 
   test("a session a new sign-in replaces, deleted after the new one is made, keeps their holds", async () => {
@@ -291,7 +357,7 @@ describe("the holder's sessions (D4)", () => {
     expect((await issueLink(app, tenant, tokenId, "reset", token)).kind).toBe("issued");
     expect(await useLink(app, tenant, tokenId, "reset", token, HASH)).toBe(true);
     expect(await handovers()).toEqual([UNHELD]);
-    expect(await ends()).toEqual([["signed-out", holder, holder]]);
+    expect(await ends()).toEqual([["password-reset", null, holder]]);
   });
 
   test("another user's sign-out and sign-in touch nobody else's holds", async () => {
