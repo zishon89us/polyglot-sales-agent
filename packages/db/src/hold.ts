@@ -1,8 +1,9 @@
 // A staff user's hold on a handover (M4 unit U11; design note
 // docs/design/notes/m4-u11-handover-with-staff.md). Here: taking a
-// conversation over, the one function that ends a hold on a handover that
+// conversation over, releasing a hold, handing a conversation back to
+// the assistant, the one function that ends a hold on a handover that
 // stays attached, and what M3's 24 hours of silence do when there is a
-// hold. Releasing and handing back follow.
+// hold.
 
 import { SESSION } from "@polyglot-sales-agent/core";
 import type { Database } from "./connect.ts";
@@ -155,7 +156,8 @@ export type TakeOver =
  * discarded when the session becomes handed over by this. One
  * transaction: the asker's own row, then the contact, the conversation
  * and the handover. It neither takes nor waits for the conversation's
- * lease: a turn in flight finds the handover where it ends.
+ * lease: a turn in flight finds the handover where it ends, or finds
+ * that the session was handed back since it began (`handedBackSince`).
  *
  * The asker is a user of the tenant who is not removed; that they are
  * signed in is the caller's to have checked (a route's guard), and is
@@ -244,4 +246,192 @@ export function takeOver(
     );
     return { kind: "taken", handoverId: result.handoverId, made, told: result.told };
   });
+}
+
+/** What an act on a handover that is named by its identifier may answer besides its own result. */
+export type HoldRefusal =
+  /** No such handover for this tenant. */
+  | { readonly kind: "not-found" }
+  /** The asker may not: they do not hold it, or nobody does. */
+  | { readonly kind: "not-holder" }
+  /** The handover is attached to no session: there is no hold to end and nothing to hand back. */
+  | { readonly kind: "handover-state" }
+  /** The asker is not a user of the tenant, or is removed. */
+  | { readonly kind: "no-such-user" };
+
+interface Held {
+  readonly conversationId: string;
+  readonly sessionId: string;
+  readonly state: "waiting" | "in-progress";
+  readonly holder: string | null;
+  readonly role: string;
+  readonly at: string;
+}
+
+/**
+ * The start every act on a named handover shares (A1): the asker's own
+ * row, then the contact, the conversation and the handover; a session
+ * that is over is ended first, which ends its handover's attachment.
+ */
+async function attachedFor(
+  tx: Tx,
+  given: { readonly handoverId: string; readonly userId: string; readonly now?: Date },
+): Promise<Held | HoldRefusal> {
+  const asker = await tx.query<{ role: string }>(
+    "SELECT role FROM users WHERE id = $1 AND removed_at IS NULL FOR SHARE",
+    [given.userId],
+  );
+  const role = asker.rows[0]?.role;
+  if (role === undefined) {
+    return { kind: "no-such-user" };
+  }
+  // A handover's contact never changes, so its conversation is read unlocked.
+  const of = await tx.query<{ id: string }>(
+    `SELECT c.id FROM handovers h JOIN conversations c ON c.contact_id = h.contact_id
+     WHERE h.id = $1`,
+    [given.handoverId],
+  );
+  const conversationId = of.rows[0]?.id;
+  if (conversationId === undefined) {
+    return { kind: "not-found" };
+  }
+  await lockContactOf(tx, conversationId);
+  if (!(await lockConversation(tx, conversationId))) {
+    return { kind: "not-found" };
+  }
+  const at = await stamp(tx, given.now);
+  await openSession(tx, conversationId, at);
+  const found = await tx.query<{
+    state: "waiting" | "in-progress";
+    session_id: string;
+    held_by_user_id: string | null;
+  }>(
+    `SELECT state, session_id, held_by_user_id FROM handovers
+     WHERE id = $1 AND state IN ('waiting', 'in-progress') FOR UPDATE`,
+    [given.handoverId],
+  );
+  const row = found.rows[0];
+  if (row === undefined) {
+    return { kind: "handover-state" };
+  }
+  return {
+    conversationId,
+    sessionId: row.session_id,
+    state: row.state,
+    holder: row.held_by_user_id,
+    role,
+    at,
+  };
+}
+
+/**
+ * Releases a hold (A6): by its holder, or by an owner whoever holds it.
+ * The handover stays as it is, attached and unheld; the session stays
+ * the staff's, and the 24 hours of silence count from now.
+ */
+export function releaseHold(
+  app: Database,
+  tenantId: string,
+  given: { readonly handoverId: string; readonly userId: string; readonly now?: Date },
+): Promise<{ readonly kind: "released" } | HoldRefusal> {
+  return withTenant(poolOf(app), tenantId, async (tx) => {
+    const held = await attachedFor(tx, given);
+    if ("kind" in held) {
+      return held;
+    }
+    if (held.holder === null || (held.holder !== given.userId && held.role !== "owner")) {
+      return { kind: "not-holder" };
+    }
+    await endHold(tx, tenantId, given.handoverId, {
+      why: "released",
+      actorUserId: given.userId,
+      at: held.at,
+    });
+    return { kind: "released" };
+  });
+}
+
+/**
+ * Hands a conversation back to the assistant (A5), by its holder only.
+ * The handover is over: `handed-back` if staff answered, otherwise
+ * `closed-unanswered` for the reason `handed-back-unanswered`. The
+ * assistant answers the customer's next message, not what arrived before
+ * the hand-back, and its turn cap counts from now (D6).
+ */
+export function handBack(
+  app: Database,
+  tenantId: string,
+  given: { readonly handoverId: string; readonly userId: string; readonly now?: Date },
+): Promise<{ readonly kind: "handed-back"; readonly answered: boolean } | HoldRefusal> {
+  return withTenant(poolOf(app), tenantId, async (tx) => {
+    const held = await attachedFor(tx, given);
+    if ("kind" in held) {
+      return held;
+    }
+    if (held.holder !== given.userId) {
+      return { kind: "not-holder" };
+    }
+    const answered = held.state === "in-progress";
+    await tx.query(
+      `UPDATE handovers
+       SET state = $2, closed_reason = $3, session_id = NULL, ended_at = $4::timestamptz,
+           held_by_user_id = NULL, held_at = NULL, hold_ended_at = NULL
+       WHERE id = $1`,
+      [
+        given.handoverId,
+        answered ? "handed-back" : "closed-unanswered",
+        answered ? null : "handed-back-unanswered",
+        held.at,
+      ],
+    );
+    // Every customer message of the session that nobody dealt with is
+    // the staff's to have read: what arrived during the hold, and one that
+    // arrived just before the take and was not yet answered. A turn queued
+    // before this finds nothing to answer.
+    await tx.query(
+      `UPDATE messages SET handled_at = $2::timestamptz
+       WHERE session_id = $1 AND direction = 'inbound' AND handled_at IS NULL`,
+      [held.sessionId, held.at],
+    );
+    // A reply of the assistant that still waits is from before staff had
+    // the conversation (one kept at a limit, say). It is not sent after
+    // them, and nothing it answered is opened again.
+    await tx.query(
+      `UPDATE messages SET status = 'discarded', send_not_before = NULL
+       WHERE session_id = $1 AND class = 'assistant-reply' AND status = 'pending'
+         AND unknown_outcomes = 0`,
+      [held.sessionId],
+    );
+    await tx.query("UPDATE sessions SET turns_counted_from = $2::timestamptz WHERE id = $1", [
+      held.sessionId,
+      held.at,
+    ]);
+    await audit(
+      tx,
+      tenantId,
+      "handover.handed-back",
+      given.handoverId,
+      given.userId,
+      { answered },
+      held.at,
+    );
+    return { kind: "handed-back", answered };
+  });
+}
+
+/**
+ * The channel accepted a staff member's message in this session (A7): a
+ * handover that waited is now in progress, answered at this time. Does
+ * nothing to one already answered, or when the session is not handed
+ * over. The caller holds the conversation's lock, in the step that
+ * records a send. Nothing calls it before the unit that sends a staff
+ * member's message.
+ */
+export async function answerHandover(tx: Tx, sessionId: string, at: string): Promise<boolean> {
+  const answered = await tx.query(
+    `UPDATE handovers SET state = 'in-progress', answered_at = $2::timestamptz
+     WHERE session_id = $1 AND state = 'waiting'`,
+    [sessionId, at],
+  );
+  return answered.rowCount === 1;
 }

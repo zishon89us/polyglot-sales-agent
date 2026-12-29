@@ -292,6 +292,27 @@ export async function toldThisAttachment(tx: Tx, handoverId: string): Promise<bo
   return live.rowCount > 0;
 }
 
+/**
+ * Whether staff handed the session back since the conversation's turn
+ * began (design note M4 U11, A5). Such a turn read its messages before
+ * staff had the conversation, or while they had it: it answers nothing,
+ * as if the session were still handed over. Looking for a handover is not
+ * enough for this, since the hand-back ended it. The caller holds the
+ * conversation's row, as whoever holds its lease does.
+ */
+export async function handedBackSince(
+  tx: Tx,
+  conversationId: string,
+  sessionId: string,
+): Promise<boolean> {
+  const found = await tx.query(
+    `SELECT 1 FROM sessions s JOIN conversations c ON c.id = $1
+     WHERE s.id = $2 AND s.turns_counted_from >= c.turn_started_at`,
+    [conversationId, sessionId],
+  );
+  return found.rowCount > 0;
+}
+
 /** The handover a session is handed over by, if it is. */
 export async function waitingHandover(
   tx: Tx,

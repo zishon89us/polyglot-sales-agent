@@ -43,6 +43,7 @@ import {
   emergencyToldLately,
   type HandoverResult,
   type HandoverTell,
+  handedBackSince,
   tellCustomer,
   waitingHandover,
 } from "./handover.ts";
@@ -114,9 +115,17 @@ function noConversation(where: string): Error {
  *
  * `now` is for tests.
  */
-/** The turns of a session in which the model was called: `$session` is the parameter's place. */
+/**
+ * The turns of a session in which the model was called: `$session` is the
+ * parameter's place. After a hand-back only the turns whose call began
+ * after it count (design note M4 U11, D6): the cap is then of the turns
+ * since staff last looked.
+ */
 const turnsOf = (session: string): string =>
-  `(SELECT count(DISTINCT a.turn_id)::int FROM ai_traces a WHERE a.session_id = ${session})`;
+  `(SELECT count(DISTINCT a.turn_id)::int FROM ai_traces a
+    WHERE a.session_id = ${session}
+      AND a.started_at > coalesce(
+        (SELECT c.turns_counted_from FROM sessions c WHERE c.id = ${session}), '-infinity'))`;
 /** The tokens a tenant's calls have spent since its day began, in its time zone, as of `at`. */
 const spentToday = (tenant: string, at: string): string =>
   `(SELECT coalesce(sum(coalesce(a.input_tokens, 0) + coalesce(a.output_tokens, 0)), 0)
@@ -377,9 +386,15 @@ export async function finishTurn(
          WHERE id = ANY($1::uuid[]) AND direction = 'inbound' AND handled_at IS NULL`,
         [handled, at],
       );
-    if (handover === undefined && (await waitingHandover(tx, turn.sessionId)) !== undefined) {
-      // The session was handed over while the turn ran (S3): the
-      // assistant does not answer it.
+    // An emergency the model read is applied whatever staff did meanwhile:
+    // it is never the assistant's answer, and dropping it would lose it.
+    const emergency = handover?.reasons.includes("emergency") === true;
+    if (
+      (handover === undefined && (await waitingHandover(tx, turn.sessionId)) !== undefined) ||
+      (!emergency && (await handedBackSince(tx, conversationId, turn.sessionId)))
+    ) {
+      // The session was handed over while the turn ran (S3), or handed
+      // over and back (M4 U11, A5): the assistant does not answer it.
       await markHandled();
       await releaseLease(tx, conversationId, turn.token);
       return "handed-over";
@@ -596,6 +611,17 @@ export function joinHandover(
     const at = await stamp(tx, given.now);
     const waiting = await waitingHandover(tx, turn.sessionId);
     if (waiting === undefined) {
+      if (await handedBackSince(tx, conversationId, turn.sessionId)) {
+        // The turn began while staff had the session, and they handed it
+        // back before it got here: its batch was theirs (M4 U11, A5).
+        await tx.query(
+          `UPDATE messages SET handled_at = $2::timestamptz
+           WHERE id = ANY($1::uuid[]) AND direction = 'inbound' AND handled_at IS NULL`,
+          [handled, at],
+        );
+        await releaseLease(tx, conversationId, turn.token);
+        return "handed-over";
+      }
       return "none";
     }
     // Not for a handover staff hold or have answered (M4 U11, A13).
@@ -774,10 +800,13 @@ export function applyRateLimit(
       return "lost-lease";
     }
     const at = await stamp(tx, given.now);
-    if ((await waitingHandover(tx, turn.sessionId)) !== undefined) {
-      // Staff took the session over since step 10 looked: the customer is
-      // sent no notice of a pause in it, and the batch is theirs to read
-      // (M4 U11, A1).
+    if (
+      (await waitingHandover(tx, turn.sessionId)) !== undefined ||
+      (await handedBackSince(tx, conversationId, turn.sessionId))
+    ) {
+      // Staff took the session over since step 10 looked, or took it and
+      // handed it back: the customer is sent no notice of a pause for a
+      // batch that was theirs to read (M4 U11, A1, A5).
       await tx.query(
         `UPDATE messages SET handled_at = $2::timestamptz
          WHERE id = ANY($1::uuid[]) AND direction = 'inbound' AND handled_at IS NULL`,
@@ -1041,7 +1070,10 @@ export function failTurn(
       await releaseLease(tx, conversationId, turn.token);
       return { kind: "session-over" } as const;
     }
-    if ((await waitingHandover(tx, turn.sessionId)) !== undefined) {
+    if (
+      (await waitingHandover(tx, turn.sessionId)) !== undefined ||
+      (await handedBackSince(tx, conversationId, turn.sessionId))
+    ) {
       // Handed over while the turn ran (F7): the assistant does not answer.
       await tx.query(
         `UPDATE messages SET handled_at = $2::timestamptz
@@ -1240,7 +1272,10 @@ export function answerUnreadable(
          WHERE id = ANY($1::uuid[]) AND direction = 'inbound' AND handled_at IS NULL`,
         [handled, at, answeredBy],
       );
-    if ((await waitingHandover(tx, turn.sessionId)) !== undefined) {
+    if (
+      (await waitingHandover(tx, turn.sessionId)) !== undefined ||
+      (await handedBackSince(tx, conversationId, turn.sessionId))
+    ) {
       // Handed over since the turn looked (step 10): nothing is sent, nothing counted.
       await markHandled(null);
       await releaseLease(tx, conversationId, turn.token);
@@ -1443,7 +1478,7 @@ export async function runTool(
         "SELECT 1 FROM handovers WHERE session_id = $1 AND state IN ('waiting', 'in-progress')",
         [call.sessionId],
       );
-      if (taken.rowCount > 0) {
+      if (taken.rowCount > 0 || (await handedBackSince(tx, call.conversationId, call.sessionId))) {
         await releaseLease(tx, call.conversationId, call.token);
         return lost;
       }

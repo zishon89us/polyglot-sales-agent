@@ -431,8 +431,11 @@ may be `handed-over`.
 `turns_counted_from`. Four checks: a hold has its time; a hold, and
 the time a hold last ended, only in `waiting` and `in-progress`;
 `answered_at` set exactly in `in-progress`, `handed-back` and
-`answered`. **Nothing takes a hold or
-answers yet.** What is built is what a session's end does: a `waiting`
+`answered`. A hold is taken, released and ended by `packages/db/src/hold.ts`; a
+hand-back ends the handover as `handed-back` or `closed-unanswered`
+(reason `handed-back-unanswered`) and sets `turns_counted_from`.
+Nothing sends a staff member's message yet, so nothing answers. What a
+session's end does: a `waiting`
 handover is detached, one that is `in-progress` becomes `answered`,
 and both lose their hold in the same statement.
 

@@ -59,7 +59,14 @@ export {
   NOTIFY_STAFF_EMERGENCY_JOB,
 } from "./handover.ts";
 export { recordHeartbeat, type WorkerReadiness, workerReadiness } from "./heartbeat.ts";
-export { type TakeOver, takeOver } from "./hold.ts";
+export {
+  answerHandover,
+  type HoldRefusal,
+  handBack,
+  releaseHold,
+  type TakeOver,
+  takeOver,
+} from "./hold.ts";
 export {
   type IncomingMessage,
   type IncomingStatus,
