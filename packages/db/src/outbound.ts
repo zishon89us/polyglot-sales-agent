@@ -41,12 +41,12 @@ import {
   applyHandoverTrigger,
   detachHandover,
   emergencyToldLately,
-  HANDOVER_SILENCE_HOURS,
   type HandoverResult,
   type HandoverTell,
   tellCustomer,
   waitingHandover,
 } from "./handover.ts";
+import { silenceRanOut } from "./hold.ts";
 import { FORWARD, RECEIPT_LOCK, SEND_MESSAGES_JOB } from "./inbound.ts";
 import { enqueueJob, replaceJob } from "./jobs.ts";
 import { DEGRADED_LOCK, holdsLease, releaseLease, renewLease, takeLease } from "./lease.ts";
@@ -598,13 +598,10 @@ export function joinHandover(
     if (waiting === undefined) {
       return "none";
     }
-    const over = await tx.query<{ at: string }>(
-      `SELECT ($1::timestamptz + $2::integer * interval '1 hour')::text AS at
-       WHERE $1::timestamptz + $2::integer * interval '1 hour' <= $3::timestamptz`,
-      [waiting.attachedAt, HANDOVER_SILENCE_HOURS, at],
-    );
-    if (over.rows[0] !== undefined) {
-      await detachHandover(tx, turn.sessionId, over.rows[0].at);
+    // Not for a handover staff hold or have answered (M4 U11, A13).
+    const over = await silenceRanOut(tx, tenantId, turn.sessionId, at);
+    if (over !== undefined) {
+      await detachHandover(tx, turn.sessionId, over);
       return "none";
     }
     const trigger = { tenantId, conversationId, sessionId: turn.sessionId, at, tell: given.tell };
@@ -625,7 +622,14 @@ export function joinHandover(
     const lately = waiting.urgent && (await emergencyToldLately(tx, trigger));
     const needsEmergency =
       waiting.urgent && !lately && !live.rows.some((row) => row.tells === "emergency");
-    if (live.rowCount === 0 || needsEmergency) {
+    // "A person will reply" is owed for a reason other than `staff`, read
+    // after the tap's reason was added, and only while no person has
+    // replied (M4 U11, A9): a customer writing to a session staff took
+    // over is sent nothing.
+    const owed =
+      waiting.state === "waiting" &&
+      (given.tapped || waiting.reasons.some((reason) => reason !== "staff"));
+    if ((owed && live.rowCount === 0) || needsEmergency) {
       await tellCustomer(tx, trigger, waiting.id, needsEmergency);
     }
     await tx.query(
@@ -764,12 +768,24 @@ export function applyRateLimit(
     readonly starts: boolean;
     readonly now?: Date;
   },
-): Promise<"free" | "paused" | "pause-started" | "lost-lease" | "session-over"> {
+): Promise<"free" | "paused" | "pause-started" | "handed-over" | "lost-lease" | "session-over"> {
   return withTenant(poolOf(app), tenantId, async (tx) => {
     if (!(await holdsLease(tx, conversationId, turn.token))) {
       return "lost-lease";
     }
     const at = await stamp(tx, given.now);
+    if ((await waitingHandover(tx, turn.sessionId)) !== undefined) {
+      // Staff took the session over since step 10 looked: the customer is
+      // sent no notice of a pause in it, and the batch is theirs to read
+      // (M4 U11, A1).
+      await tx.query(
+        `UPDATE messages SET handled_at = $2::timestamptz
+         WHERE id = ANY($1::uuid[]) AND direction = 'inbound' AND handled_at IS NULL`,
+        [handled, at],
+      );
+      await releaseLease(tx, conversationId, turn.token);
+      return "handed-over";
+    }
     const drop = async (): Promise<void> => {
       await tx.query(
         `UPDATE messages SET handled_at = $2::timestamptz, rate_paused = true
@@ -1158,16 +1174,11 @@ export function raiseEmergency(
       await releaseLease(tx, conversationId, turn.token);
       return "session-over";
     }
-    const waiting = await waitingHandover(tx, turn.sessionId);
-    if (waiting !== undefined) {
-      const over = await tx.query<{ at: string }>(
-        `SELECT ($1::timestamptz + $2::integer * interval '1 hour')::text AS at
-         WHERE $1::timestamptz + $2::integer * interval '1 hour' <= $3::timestamptz`,
-        [waiting.attachedAt, HANDOVER_SILENCE_HOURS, at],
-      );
-      if (over.rows[0] !== undefined) {
-        await detachHandover(tx, turn.sessionId, over.rows[0].at);
-      }
+    // The same rule as at a customer's message: a held handover, and one
+    // staff answered, is not detached before the emergency is added to it.
+    const over = await silenceRanOut(tx, tenantId, turn.sessionId, at);
+    if (over !== undefined) {
+      await detachHandover(tx, turn.sessionId, over);
     }
     const result = await applyHandoverTrigger(tx, {
       tenantId,
@@ -1422,6 +1433,18 @@ export async function runTool(
   try {
     const ran = await withTenant(poolOf(app), tenantId, async (tx) => {
       if (!(await holdsLease(tx, call.conversationId, call.token))) {
+        return lost;
+      }
+      // A session staff took over while the model was asked runs no tool:
+      // its reply, which would have told the customer of it, is not stored
+      // (M4 U11, A15). The conversation's row is held, so a takeover is
+      // before this or after it. The turn is over for this worker.
+      const taken = await tx.query(
+        "SELECT 1 FROM handovers WHERE session_id = $1 AND state IN ('waiting', 'in-progress')",
+        [call.sessionId],
+      );
+      if (taken.rowCount > 0) {
+        await releaseLease(tx, call.conversationId, call.token);
         return lost;
       }
       began = await stamp(tx, undefined);

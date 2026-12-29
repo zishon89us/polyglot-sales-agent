@@ -665,6 +665,8 @@ async function turnItself(
           return { kind: "lost-lease" };
         case "session-over":
           return { kind: "ended", end: "session-over" };
+        case "handed-over":
+          return { kind: "no-reply", code: "handed-over", end: "stored" };
         case "paused":
           return { kind: "no-reply", code: "rate-paused", end: "stored" };
         case "pause-started":
