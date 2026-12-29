@@ -12,12 +12,14 @@ import {
   answerHandover,
   applyRateLimit,
   beginTurn,
+  claimNextSend,
   type Database,
   finishTurn,
   handBack,
   joinHandover,
   modelUse,
   raiseEmergency,
+  recordSend,
   releaseHold,
   runTool,
   storeInbound,
@@ -546,6 +548,69 @@ describe("handing back (A5)", () => {
     ).toBe(0);
   });
 
+  test("a reply that was being sent through a take and a hand-back, coming back to be tried again, is discarded", async () => {
+    await signedIn(first, 0);
+    await arrives(0);
+    const turn = await begin(MINUTE);
+    await finishTurn(
+      app,
+      tenant,
+      await conversation(),
+      turn,
+      turn.messages.map((message) => message.id),
+      "a reply",
+      at(MINUTE),
+      { turnId: NOBODY, language: "ar" },
+    );
+    const next = await claimNextSend(app, tenant, await conversation(), at(MINUTE + 1_000));
+    if (next.kind !== "send") {
+      throw new Error("nothing to send");
+    }
+    await take(first, 2 * MINUTE);
+    await back(first, 3 * MINUTE);
+    await recordSend(
+      app,
+      tenant,
+      next.message,
+      { kind: "refused", retryable: true, code: "rate-limited" },
+      at(3 * MINUTE + 1_000),
+    );
+    expect(
+      await one<string>("SELECT status AS value FROM messages WHERE class = 'assistant-reply'"),
+    ).toBe("discarded");
+  });
+
+  test("a reply of after the hand-back whose send comes back is tried again", async () => {
+    await taken();
+    await back(first, 2 * MINUTE);
+    await arrives(3 * MINUTE);
+    const turn = await begin(4 * MINUTE);
+    await finishTurn(
+      app,
+      tenant,
+      await conversation(),
+      turn,
+      turn.messages.map((message) => message.id),
+      "a reply",
+      at(4 * MINUTE),
+      { turnId: NOBODY, language: "ar" },
+    );
+    const next = await claimNextSend(app, tenant, await conversation(), at(4 * MINUTE + 1_000));
+    if (next.kind !== "send") {
+      throw new Error("nothing to send");
+    }
+    await recordSend(
+      app,
+      tenant,
+      next.message,
+      { kind: "refused", retryable: true, code: "rate-limited" },
+      at(4 * MINUTE + 2_000),
+    );
+    expect(
+      await one<string>("SELECT status AS value FROM messages WHERE class = 'assistant-reply'"),
+    ).toBe("pending");
+  });
+
   test("only by the holder: an owner who does not hold it, and anybody when nobody holds it, are refused and nothing changes", async () => {
     await taken();
     expect(await back(second, 2 * MINUTE)).toEqual({ kind: "not-holder" });
@@ -595,6 +660,61 @@ describe("handing back (A5)", () => {
         ["released", "not-holder"],
         ["handover-state", "handed-back"],
       ]).toContainEqual([released.kind, handed.kind]);
+    }
+  });
+});
+
+describe("the order of locks (section 7)", () => {
+  test("a take, a release, a hand-back, a customer's message and a turn that ends in a handover, all at once on one conversation, many times: none fails, and there is never more than one open handover", async () => {
+    for (let run = 0; run < 12; run += 1) {
+      await administrator.query(
+        "TRUNCATE messages, conversations, contacts, jobs, user_sessions, audit_log CASCADE",
+      );
+      await signedIn(first, 0);
+      await signedIn(second, 0);
+      await arrives(0);
+      const id = await conversation();
+      // Every other run starts from a session the first user already holds.
+      if (run % 2 === 1) {
+        await take(first, 1_000);
+      }
+      const turn = await begin(MINUTE);
+      const held = await one<string | null>("SELECT id AS value FROM handovers LIMIT 1");
+      const acts: Promise<unknown>[] = [
+        take(first, MINUTE + 1_000),
+        take(second, MINUTE + 1_000),
+        arrives(MINUTE + 500),
+        finishTurn(
+          app,
+          tenant,
+          id,
+          turn,
+          turn.messages.map((message) => message.id),
+          undefined,
+          at(MINUTE + 1_000),
+          { turnId: NOBODY, language: "ar", handover: { reasons: ["requested"], tell } },
+        ),
+      ];
+      if (held !== null) {
+        acts.push(
+          releaseHold(app, tenant, { handoverId: held, userId: second, now: at(MINUTE + 1_000) }),
+          handBack(app, tenant, { handoverId: held, userId: first, now: at(MINUTE + 1_000) }),
+        );
+      }
+      // A deadlock would be an error here: the database ends one of the two.
+      const results = await Promise.allSettled(acts);
+      expect(
+        results
+          .filter((result) => result.status === "rejected")
+          .map((result) => String(result.reason)),
+        `run ${run}`,
+      ).toEqual([]);
+      expect(
+        await one<number>(
+          `SELECT count(*)::int AS value FROM handovers
+           WHERE state IN ('waiting', 'in-progress', 'detached', 'followed-up')`,
+        ),
+      ).toBeLessThanOrEqual(1);
     }
   });
 });

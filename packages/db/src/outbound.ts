@@ -1982,6 +1982,23 @@ export async function recordSend(
       now,
       ...(result.kind === "accepted" ? { channelMessageId: result.channelMessageId } : {}),
     });
+    if (row.class === "assistant-reply") {
+      // A reply of the assistant that comes back to be tried again is not
+      // tried once staff have had its session: it was being sent when they
+      // took the conversation over, and a take discards what waits (design
+      // note M4 U11, A2). So too after they handed it back. One whose
+      // outcome nobody knows is left, as at any handover.
+      await tx.query(
+        `UPDATE messages m SET status = 'discarded', send_not_before = NULL
+         WHERE m.id = $1 AND m.status = 'pending' AND m.unknown_outcomes = 0
+           AND (EXISTS (SELECT 1 FROM handovers h
+                        WHERE h.session_id = m.session_id AND 'staff' = ANY(h.reasons)
+                          AND h.state IN ('waiting', 'in-progress'))
+                OR EXISTS (SELECT 1 FROM sessions s
+                           WHERE s.id = m.session_id AND s.turns_counted_from >= m.created_at))`,
+        [message.id],
+      );
+    }
     if (tokenRejected !== undefined && result.kind === "refused") {
       // After the message's own locks: the account's row is the last taken, here and nowhere before a message's.
       await writeCheckResultIn(tx, tenantId, tokenRejected, "rejected", "send", undefined, now);
