@@ -1984,15 +1984,17 @@ export async function recordSend(
     });
     if (row.class === "assistant-reply") {
       // A reply of the assistant that comes back to be tried again is not
-      // tried once staff have had its session: it was being sent when they
-      // took the conversation over, and a take discards what waits (design
-      // note M4 U11, A2). So too after they handed it back. One whose
-      // outcome nobody knows is left, as at any handover.
+      // tried when a take made its session's handover: it was being sent
+      // when staff took the conversation over, and such a take discards
+      // what waits (design note M4 U11, A2). So too after staff handed the
+      // session back. One whose outcome nobody knows is left, as at any
+      // handover; and so is the reply of a session that was handed over
+      // already when staff took it, where a take discards nothing (A4).
       await tx.query(
         `UPDATE messages m SET status = 'discarded', send_not_before = NULL
          WHERE m.id = $1 AND m.status = 'pending' AND m.unknown_outcomes = 0
            AND (EXISTS (SELECT 1 FROM handovers h
-                        WHERE h.session_id = m.session_id AND 'staff' = ANY(h.reasons)
+                        WHERE h.session_id = m.session_id AND h.reasons[1] = 'staff'
                           AND h.state IN ('waiting', 'in-progress'))
                 OR EXISTS (SELECT 1 FROM sessions s
                            WHERE s.id = m.session_id AND s.turns_counted_from >= m.created_at))`,

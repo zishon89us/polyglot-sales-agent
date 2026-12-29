@@ -680,9 +680,9 @@ describe("the order of locks (section 7)", () => {
       }
       const turn = await begin(MINUTE);
       const held = await one<string | null>("SELECT id AS value FROM handovers LIMIT 1");
+      const takes = [take(first, MINUTE + 1_000), take(second, MINUTE + 1_000)];
       const acts: Promise<unknown>[] = [
-        take(first, MINUTE + 1_000),
-        take(second, MINUTE + 1_000),
+        ...takes,
         arrives(MINUTE + 500),
         finishTurn(
           app,
@@ -709,6 +709,8 @@ describe("the order of locks (section 7)", () => {
           .map((result) => String(result.reason)),
         `run ${run}`,
       ).toEqual([]);
+      // The acts did something: one of the two takes got the conversation.
+      expect((await Promise.all(takes)).map((result) => result.kind)).toContain("taken");
       expect(
         await one<number>(
           `SELECT count(*)::int AS value FROM handovers

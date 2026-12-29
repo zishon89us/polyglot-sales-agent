@@ -328,13 +328,47 @@ describe("a reply that was being sent at the take (A2)", () => {
     ).toEqual(["pending"]);
   });
 
+  test("a reply kept at a limit, in a session staff then take: it is sent whether it waited or was being sent at the take (A4: such a take discards nothing)", async () => {
+    for (const was of ["pending", "sending"] as const) {
+      await administrator.query(
+        "TRUNCATE messages, conversations, contacts, jobs, user_sessions, audit_log CASCADE",
+      );
+      await signedIn(first, 0);
+      await arrives(0);
+      await answers(MINUTE);
+      const id = await conversation();
+      const session = await one<string>("SELECT id AS value FROM sessions");
+      const claimed =
+        was === "sending" ? await claimNextSend(app, tenant, id, at(MINUTE + 1_000)) : undefined;
+      await withTenant(pool, tenant, (tx) =>
+        applyHandoverTrigger(tx, {
+          tenantId: tenant,
+          conversationId: id,
+          sessionId: session,
+          reasons: ["limit"],
+          at: at(MINUTE + 2_000).toISOString(),
+          tell,
+          keepReplies: true,
+        }),
+      );
+      expect(await take(first, 2 * MINUTE)).toMatchObject({ kind: "taken", made: "held" });
+      if (claimed?.kind === "send") {
+        await recordSend(app, tenant, claimed.message, RETRY, at(2 * MINUTE + 1_000));
+      }
+      expect(
+        (await sent()).filter((row) => row.class === "assistant-reply").map((row) => row.status),
+        was,
+      ).toEqual(["pending"]);
+    }
+  });
+
   test("an outcome nobody knows is left as at any handover: not discarded", async () => {
     await signedIn(first, 0);
     await arrives(0);
     const message = await sending(MINUTE);
     await take(first, 2 * MINUTE);
     await recordSend(app, tenant, message, { kind: "unknown" }, at(2 * MINUTE + 1_000));
-    expect((await sent()).map((row) => row.status)).not.toContain("discarded");
+    expect((await sent()).map((row) => row.status)).toEqual(["pending"]);
   });
 });
 
