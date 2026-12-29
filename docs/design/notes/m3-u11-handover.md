@@ -16,6 +16,15 @@ user: those are M4. What M3 builds is the record, the assistant's
 silence while it lasts, and the one message that says so. This is
 acceptable only because nothing is live (plan, question 1).
 
+**Changed in M4 unit U11** (`m4-u11-handover-with-staff.md`, A9, A13,
+A14): a reason added to a handover that had the reason `staff` alone
+is told to the customer once, where this note tells nothing for an
+added reason; the 24 hours of silence do not detach a handover that is
+held or that staff answered; a session's end makes an answered
+handover `answered`; and a handover attached to one session is never
+moved to another by a trigger. For a handover no staff member touched,
+everything below is as it was.
+
 ## 1. What is built, and what is not
 
 | Built | Not built (unit or milestone) |

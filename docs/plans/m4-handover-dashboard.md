@@ -304,6 +304,16 @@ changes in the audit log (#156, #115).
 
 ### U11: The handover with staff
 
+**As built (2026-12-30):** the record is in the database
+(`packages/db/src/hold.ts`, migration 0028) and every exit criterion of
+the row above has a test there. **No route is served:** the design
+note proposes that the three routes come with U14, since before a
+staff member can send a message a takeover only silences the assistant
+(decisions row 78, f, not answered). So U11 is not closed, and U14's
+row gains the three routes if that is agreed. U14's criterion "one
+from a detached handover attaches the current session" would become a
+takeover first (row 78, b).
+
 The hold in the machine (#180, #90; row 67); what a takeover inherits
 (#80; row 70); the marks and the cap after a hand-back (#138, #89);
 what is told when a trigger is absorbed or re-attaches (#140); rows 53

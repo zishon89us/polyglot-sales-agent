@@ -182,6 +182,44 @@ A dash means the event cannot occur in that state.
 | Removed staff user held it (US-D7) | Stay, unheld. | Stay, unheld. | — | — |
 | Emergency (step 4a of section 1, or the model's emergency flag) | Add reason `emergency`; set **urgent**. Stay. | Add the reason; set urgent. Stay. | Attach to the contact's current session → `waiting`; add the reason; set urgent. | Same as `detached`. |
 
+### The hold, as built in M4 unit U11
+
+The table above is the design of M2. What staff do to a handover was
+designed again when it was built (`notes/m4-u11-handover-with-staff.md`)
+and is in the database now, with no route to it yet. **It rests on
+decisions row 78, which the maintainer has not answered.** Where it
+adds to the table or differs from it:
+
+| Event | `waiting` or `in-progress`, unheld | Held by the asker | Held by another |
+| --- | --- | --- | --- |
+| Staff take over | Held by the asker; the reason `staff` is added | Stay | Refused while the holder is signed in; otherwise the asker holds it |
+| Staff release | Refused | Unheld. Stay | An owner: unheld. An agent: refused |
+| Staff hand back | Refused: take it first | As the table says | Refused, for an owner too |
+| Session ends | As the table says | The same, and the hold ends | The same |
+| The holder is removed, signs out of their last session, resets their password, or signs in with no session left | — | Unheld. Stay | — |
+
+- **A takeover of a session that is not handed over** is the trigger
+  `staff`: the handover is made in `waiting`, held by the asker. The
+  customer is told nothing for the reason `staff`, at the takeover or
+  at their next message; a reason added later is told once, while the
+  handover still waits. An assistant reply that waited is discarded.
+- **A takeover of a `detached` handover** attaches it to the contact's
+  active session (→ `waiting`), as any trigger does; with no active
+  session it is refused.
+- **The 24 hours of silence** that M3 detaches a handover after (until
+  unit U12 takes them out) do not detach one that is held, or that is
+  `in-progress`; for an unheld `waiting` one they count from the later
+  of its attachment and the end of its last hold.
+- **After a hand-back** the assistant answers nothing that arrived
+  before it, and the session's turn cap counts from it. A turn of the
+  assistant that was running across a take and a hand-back stores
+  nothing, except an emergency.
+- **"Staff message" from `detached` or `followed-up`** is in the table
+  as attaching the session. The note proposes that staff take the
+  conversation over first and only the holder sends (row 78, b). That
+  is not built: nothing sends a staff member's message before unit
+  U14, so `in-progress` and `handed-back` are reached only by tests.
+
 The overdue mark is cleared, and the clock restarts from zero, whenever the
 handover is attached to a session again (by a customer message after a
 follow-up, or by a new trigger), and when a follow-up is accepted. Otherwise

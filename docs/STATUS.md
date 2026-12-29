@@ -1553,6 +1553,13 @@ M0 Inception met its exit criteria on 2026-11-16; see
   browser case exists. The token is an argument of one call and is
   put in that request's body; the file keeps and returns nothing of
   it.
+- **The documents say what U11 built:** the state machines have the
+  hold as built, with what differs from M2's table and what rests on
+  row 78; the plan says U11 is not closed, since no route is served;
+  the traceability rows of US-D3 and US-D7 name the tests; M3's
+  handover note says what M4 changed in it. `api.md` and
+  `openapi.yaml` are not changed: they describe routes that are not
+  built.
 - **M4 unit U11's record is built; its routes wait for unit U14.** The
   last two pieces: an assistant reply that was being sent when staff
   took the conversation over, and whose send comes back to be tried
