@@ -368,7 +368,10 @@ export async function registerAuth(
         if (old !== undefined && old !== null) {
           const before = await findSession(sessionCross, old);
           if (before !== undefined && before.sessionId !== madeId) {
-            await endSession(app, before.tenantId, before.sessionId, { signOut: false });
+            await endSession(app, before.tenantId, before.sessionId, {
+              signOut: false,
+              now: now(),
+            });
           }
         }
         live = await useSession(app, user.tenantId, madeId, now());
@@ -376,7 +379,9 @@ export async function registerAuth(
         // The session is made and its cookie will not be sent: ended
         // again, as far as that can be done, so that none is left that
         // nobody holds. The sign-in stays in the audit log.
-        await endSession(app, user.tenantId, madeId, { signOut: false }).catch(() => undefined);
+        await endSession(app, user.tenantId, madeId, { signOut: false, now: now() }).catch(
+          () => undefined,
+        );
         throw error;
       }
       if (live.kind !== "live") {
@@ -393,7 +398,7 @@ export async function registerAuth(
       { config: { role: "agent", neverLimited: true } },
       async (request, reply) => {
         const session = sessionOf(request);
-        await endSession(app, session.tenantId, session.sessionId, { signOut: true });
+        await endSession(app, session.tenantId, session.sessionId, { signOut: true, now: now() });
         reply.header("set-cookie", cookie("", 0));
         return reply.code(204).send();
       },

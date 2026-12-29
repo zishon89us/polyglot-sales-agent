@@ -1559,7 +1559,9 @@ M0 Inception met its exit criteria on 2026-11-16; see
   last dashboard session that had not run out (a sign-out, a password
   reset), and their signing in when none was left, so that a hold that
   lapsed does not come back in force. A user signed in elsewhere keeps
-  their holds. Each is in the audit log with why. **These are the
+  their holds. A sign-out takes the user's row first, so two at once
+  are one after the other. Each is in the audit log with why (removed,
+  signed out, session replaced, password reset, signed in). **These are the
   first changes to sign-in, sign-out, the password reset and the
   removal since they were built:** each now also looks for holds.
 - **A hold can be released and a conversation handed back, in the
