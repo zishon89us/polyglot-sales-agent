@@ -209,6 +209,14 @@ export async function applyHandoverTrigger(
     reasons = merged(open.reasons, trigger.reasons);
     // H-b when it is attached to this session; otherwise it is attached now (H-c).
     made = open.session_id === trigger.sessionId ? "added" : "attached";
+    if (made === "attached" && open.session_id !== null) {
+      // Only a handover attached to no session is attached again. One
+      // attached to another session cannot be found here: a contact has
+      // one conversation, and the caller opened its session first, which
+      // ends an older session's handover. Moving it would carry a hold
+      // and an answer into a session they were not of (M4 U11, A14).
+      throw new Error("the contact's handover is attached to another session");
+    }
     await tx.query(
       `UPDATE handovers
        SET reasons = $2::text[], urgent = urgent OR $3,
@@ -282,13 +290,16 @@ export async function waitingHandover(
 }
 
 /**
- * Detaches the handover of a session that has ended, or whose 24 hours of
- * silence have run out (S5, S5a). `detachedAt` is when that was, not when
- * it was noticed.
+ * Detaches the waiting handover of a session whose 24 hours of silence
+ * have run out (S5a). `detachedAt` is when that was, not when it was
+ * noticed. A hold ends with the attachment (design note M4 U11, A13). One
+ * that staff answered is not detached: it stays theirs until it is handed
+ * back or its session ends.
  */
 export async function detachHandover(tx: Tx, sessionId: string, detachedAt: string): Promise<void> {
   await tx.query(
-    `UPDATE handovers SET state = 'detached', session_id = NULL, detached_at = $2::timestamptz
+    `UPDATE handovers SET state = 'detached', session_id = NULL, detached_at = $2::timestamptz,
+                          held_by_user_id = NULL, held_at = NULL, hold_ended_at = NULL
      WHERE session_id = $1 AND state = 'waiting'`,
     [sessionId, detachedAt],
   );

@@ -1553,6 +1553,19 @@ M0 Inception met its exit criteria on 2026-11-16; see
   browser case exists. The token is an argument of one call and is
   put in that request's body; the file keeps and returns nothing of
   it.
+- **M4 unit U11's columns are built, and nothing fills them yet**
+  (migration 0028): who holds a handover and since when, when a hold
+  last ended, when staff answered, and on a session where its turn cap
+  counts from. The table refuses a hold on a handover attached to no
+  session and an answer out of its states. A session's end now ends a
+  hold, and makes a handover staff had answered `answered` (it was
+  left attached to an ended session, which no row could be before).
+  A handover attached to one session is no longer moved to another.
+  **No act of staff exists: no take, release or hand-back.** Built on
+  decisions row 78, not answered. Reading the code for it answered the
+  question the design's reviews left open: a turn in flight could run a
+  tool after a takeover; the note has a rule for it now (A15), which
+  no review has read.
 - **M4 unit U11, the handover with staff, is designed**
   (`design/notes/m4-u11-handover-with-staff.md`): the hold put into
   the handover machine, a takeover, a release, a hand-back, and what

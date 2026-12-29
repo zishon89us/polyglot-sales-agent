@@ -418,11 +418,23 @@ Only `waiting`, `detached` and `closed-unanswered` (reason `expired`)
 are entered: the other states need staff. The columns below for staff,
 the escalation clock and the follow-up are **not built**; M4 adds them
 with the code that fills them. In M3 a handover is also detached 24
-hours after it was attached, since nobody can reply; M4 takes that out.
+hours after it was attached, since nobody can reply; M4 unit U12 takes
+that out, and until then it stays for a `waiting` handover.
 `messages.handover_id` and `messages.tells` (`handover` or `emergency`)
 mark the message of ours that told the customer; it is a system reply,
 never held back or discarded for a newer message. `reply_checks.outcome`
 may be `handed-over`.
+
+**Added in M4 unit U11** (migration 0028;
+`notes/m4-u11-handover-with-staff.md`): `held_by_user_id`, `held_at`,
+`hold_ended_at`, `answered_at`, and on `sessions`
+`turns_counted_from`. Four checks: a hold has its time; a hold, and
+the time a hold last ended, only in `waiting` and `in-progress`;
+`answered_at` set exactly in `in-progress`, `handed-back` and
+`answered`. **Nothing takes a hold or
+answers yet.** What is built is what a session's end does: a `waiting`
+handover is detached, one that is `in-progress` becomes `answered`,
+and both lose their hold in the same statement.
 
 | Column | Notes |
 | --- | --- |
@@ -430,7 +442,8 @@ may be `handed-over`.
 | `state` | The seven states of state machines, section 2 |
 | `reasons` | An array; new triggers append |
 | `urgent`, `urgent_notified_at` | Set when the reason `emergency` is added; never cleared for that handover. The second records the one immediate email |
-| `held_by_user_id` | Nullable |
+| `held_by_user_id`, `held_at` | Nullable; set and cleared together |
+| `hold_ended_at` | When a hold last ended while the handover stayed attached; cleared with the attachment |
 | `answered_at` | Set when the first staff message is accepted by the channel |
 | `followup_message_id`, `followup_accepted_at` | At most one follow-up |
 | `detached_at`, `overdue_at`, `holding_message_id` | |
