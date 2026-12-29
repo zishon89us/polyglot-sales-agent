@@ -196,24 +196,34 @@ adds to the table or differs from it:
 | Staff release | Refused | Unheld. Stay | An owner: unheld. An agent: refused |
 | Staff hand back | Refused: take it first | As the table says | Refused, for an owner too |
 | Session ends | As the table says | The same, and the hold ends | The same |
-| The holder is removed, signs out of their last session, resets their password, or signs in with no session left | — | Unheld. Stay | — |
+| The holder is removed; their last live dashboard session is ended (a sign-out, or another user signing in on its browser); they reset their password; they sign in with no session left; or their sessions have all run out and the customer's next message finds the hold | — | Unheld. Stay | — |
 
 - **A takeover of a session that is not handed over** is the trigger
   `staff`: the handover is made in `waiting`, held by the asker. The
   customer is told nothing for the reason `staff`, at the takeover or
-  at their next message; a reason added later is told once, while the
-  handover still waits. An assistant reply that waited is discarded.
-- **A takeover of a `detached` handover** attaches it to the contact's
-  active session (→ `waiting`), as any trigger does; with no active
-  session it is refused.
+  at their next message; a reason added later is told once (again only
+  if that telling failed), while the handover still waits; an
+  emergency is told as the urgent mark says, in any state. An
+  assistant reply that waited is discarded, and so is one that was
+  being sent and comes back to be tried again; one whose outcome
+  nobody knows is left.
+- **A takeover of a `detached` (or `followed-up`) handover** attaches
+  it to the contact's active session (→ `waiting`), as any trigger
+  does, and the customer is then told a person will reply if it has a
+  reason other than `staff`. One detached 14 days or more is closed as
+  expired and a new one made. With no active session any takeover is
+  refused.
 - **The 24 hours of silence** that M3 detaches a handover after (until
   unit U12 takes them out) do not detach one that is held, or that is
   `in-progress`; for an unheld `waiting` one they count from the later
   of its attachment and the end of its last hold.
 - **After a hand-back** the assistant answers nothing that arrived
   before it, and the session's turn cap counts from it. A turn of the
-  assistant that was running across a take and a hand-back stores
-  nothing, except an emergency.
+  assistant that was running across a take and a hand-back stores no
+  reply, runs no further tool and makes no handover, except for an
+  emergency; its batch is marked as dealt with. A stop or start by
+  keyword or button is still applied, and a tool that ran before the
+  take stays done.
 - **"Staff message" from `detached` or `followed-up`** is in the table
   as attaching the session. The note proposes that staff take the
   conversation over first and only the holder sends (row 78, b). That

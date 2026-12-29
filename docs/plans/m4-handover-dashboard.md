@@ -305,8 +305,20 @@ changes in the audit log (#156, #115).
 ### U11: The handover with staff
 
 **As built (2026-12-30):** the record is in the database
-(`packages/db/src/hold.ts`, migration 0028) and every exit criterion of
-the row above has a test there. **No route is served:** the design
+(`packages/db/src/hold.ts`, migration 0028), tested in
+`packages/db/test/`. Of the row's exit criteria: the columns
+(`handover-staff.test.ts`); a takeover discards a reply not yet sent,
+and a second user is refused (`takeover.test.ts`); a hand-back with
+and without a staff message, the message stood in for by the function
+a send will call, and without the story's "has the staff messages as
+context", which is U14's (`hand-back.test.ts`); a removed holder's
+handovers unheld (`hold-ends.test.ts`); H1, by two takes at once and
+by the acts run together. **H3 has no new test that tries to break
+the table's own check,** which is M3's; U11's tests try what could
+leave a session wrongly handed over or wrongly answered: its end, the
+hand-back, a turn in flight. The lock order has a test that runs the
+acts at once and lets the database order them; it was not compared
+with the one #381 added. **No route is served:** the design
 note proposes that the three routes come with U14, since before a
 staff member can send a message a takeover only silences the assistant
 (decisions row 78, f, not answered). So U11 is not closed, and U14's
