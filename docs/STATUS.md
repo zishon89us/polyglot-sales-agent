@@ -1553,6 +1553,15 @@ M0 Inception met its exit criteria on 2026-11-16; see
   browser case exists. The token is an argument of one call and is
   put in that request's body; the file keeps and returns nothing of
   it.
+- **A hold ends with its holder** (design note M4 U11, A12, D4; US-D7,
+  4). Removing a user makes every handover they held unheld, still
+  attached, in the removal's own transaction. So does deleting their
+  last dashboard session that had not run out (a sign-out, a password
+  reset), and their signing in when none was left, so that a hold that
+  lapsed does not come back in force. A user signed in elsewhere keeps
+  their holds. Each is in the audit log with why. **These are the
+  first changes to sign-in, sign-out, the password reset and the
+  removal since they were built:** each now also looks for holds.
 - **A hold can be released and a conversation handed back, in the
   database only** (`releaseHold`, `handBack`, `answerHandover`; design
   note M4 U11, A5 to A7, D6). A holder, or an owner, releases: the
@@ -1568,8 +1577,8 @@ M0 Inception met its exit criteria on 2026-11-16; see
   of the session counts from the hand-back**, which is choice (d) of
   decisions row 78, not answered. Nothing sends a staff member's
   message yet, so `in-progress` and `handed-back` are reached only by
-  tests. Not built: the holder's removal and sign-out, the retry of a
-  reply that was being sent, the lock-order test, the routes.
+  tests. Not built: the retry of a reply that was being sent, the
+  lock-order test, the routes.
 - **A staff user can take a conversation over, in the database only**
   (`takeOver`; design note M4 U11, A1 to A4, A9, A13, A15). No route
   serves it and no screen reaches it. The session is handed over for
@@ -1580,9 +1589,7 @@ M0 Inception met its exit criteria on 2026-11-16; see
   once the holder's sessions have run out. A held handover is not
   detached by the 24 hours; a turn in flight stores no reply, sends no
   notice of a pause and runs no tool after a takeover. **Not built:
-  the holder's removal, sign-out and sign-in (a hold that lapsed is in
-  force again if its holder signs in before anybody takes it); the
-  retry of a reply that was being sent.** The function does not check
+  the retry of a reply that was being sent.** The function does not check
   that the asker is signed in: the route will. Built on decisions row
   78, not answered.
 - **M4 unit U11's columns are built** (migration 0028; the item above

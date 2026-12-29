@@ -26,6 +26,7 @@ import {
   type SourceLimitKind,
 } from "@polyglot-sales-agent/core";
 import { type Database, poolOf } from "./connect.ts";
+import { endHoldsOf } from "./hold.ts";
 import { enqueueJob } from "./jobs.ts";
 import { stamp } from "./sessions.ts";
 import { type Tx, withTenant } from "./tenant.ts";
@@ -345,6 +346,13 @@ export function finishSignIn(
         options.upgradedHash,
       ]);
     }
+    // A hold whose holder's sessions all ran out was not in force. It does
+    // not come back with this sign-in: the user takes the conversation
+    // again if they want it (design note M4 U11, D4).
+    const live = await tx.query("SELECT 1 FROM user_sessions WHERE user_id = $1 LIMIT 1", [userId]);
+    if (live.rowCount === 0) {
+      await endHoldsOf(tx, tenantId, userId, { why: "signed-in", actorUserId: userId, at });
+    }
     const made = await tx.query<{ id: string; expires_at: Date }>(
       `INSERT INTO user_sessions AS s (tenant_id, user_id, session_id_hash, csrf_token)
        VALUES ($1, $2, $3, $4) RETURNING s.id, ${EXPIRES} AS expires_at`,
@@ -446,6 +454,22 @@ export function useSession(
 }
 
 /**
+ * After one of a user's sessions was deleted: if none is left that has
+ * not run out, what they held is unheld (design note M4 U11, D4). A user
+ * signed in elsewhere keeps their holds.
+ */
+async function endHoldsUnlessSignedIn(tx: Tx, tenantId: string, userId: string): Promise<void> {
+  const at = await stamp(tx, undefined);
+  const live = await tx.query(
+    `SELECT 1 FROM user_sessions s WHERE s.user_id = $1 AND NOT (${ENDED.replaceAll("$AT", "$2")}) LIMIT 1`,
+    [userId, at],
+  );
+  if (live.rowCount === 0) {
+    await endHoldsOf(tx, tenantId, userId, { why: "signed-out", actorUserId: userId, at });
+  }
+}
+
+/**
  * Ends one session. `signOut`: written to the audit log, by the user.
  * Without it: the session a sign-in replaces (step 6), which the new
  * sign-in's own entry covers. False: there was no such session.
@@ -468,6 +492,7 @@ export function endSession(
     if (options.signOut) {
       await audit(tx, tenantId, "sign-out", userId, true);
     }
+    await endHoldsUnlessSignedIn(tx, tenantId, userId);
     return true;
   });
 }
@@ -566,6 +591,7 @@ export function useLink(
     await tx.query("UPDATE auth_tokens SET used_at = $2 WHERE id = $1", [tokenId, at]);
     if (kind === "reset") {
       await tx.query("DELETE FROM user_sessions WHERE user_id = $1", [userId]);
+      await endHoldsOf(tx, tenantId, userId, { why: "signed-out", actorUserId: userId, at });
       await tx.query(
         "DELETE FROM auth_tokens WHERE user_id = $1 AND kind = 'reset' AND used_at IS NULL",
         [userId],

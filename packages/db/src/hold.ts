@@ -29,7 +29,16 @@ const signedIn = (user: string, at: string): string =>
              AND ${at}::timestamptz < us.created_at + ${SESSION.totalMs} * interval '1 millisecond')`;
 
 /** Why a hold ended on a handover that stays attached. */
-export type HoldEnd = "released" | "replaced" | "sessions-ran-out";
+export type HoldEnd =
+  | "released"
+  | "replaced"
+  | "sessions-ran-out"
+  /** The holder was removed from the tenant (A12). */
+  | "holder-removed"
+  /** The holder's last dashboard session was deleted: a sign-out, or a password reset (D4). */
+  | "signed-out"
+  /** The holder signed in with no dashboard session left: a hold that lapsed does not come back (D4). */
+  | "signed-in";
 
 async function audit(
   tx: Tx,
@@ -83,6 +92,34 @@ export async function endHold(
     given.at,
   );
   return true;
+}
+
+/**
+ * Ends every hold of a user (A12, D4): at their removal, when their last
+ * dashboard session is deleted, and when they sign in with none left. The
+ * handovers stay as they are, attached and unheld. It takes each
+ * handover's row and no contact's or conversation's: it writes columns
+ * no turn of the assistant reads to decide an answer, and no transaction
+ * that holds a handover's row then waits for a user's row (section 7).
+ * Gives how many holds it ended.
+ */
+export async function endHoldsOf(
+  tx: Tx,
+  tenantId: string,
+  userId: string,
+  given: { readonly why: HoldEnd; readonly actorUserId: string | null; readonly at: string },
+): Promise<number> {
+  const held = await tx.query<{ id: string }>(
+    "SELECT id FROM handovers WHERE held_by_user_id = $1 ORDER BY id FOR UPDATE",
+    [userId],
+  );
+  let ended = 0;
+  for (const row of held.rows) {
+    if (await endHold(tx, tenantId, row.id, given)) {
+      ended += 1;
+    }
+  }
+  return ended;
 }
 
 /**
