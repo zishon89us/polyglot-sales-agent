@@ -3,8 +3,9 @@
 Status: **proposed, revised after its design review**, 2026-12-30. The
 review is `docs/reviews/2026-12-30-design-m4-u11b-display-name.md`; it
 found two things that would have stopped invitations being accepted,
-and section 9 answers each finding. Section 8 lists what the
-maintainer has not said yes to. **No code is built from this note.**
+and section 9 answers each finding. **The maintainer answered section 8 on
+2026-12-30: every choice as proposed.** No code is built from this
+note yet.
 
 Why: decisions row 68, answered by the maintainer on 2026-12-30. Staff
 are shown who holds a conversation and who sent a staff message; an
@@ -62,7 +63,7 @@ name to store, or refuses. In this order:
 | Step | Rule | Why |
 | --- | --- | --- |
 | 1 | Normalise to NFKC | One stored form; fullwidth and other look-alike forms of a letter become the letter, and a fullwidth "@" becomes "@" |
-| 2 | **Refuse** any code point of the categories control (Cc), format (Cf), line and paragraph separator (Zl, Zp), surrogate, private use and unassigned (Cs, Co, Cn), and any with the property Default_Ignorable_Code_Point. **Two exceptions: U+200C and U+200D,** the joiners Urdu, Hindi and Bengali names need, and only between two characters that are neither a space nor an end | A name must not reorder, hide or blank the line it is shown in. Tab and newline are refused here, not turned into spaces. The blank "letters" (U+3164 and its kind) are default-ignorable and go here too |
+| 2 | **Refuse** any code point of the categories control (Cc), format (Cf), line and paragraph separator (Zl, Zp), surrogate, private use and unassigned (Cs, Co, Cn), and any with the property Default_Ignorable_Code_Point. **Two exceptions, tested before the refusal since both are format characters: U+200C and U+200D,** the joiners Urdu, Hindi and Bengali names need, and only between two characters that are neither white space nor an end | A name must not reorder, hide or blank the line it is shown in. Tab and newline are refused here, not turned into spaces. The blank "letters" (U+3164 and its kind) are default-ignorable and go here too. So do the variation selectors, and with them an emoji written with one: none of the six languages' names needs them. "Unassigned" is by the server's version of Unicode; the browser's first check may differ on a new character, and the server decides |
 | 3 | Each run of white space (the Unicode property) becomes one U+0020; white space at the ends is removed | " Sara  Khan " is "Sara Khan" |
 | 4 | 1 to 60 code points | A screen's row; `char_length` in the table counts the same |
 | 5 | At least one letter (`\p{L}`) | "Your name" |
@@ -79,9 +80,9 @@ Roles are the API's own: `agent` is any signed-in user.
 
 | Operation | Route | Role | Change |
 | --- | --- | --- | --- |
-| `acceptInvitation` | `POST /api/v1/auth/invitations/accept` | public, with the link's token | The body is a schema of its own, `TokenPasswordName`: `token`, `password`, `display_name`, all required. `TokenPassword` stays for the reset. A body without the key, or with one that is not a string, is 400 `malformed`, as for any missing key; a string section 3 refuses is 422 at `display_name` |
+| `acceptInvitation` | `POST /api/v1/auth/invitations/accept` | public, with the link's token | The body is a schema of its own, `TokenPasswordName`: `token`, `password`, `display_name`, all required. `TokenPassword` stays for the reset. A body without the key is 400 `malformed`, as for any missing key; a value that is not a string, or a string section 3 refuses, is 422 at `display_name`, as a token that is not a string is at `token` |
 | `confirmPasswordReset` | as it is | public | Unchanged: a body with `display_name` is 400 `malformed`, and no name changes |
-| `changeOwnName` (new) | `PUT /api/v1/session/display-name` | `agent` | Body `{ "display_name": … }` and nothing else. **200 with the `Session`,** so the page has the new name without asking again. 422 at the field; 429 past N3's limit. It takes the user from the session and can name no other. No recent sign-in is asked for |
+| `changeOwnName` (new) | `PUT /api/v1/session/display-name` | `agent` | Body `{ "display_name": … }` and nothing else. **200 with the `Session`,** so the page has the new name without asking again. 422 at the field; 429 with `Retry-After` past N3's limit, counted under the user's row lock so that two requests at once cannot both pass. It takes the user from the session and can name no other. No recent sign-in is asked for |
 | `getSession` | as it is | `agent` | `user.display_name`, a string or null |
 | `listUsers` | as it is | `owner` | Each user gains `display_name`, a string or null |
 | the `Handover` schema | with unit U14's routes, which also put `held` in the place of `held_by_user_id` | `agent` | `held_by_name`: a string only when `held` is `another` and that user has a name, otherwise null. So a hold that is not in force names nobody. For an owner also `held_by_user_id`, with the same rule |
@@ -91,7 +92,8 @@ Roles are the API's own: `agent` is any signed-in user.
 password's own check, before the link is looked up and before any
 password is hashed. A bad name therefore costs no hash, on a public
 route, and uses up no link. The name that passed is given to the step
-that uses the link, which sets it in the statement that sets the
+that uses the link together with the link's kind, so that a reset has
+no way to carry one; that step sets it in the statement that sets the
 password.
 
 `changeOwnName` is a changing route: it has the origin and forgery
@@ -171,7 +173,7 @@ note's own choices within that:
 
 | # | The note proposes | Otherwise |
 | --- | --- | --- |
-| a | A name is required when an invitation is accepted (N2). **This changes a form and a request that exist and are tested;** the page and the API change in one pull request, so that no invitation is ever refused for it | Optional there too, and asked for later |
+| a | A name is required when an invitation is accepted (N2). **This changes a form and a request that exist and are tested;** the page and the API change in one pull request. The two are separate services and do not switch at one instant: a page left open across the deployment is refused once, with the general message; no link is used up, and opening the link from the email again works | Optional there too, and asked for later |
 | b | Section 3: 1 to 60 characters, at least one letter, no "@", look-alike forms folded to the plain letter, nothing that reorders, hides or blanks text, not the dashboard's own words | Other limits |
 | c | Two users of a tenant may have the same name; **an agent then cannot tell them apart, an owner can** (N8, N5) | Unique within a tenant, and the second user is told to choose another, which tells them a colleague's name |
 | d | An owner cannot set or change another user's name (N1) | An owner may correct one |
@@ -210,6 +212,17 @@ narrow review of those two follows; nothing is built before it.**
 | G22 | Fixed: section 5 |
 | Tests | The four that could not fail are rewritten as the review proposed; the missing ones are named |
 
+**The narrow review** (Part B of the review file): G1 and G2 fixed, no
+new High finding. Its two Medium and seven Low findings are answered
+in the text: what happens to a page left open across a deployment
+(section 8, a); the page's message for a refused name (section 10);
+how the link's step takes the name; the order of the joiners'
+exception; the limit's lock and `Retry-After`; a value that is not a
+string. The tests that call the acceptance route or the link's step,
+which the first pull request changes, are in the API's sign-in tests,
+the dashboard's and its browser journey, and four files of the
+database's.
+
 Not checked by the review or the author: what PostgreSQL writes to its
 own log when a check refuses a row. The table's check refuses less
 than the API so that this does not happen for a name; the test of
@@ -219,7 +232,9 @@ section 7 holds that.
 
 1. **The record, the API and the invitation page together:** migration
    0029; the function of section 3 in `packages/core`;
-   `acceptInvitation` with the page's field "Your name";
+   `acceptInvitation` with the page's field "Your name" and the
+   page's own message for a name refused (today any refusal there
+   that is not the link's is shown as the password's);
    `changeOwnName`, `getSession`, `listUsers`; `openapi.yaml`, `api.md`, `data-model.md` and
    its list of personal data, `threat-model.md`, the route inventory.
 2. **The other screens:** the form on the home page; the name in the

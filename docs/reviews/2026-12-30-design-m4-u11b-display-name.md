@@ -99,3 +99,85 @@ Read only; nothing was run. Paths are relative to `/tmp/review-i`.
 - Prompt assembly code: a search of `packages/*/src` for prompt files naming staff found nothing, so G21 rests on the user story, not on code.
 - The design review file the note cites (`docs/reviews/2026-12-30-design-m4-u11b-display-name.md`) and `tools/log-shape.test.ts`.
 - Nothing was run.
+
+---
+
+# Part B: the narrow review of G1 and G2
+
+By a second independent subagent, read only, of the revised note.
+Unedited. The note's section 9 says how its findings are answered.
+
+# Narrow re-review: m4-u11b display name, G1 and G2
+
+Read only, 5 tool calls, nothing run. Statements about ECMAScript and Unicode are from knowledge, not from executing anything.
+
+**G1: fixed.** Section 4 names `POST /api/v1/auth/invitations/accept`, which is the served route (`apps/api/src/auth.ts:444`) and the `acceptInvitation` path in `docs/design/openapi.yaml:348-350`.
+
+**G2: fixed.** Section 10 item 1 and section 8 (a) put the page's field and the API's requirement in one pull request, so no merged state refuses invitations. One residual gap remains (M1 below); it is not High.
+
+**No new High finding.** Nothing in sections 3, 4, 6 or 10 is unbuildable, burns or permanently refuses an invitation, locks a user out, or shows a name or address to someone the note excludes.
+
+## New findings
+
+### M1 (Medium): the note is silent on the mixed-version window at each deployment
+The API and the dashboard are separate services with separate images (`docker-compose.yml:74` and `:108-112`). One pull request does not make them switch at the same instant.
+
+- **New API, old page still open:** the old page sends `{token, password}` (`apps/dashboard/lib/api.ts:145-146`). `fields()` wants exactly the listed keys (`apps/api/src/auth.ts:161-171`), so the answer is 400 `malformed`.
+- **What the user sees:** `messageFor` has no case for 400 on this page and falls to the generic message with no field marked (`apps/dashboard/lib/messages.ts:117-136`). The form and the token stay (`apps/dashboard/components/link-form.tsx:76-81`), so retrying fails the same way.
+- **The link is not burned:** the 400 returns at `auth.ts:412-415`, before `findLink` at `:426`.
+- **Recovery:** a reload loses the token, because it was taken out of the address bar (`link-form.tsx:31-39`). The user must open the link from the email again, which loads the new page and works within the link's 7 days.
+- **New page, old API:** three keys against a two-key list gives the same 400 until the API is replaced.
+
+This is acceptable, but the note should say it in one or two sentences. Section 8 (a)'s "no invitation is ever refused for it" is too strong; "no link is used up; a page open across the deployment must be opened again from the email" is accurate.
+
+### M2 (Medium): section 10 does not name the page's message mapping
+Today any 422 on the invitation page that is not at `token` is shown as a refused password at the `password` field (`apps/dashboard/lib/messages.ts:132-134`). Unless `messageFor` changes in pull request 1, a bad name shows as a bad password. Section 10 item 1 says only "the page's field"; it should add the 422 at `display_name` and its message.
+
+### L1 (Low): how `useLink` takes the name for one kind and not the other is unstated
+It is buildable. `useLink(app, tenantId, tokenId, kind, tokenHash, passwordHash, now?)` (`packages/db/src/signin.ts:574-582`) serves both kinds, and the single `UPDATE users SET password_hash` is at `:607` inside the savepoint (`:605-616`).
+
+- The note should say the name travels with the kind, for example `{kind: "invitation", displayName} | {kind: "reset"}`, so a reset cannot carry one.
+- The catch at `:608-612` rethrows everything but the one-address conflict. A table check refusing a name would therefore be a 503 with the link unspent, never a burned link. That rests on section 6's "refuses less" test, as the note says.
+
+### L2 (Low): the column grant works, with one unconfirmed assumption
+- `psa_app` has UPDATE by column (`packages/db/migrations/0021_users.up.sql:43`), so adding `display_name` is needed and sufficient.
+- `psa_app` has table-wide SELECT (`0021:41`), so it reads the new column with no grant.
+- `psa_cross` has column SELECT only (`0022_sign_in.up.sql:13`, `0026_users_address_rule.up.sql:57`), so it gets nothing by default, as section 6 wants.
+- `withTenant` sets only `app.tenant_id` (`packages/db/src/tenant.ts:69`) and no role. I did not confirm that the pool connects as `psa_app`.
+
+### L3 (Low): section 3 is expressible in Node 22, with four things to state
+`String.prototype.normalize("NFKC")` and, with the `u` flag, `\p{Cc}`, `\p{Cf}`, `\p{Zl}`, `\p{Zp}`, `\p{Cs}`, `\p{Co}`, `\p{Cn}`, `\p{White_Space}`, `\p{L}` and `\p{Default_Ignorable_Code_Point}` (alias `\p{DI}`) are all in ECMAScript's property tables. NFKC leaves U+200C and U+200D alone and folds Arabic presentation forms to base letters, so the joiner exception survives.
+
+- U+200C and U+200D are themselves Cf and default-ignorable, so the exception must be tested before the refusal, not after.
+- "Space" in the joiner exception is evaluated at step 2, before step 3 collapses. It must mean White_Space, not U+0020.
+- `Cn` depends on the runtime's Unicode version. The browser's first check and the API can disagree on recently assigned characters; the API decides.
+- Default-ignorable includes the variation selectors U+FE00 to U+FE0F, so an emoji written with one is refused. None of the six test languages needs them, but the note should say so.
+
+### L4 (Low): no name found that the API accepts and the table refuses
+Every range in section 6's check is Cc, Zl, Zp or Cf, all refused at step 2. U+00A0 and U+3000 become U+0020 under NFKC, U+0085 is Cc, and after step 3 only single inner U+0020 remains. Fullwidth "@" folds to "@" and is refused by both. This assumes a UTF-8 database, so `char_length` counts code points.
+
+### L5 (Low): `changeOwnName`'s limit is buildable as `inviteUser`'s is
+`waitFor` counts `audit_log` rows by action and subject in a window and returns the seconds to wait (`packages/db/src/people.ts:113-133`); a 24-hour copy over `user.name-changed` works. `audit_log.action` is only checked non-empty (`0001_core_tables.up.sql:121`), so the new action needs no migration.
+
+- `inviteUser` holds the tenant's row first (`people.ts:153`). The name change needs the user's row held the same way, or two simultaneous requests both pass the count.
+- The note does not say whether the 429 carries `Retry-After`, as `limited` does (`people.ts:110`).
+
+### L6 (Low): 400 for a non-string `display_name` differs from the token's treatment
+A non-string `token` is 422 at `token` today (`auth.ts:417-418`); the note makes a non-string `display_name` 400. Either is buildable; the note should say it is deliberate.
+
+### L7 (Low): callers of the acceptance route
+No non-test caller breaks beyond the two the pull request changes anyway: `apps/dashboard/lib/api.ts:146` and `apps/dashboard/components/link-form.tsx:68`. Nothing in `tools/`, `apps/ops` or `evals` calls the route or `useLink`; `tools/dev-setup.sh:44` and `tools/journey-setup.sh` only create an invitation.
+
+Tests that must change, none listed in the note:
+- `apps/api/src/auth.test.ts:1026` (the shared helper), `:1068`, `:1102`, `:1108`
+- `apps/dashboard/lib/api.test.ts:66`, `:118`
+- `apps/dashboard/browser/journey.browser.test.ts` (it drives the form; around `:342` and `:1089`)
+- the direct `useLink` callers in `packages/db/test/`: `signin.test.ts`, `address-rule.test.ts`, `people.test.ts`, `hold-ends.test.ts`
+
+## Not checked
+- The text of the generic message shown for the 400.
+- The connection role of the application's pool, and the database's encoding.
+- `apps/api/src/inventory.test.ts`, `packages/db/test/policy-check.test.ts` and the `TokenPassword` schema body in `openapi.yaml`.
+- Whether step 7's words "in each language the dashboard has" can be reached from `packages/core`.
+- Sections 1, 2, 5, 7 and 9 beyond what G1 and G2 touch; findings G3 to G22.
+- Anything at run time: no regular expression, normalisation, migration or test was executed.
