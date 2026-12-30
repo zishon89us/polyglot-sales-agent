@@ -372,6 +372,10 @@ browser, each in a context of their own with cookies of its own. It is the plan'
   larger. The margin is thin, part of the time is the slowed
   processor's, and a slower runner fails it; #451 lists what would
   move it. The list was there after 3,466 ms in CI.
+  **Since 2026-12-31 it is not held.** The list shows names
+  (m4-u11b); a row with a name and an address is larger than the
+  heading and comes after the list is read: 3,360 ms in CI. The case
+  records the figure and holds 6 seconds (#451).
 
 ## 10. The design review's findings, answered
 
