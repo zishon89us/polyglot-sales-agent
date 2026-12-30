@@ -1561,6 +1561,15 @@ M0 Inception met its exit criteria on 2026-11-16; see
   who reads each language's test conversations (row 4). Accepting a
   row does not make its word lists checked by a speaker of the
   language: rows 51 to 54 and 60 say whose they are.
+- **How the server will send a signed-in page's first content is
+  designed** (design note M4 U18c; #451; decisions row 80). The
+  dashboard's server asks the API with the person's cookie before it
+  hands a document's request to the framework, for `/` and `/setup`
+  only, and the page shows the answer from the start. The forgery
+  token is kept out of the document; every failure falls back to the
+  page as it is today. **Nothing is built, and nobody has measured
+  that it meets NFR-P4:** the first pull request measures before
+  anything else.
 - **A signed-in user can see and change their own display name, and
   an owner sees names in the list of users** (design note M4 U11b,
   section 10, 2). The home page says the stored name, or that none is
