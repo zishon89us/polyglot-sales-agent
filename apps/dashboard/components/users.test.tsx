@@ -163,6 +163,10 @@ describe("the list (W6, W7, W13, W14)", () => {
     );
     expect(rows[1]).not.toContain("<i>");
     expect(rows.filter((row) => row.includes('data-fact="name"'))).toHaveLength(1);
+    // Through the component for text nobody here wrote: escaped, and its direction its own.
+    expect(rows[1]).toContain(
+      '<span data-fact="name"><span class="untrusted-text" dir="auto">&lt;i&gt;Sara&lt;/i&gt; Khan</span></span> <span class="untrusted-text" dir="auto">agent@example.com</span>',
+    );
     // Another row is the owner's own when the identifier says so, whatever the addresses are.
     expect(text(items(people({ ownId: id(2) }))[1] as string)).toMatch(
       /agent@example\.com \(you\)Agent/,

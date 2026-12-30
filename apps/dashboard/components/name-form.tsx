@@ -4,68 +4,55 @@
 // m4-u11b, rules N1, N3 and N4). Somebody with no name is asked for one
 // and may leave it; somebody with one can change it. The API decides
 // what a name may be: the page sends what was typed and shows the name
-// the API stored.
+// the API stored. A form like every other (m4-u7, R10): its button is
+// disabled until this component's own effect has run.
 
-import { useState } from "react";
 import { type Answer, changeOwnName, type Session } from "../lib/api.ts";
-import {
-  messageFor,
-  NAME_ASKED,
-  NAME_REFUSED,
-  NAME_RULE,
-  NAME_SAVED,
-  NAME_TOO_OFTEN,
-} from "../lib/messages.ts";
+import { messageFor, NAME_ASKED, NAME_RULE, NAME_SAVED, NAME_SHOWN } from "../lib/messages.ts";
 import { describedBy, type useNotice } from "./notice.tsx";
 import { UntrustedText } from "./untrusted-text.tsx";
+import { empty, typed, useForm } from "./use-form.ts";
 
 export function NameForm({
   session,
   notice,
   onSaved,
+  again,
   ended,
 }: {
   readonly session: Session;
   /** The page's one notice: this form says what happened in it. */
   readonly notice: ReturnType<typeof useNotice>;
-  /** The name was stored: the page asks who is signed in again, and shows it. */
-  readonly onSaved: () => Promise<void>;
+  /** The API's answer to a change: the session with the name as it is stored. */
+  readonly onSaved: (session: Session) => void;
+  /** Asks the API who is signed in, and shows it. */
+  readonly again: () => Promise<void>;
   /** What to do with a 401: gone, to the sign-in page. */
   readonly ended: (answer: Answer) => boolean;
 }) {
-  const [saving, setSaving] = useState(false);
+  const form = useForm();
 
-  const save = async (form: HTMLFormElement): Promise<void> => {
-    if (saving) {
-      return;
-    }
-    const typed = new FormData(form).get("display_name");
-    setSaving(true);
+  const send = async (fields: HTMLFormElement): Promise<void> => {
+    // As typed: the API tidies a name, and the page shows what it stored.
     const { answer, session: now } = await changeOwnName(
       session.csrfToken,
-      typeof typed === "string" ? typed : "",
+      typed(fields, "display_name"),
     );
     if (now !== undefined) {
-      form.reset();
-      await onSaved();
-      setSaving(false);
+      empty(fields, ["display_name"]);
+      onSaved(now);
       notice.show({ text: NAME_SAVED, links: [] }, "done");
       return;
     }
-    setSaving(false);
     if (ended(answer)) {
       return;
     }
-    if (answer.status === 422) {
-      notice.show({ text: NAME_REFUSED, field: "display_name", links: [] });
-      return;
+    // R8: a 403 means the session is not the one this page knew. And with
+    // no answer the name may be stored: either way, show what the API holds.
+    if (answer.status === 403 || answer.status === 0) {
+      await again();
     }
-    if (answer.status === 429 && answer.code === "rate-limited") {
-      notice.show({ text: NAME_TOO_OFTEN, links: [] });
-      return;
-    }
-    // The service busy, a session that is not this page's, or no answer.
-    notice.show(messageFor("session", answer, true));
+    notice.show(messageFor("name", answer, true));
   };
 
   return (
@@ -75,17 +62,10 @@ export function NameForm({
         <p data-fact="no-name">{NAME_ASKED}</p>
       ) : (
         <p data-fact="name">
-          Your colleagues here see you as <UntrustedText text={session.displayName} />.
+          {NAME_SHOWN} <UntrustedText text={session.displayName} />.
         </p>
       )}
-      <form
-        method="post"
-        noValidate
-        onSubmit={(event) => {
-          event.preventDefault();
-          void save(event.currentTarget);
-        }}
-      >
+      <form method="post" noValidate onSubmit={form.onSubmit(send)}>
         <div className="field">
           <label htmlFor="field-display_name">
             {session.displayName === null ? "Your name" : "A new name"}
@@ -102,8 +82,12 @@ export function NameForm({
             {NAME_RULE}
           </p>
         </div>
-        <button type="submit" aria-disabled={saving ? true : undefined}>
-          {saving ? "Saving…" : "Save name"}
+        <button
+          type="submit"
+          disabled={!form.ready}
+          aria-disabled={form.sending ? true : undefined}
+        >
+          {form.sending ? "Saving…" : "Save name"}
         </button>
       </form>
     </section>
