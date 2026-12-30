@@ -19,6 +19,7 @@ import {
   USER_INVITES_TO_ONE_PER_HOUR,
 } from "@polyglot-sales-agent/core";
 import { type Database, poolOf } from "./connect.ts";
+import { endHoldsOf } from "./hold.ts";
 import { enqueueJob } from "./jobs.ts";
 import { stamp } from "./sessions.ts";
 import { type Tx, withTenant } from "./tenant.ts";
@@ -337,6 +338,8 @@ export function removeUser(
     }
     // The actor may be the user removed: the row stays, so the entry keeps its actor.
     await audit(tx, tenantId, "user.removed", userId, actorUserId, { invitation }, at);
+    // What they held is on the waiting list again, for anybody (US-D7, 4).
+    await endHoldsOf(tx, tenantId, userId, { why: "holder-removed", actorUserId, at });
     return { kind: "removed", invitation };
   });
 }

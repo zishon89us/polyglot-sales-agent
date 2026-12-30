@@ -8,10 +8,10 @@ has not said yes to. **Built so far** (section 10, 1, in part): the columns, the
 and what a session's end does; the take (A1 to A4), what the customer
 is told (A9), the 24 hours with a hold (A13, 2 and 3) and the tool of
 a turn in flight (A15); the release, the hand-back and the turn count
-(A5, A6, D6); the function a staff member's message will call (A7).
+(A5, A6, D6); the function a staff member's message will call (A7);
+the holder's removal, deleted sessions and sign-in (A12, D4).
 **Not built:** a `sending` reply that comes back for a retry (A2);
-the holder's removal, deleted sessions and sign-in (A12, D4); the
-test of the lock order (section 7); the routes.
+the test of the lock order (section 7); the routes.
 
 Requirements: US-C6, 7 (the hand-back) and 9 (for the reason `staff`);
 US-D3, 2, 4 and 5, and 3 in part (the record refuses a second holder;
