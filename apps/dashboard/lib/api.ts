@@ -31,6 +31,8 @@ export interface Session {
   readonly id?: string;
   readonly email: string;
   readonly role: string;
+  /** What the person says they are called; null until they say (m4-u11b). */
+  readonly displayName: string | null;
   readonly csrfToken: string;
 }
 
@@ -92,9 +94,16 @@ function sessionOf(body: unknown): Session | undefined {
   if (typeof user !== "object" || user === null || typeof csrfToken !== "string") {
     return undefined;
   }
-  const { id, email, role } = user as Record<string, unknown>;
+  const { id, email, role, display_name: name } = user as Record<string, unknown>;
   return typeof email === "string" && typeof role === "string"
-    ? { ...(typeof id === "string" && USER_ID.test(id) ? { id } : {}), email, role, csrfToken }
+    ? {
+        ...(typeof id === "string" && USER_ID.test(id) ? { id } : {}),
+        email,
+        role,
+        // Anything that is not text is no name: the page then asks for one.
+        displayName: typeof name === "string" ? name : null,
+        csrfToken,
+      }
     : undefined;
 }
 
@@ -120,6 +129,18 @@ export const signIn = (email: string, password: string): Promise<SessionAnswer> 
 
 export const readSession = (): Promise<SessionAnswer> =>
   withSession(call("GET", "/api/v1/session"));
+
+/**
+ * The signed-in person sets or changes their own name (m4-u11b, N1). The
+ * answer is their session with the name as it is stored.
+ */
+export const changeOwnName = (csrfToken: string, displayName: string): Promise<SessionAnswer> =>
+  withSession(
+    call("PUT", "/api/v1/session/display-name", {
+      csrfToken,
+      body: { display_name: displayName },
+    }),
+  );
 
 export const signOut = async (csrfToken: string): Promise<Answer> =>
   (await call("POST", "/api/v1/auth/sign-out", { csrfToken })).answer;
@@ -423,6 +444,8 @@ export interface User {
   readonly email: string;
   readonly role: Role;
   readonly status: "invited" | "active";
+  /** What the person says they are called; null until they say. Shown as text beside the address. */
+  readonly displayName: string | null;
   /** For an invited user: when the link stops working, or null while no link has been made. */
   readonly invitationExpiresAt?: string | null;
 }
@@ -434,7 +457,8 @@ function userOf(body: unknown): User | undefined {
   if (!isRecord(body)) {
     return undefined;
   }
-  const { id, email, role, status, invitation_expires_at: expires } = body;
+  const { id, email, role, status, invitation_expires_at: expires, display_name: name } = body;
+  const displayName = typeof name === "string" ? name : null;
   if (
     typeof id !== "string" ||
     !USER_ID.test(id) ||
@@ -444,7 +468,7 @@ function userOf(body: unknown): User | undefined {
     return undefined;
   }
   if (status === "active") {
-    return { id, email, role: role as Role, status };
+    return { id, email, role: role as Role, status, displayName };
   }
   // An invited user says when the link runs out, or null: a time written as the API writes one, which can be read.
   if (
@@ -456,7 +480,7 @@ function userOf(body: unknown): User | undefined {
   ) {
     return undefined;
   }
-  return { id, email, role: role as Role, status, invitationExpiresAt: expires };
+  return { id, email, role: role as Role, status, displayName, invitationExpiresAt: expires };
 }
 
 /** The list: every user in their shape, each identifier once, or no answer at all. */

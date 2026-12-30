@@ -10,6 +10,7 @@ import { useState } from "react";
 import { signOut } from "../lib/api.ts";
 import { memory } from "../lib/memory.ts";
 import { messageFor, SIGN_OUT_UNSURE } from "../lib/messages.ts";
+import { NameForm } from "./name-form.tsx";
 import { Notice, useNotice } from "./notice.tsx";
 import { Unknown } from "./unknown.tsx";
 import { UntrustedText } from "./untrusted-text.tsx";
@@ -67,6 +68,7 @@ export function Home() {
         <UntrustedText text={who.session.role} />
         ).
       </p>
+      <NameForm session={who.session} notice={notice} onSaved={ask} ended={ended} />
       <p>
         <Link href="/setup">Set up your business</Link>
       </p>

@@ -32,12 +32,14 @@ const active = (role: User["role"], n = 1): User => ({
   email: `person-${n}@example.com`,
   role,
   status: "active",
+  displayName: null,
 });
 const invited = (role: User["role"], expires: string | null, n = 2): User => ({
   id: `${ID}${n}`,
   email: `person-${n}@example.com`,
   role,
   status: "invited",
+  displayName: null,
   invitationExpiresAt: expires,
 });
 

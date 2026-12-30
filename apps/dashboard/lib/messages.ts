@@ -37,6 +37,14 @@ export const NAME_RULE =
 export const NAME_REFUSED =
   'Enter a name of up to 60 characters with at least one letter. It cannot contain "@", unusual symbols or hidden characters, and cannot be a word this page uses for people, such as "you".';
 
+/** On the home page, for somebody with no name yet (design note m4-u11b, N4). */
+export const NAME_ASKED =
+  'You have not given a name yet. Until you do, your colleagues here see you as "another user".';
+/** After a name is saved. */
+export const NAME_SAVED = "Your name is saved.";
+/** Past five changes in 24 hours (N3). */
+export const NAME_TOO_OFTEN = "You have changed your name five times in 24 hours. Try again later.";
+
 export const PASSWORD_RULE = `At least ${FIGURES.passwordCharacters} characters.`;
 export const NOT_COMPLETE = "This link is not complete. Open it again from the email.";
 export const NO_SCRIPT =

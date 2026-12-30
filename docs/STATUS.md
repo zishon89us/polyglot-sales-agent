@@ -1561,6 +1561,19 @@ M0 Inception met its exit criteria on 2026-11-16; see
   who reads each language's test conversations (row 4). Accepting a
   row does not make its word lists checked by a speaker of the
   language: rows 51 to 54 and 60 say whose they are.
+- **A signed-in user can see and change their own display name, and
+  an owner sees names in the list of users** (design note M4 U11b,
+  section 10, 2). The home page says the stored name, or that none is
+  given and that colleagues see "another user" meanwhile, and takes a
+  new one; the API decides what a name may be and the page shows what
+  it stored. **Found by this: the signed-in page misses NFR-P4.** Its
+  content arrives a little after 3 seconds on the slow line (3,056 ms,
+  worst of five, on the test machine); until now the measure saw only
+  the heading, at about 1.2 seconds, because the content was smaller
+  than it. The case now records the time and does not hold it; the
+  fix is the same as the setup page's (#451). **Not built:** anything
+  that shows a colleague's name to an agent (with U13 and U14); the
+  emptying of a removed user's name.
 - **A staff user has a display name, and gives it when accepting an
   invitation** (migration 0029; design note M4 U11b, section 10, 1).
   The invitation page has a field "Your name"; the API refuses an

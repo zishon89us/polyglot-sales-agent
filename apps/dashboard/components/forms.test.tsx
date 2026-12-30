@@ -13,12 +13,23 @@ vi.mock("next/navigation", () => ({
 }));
 // The two pages that need somebody signed in show no form until the API
 // has answered; here it has, so that their form's markup can be read.
-const answered = vi.hoisted(() => ({ state: "in" as "in" | "unknown" | "asking" }));
+const answered = vi.hoisted(() => ({
+  state: "in" as "in" | "unknown" | "asking",
+  name: null as string | null,
+}));
 vi.mock("./use-session.ts", () => ({
   useSession: () => ({
     who:
       answered.state === "in"
-        ? { state: "in", session: { email: "owner@example.com", role: "owner", csrfToken: "t" } }
+        ? {
+            state: "in",
+            session: {
+              email: "owner@example.com",
+              role: "owner",
+              displayName: answered.name,
+              csrfToken: "t",
+            },
+          }
         : { state: answered.state },
     asks: 1,
     ask: async () => undefined,
@@ -134,7 +145,12 @@ describe.each([
       expect(waiting).toBe('<p data-state="asking">Loading.</p>');
       answered.state = "unknown";
       // Somebody this page knew before: nothing of them is shown now.
-      memory.keep({ email: "owner@example.com", role: "owner", csrfToken: "t" });
+      memory.keep({
+        email: "owner@example.com",
+        role: "owner",
+        displayName: null,
+        csrfToken: "t",
+      });
       const markup = renderToStaticMarkup(render());
       expect(markup).toContain("The service could not answer. Try again.");
       expect(markup).not.toContain("owner@example.com");
@@ -149,13 +165,51 @@ describe.each([
 });
 
 describe("the page that says who is signed in", () => {
-  test("shows the address and the role as text, a way to change the password, and a button that is no form's", () => {
+  test("shows the address and the role as text, a way to change the password, and a sign-out button that is no form's", () => {
     const markup = renderToStaticMarkup(<Home />);
     expect(markup).toContain(
       'Signed in as <span class="untrusted-text" dir="auto">owner@example.com</span> (<span class="untrusted-text" dir="auto">owner</span>).',
     );
     expect(markup).toContain('href="/password"');
-    expect(tags(markup, "form")).toEqual([]);
-    expect(tags(markup, "button").map((button) => attribute(button, "type"))).toEqual(["button"]);
+    // One form, the name's, and the sign-out button is outside it.
+    expect(tags(markup, "form")).toHaveLength(1);
+    expect(markup.slice(markup.indexOf("</form>"))).toMatch(/<button type="button"[^>]*>Sign out/);
+    expect(tags(markup, "button").map((button) => attribute(button, "type"))).toEqual([
+      "submit",
+      "button",
+    ]);
+  });
+
+  test("m4-u11b, N4: somebody with no name is told what colleagues see and asked for one; the field is empty, named, and described by the rule", () => {
+    const markup = renderToStaticMarkup(<Home />);
+    expect(markup).toContain(
+      '<p data-fact="no-name">You have not given a name yet. Until you do, your colleagues here see you as &quot;another user&quot;.</p>',
+    );
+    expect(markup).not.toContain('data-fact="name"');
+    expect(markup).toContain('<label for="field-display_name">Your name</label>');
+    const field = tags(markup, "input");
+    expect(field).toHaveLength(1);
+    expect(attribute(field[0] as string, "name")).toBe("display_name");
+    expect(attribute(field[0] as string, "autoComplete")).toBe("name");
+    expect(attribute(field[0] as string, "value")).toBeUndefined();
+    expect(attribute(field[0] as string, "aria-describedby")).toBe("hint-display_name");
+    expect(attribute(field[0] as string, "aria-invalid")).toBeUndefined();
+    expect(markup).toContain('<p id="hint-display_name" class="hint">');
+  });
+
+  test("m4-u11b, N1: somebody with a name sees it as text, and can type a new one; the field does not hold the old one", () => {
+    try {
+      answered.name = "<b>Sara</b> Khan";
+      const markup = renderToStaticMarkup(<Home />);
+      expect(markup).toContain(
+        '<p data-fact="name">Your colleagues here see you as <span class="untrusted-text" dir="auto">&lt;b&gt;Sara&lt;/b&gt; Khan</span>.</p>',
+      );
+      expect(markup).not.toContain("<b>Sara");
+      expect(markup).not.toContain('data-fact="no-name"');
+      expect(markup).toContain('<label for="field-display_name">A new name</label>');
+      expect(attribute(tags(markup, "input")[0] as string, "value")).toBeUndefined();
+    } finally {
+      answered.name = null;
+    }
   });
 });

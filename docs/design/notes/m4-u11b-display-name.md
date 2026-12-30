@@ -252,7 +252,11 @@ section 7 holds that.
    `changeOwnName`, `getSession`, `listUsers`; `openapi.yaml`, `api.md`, `data-model.md` and
    its list of personal data, `threat-model.md`, the route inventory.
 2. **The other screens:** the form on the home page; the name in the
-   owners' list.
+   owners' list. **Built** (2026-12-31): the home page says the
+   stored name, or that none is given and what colleagues see
+   meanwhile, and takes a new one; the owners' list shows a name
+   before the address of whoever has given one. The page sends what
+   was typed and shows what the API stored; it checks nothing itself.
 3. **With U13 and U14:** the holder's name on a handover, the sender's
    on a staff message, the owner's identifier beside them, the prompt
    and the export without a name, and NFR-V2's and V7's wording.
