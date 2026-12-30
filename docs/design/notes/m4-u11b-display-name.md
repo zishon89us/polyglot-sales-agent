@@ -66,12 +66,12 @@ name to store, or refuses. In this order:
 | Step | Rule | Why |
 | --- | --- | --- |
 | 1 | Normalise to NFKC | One stored form; fullwidth and other look-alike forms of a letter become the letter, and a fullwidth "@" becomes "@" |
-| 2 | **Refuse** any code point of the categories control (Cc), format (Cf), line and paragraph separator (Zl, Zp), surrogate, private use and unassigned (Cs, Co, Cn), and any with the property Default_Ignorable_Code_Point. **Two exceptions, tested before the refusal since both are format characters: U+200C and U+200D,** the joiners Urdu, Hindi and Bengali names need, and only between two characters that are neither white space nor an end | A name must not reorder, hide or blank the line it is shown in. Tab and newline are refused here, not turned into spaces. The blank "letters" (U+3164 and its kind) are default-ignorable and go here too. So do the variation selectors, and with them an emoji written with one: none of the six languages' names needs them. "Unassigned" is by the server's version of Unicode; the browser's first check may differ on a new character, and the server decides |
+| 2 | **Refuse** any code point of the categories control (Cc), format (Cf), line and paragraph separator (Zl, Zp), surrogate, private use and unassigned (Cs, Co, Cn), and any with the property Default_Ignorable_Code_Point. **Two exceptions, tested before the refusal since both are format characters: U+200C and U+200D,** the joiners Urdu, Hindi and Bengali names need, and only after a character of the Arabic, Devanagari or Bengali script and before one that is neither white space nor the end. Also refused here: marks that enclose a character, and four symbols that draw as a blank (U+2800, U+FFFC, U+1D159, U+16FE4) | A name must not reorder, hide or blank the line it is shown in. Tab and newline are refused here, not turned into spaces. The blank "letters" (U+3164 and its kind) are default-ignorable and go here too. So do the variation selectors, and with them an emoji written with one: none of the six languages' names needs them. "Unassigned" is by the server's version of Unicode; the browser's first check may differ on a new character, and the server decides |
 | 3 | Each run of white space (the Unicode property) becomes one U+0020; white space at the ends is removed | " Sara  Khan " is "Sara Khan" |
 | 4 | 1 to 60 code points | A screen's row; `char_length` in the table counts the same |
-| 5 | At least one letter (`\p{L}`) | "Your name" |
+| 5 | At least one letter that is one by itself (not a modifier letter alone). No combining mark first, and at most four in a row | "Your name"; a mark first would sit on whatever the page prints before the name, and a stack of marks runs into the lines around |
 | 6 | No "@" | So an address is not typed or autofilled into the field by mistake. It does not stop a user writing their own address out in words |
-| 7 | Not one of the dashboard's own words for a user with no name or for the reader ("another user", "you", "nobody", "a removed user", in each language the dashboard has), compared without case | A name must not read as the interface speaking |
+| 7 | Not one of the dashboard's own words for a user with no name or for the reader ("another user", "you", "nobody", "a removed user", in each language the dashboard has), compared without case, marks, punctuation, symbols and joiners, so "You!" and a "you" with an accent are refused too | A name must not read as the interface speaking. **Not caught:** a letter of another script that looks like a Latin one |
 
 "O'Neil", "Abd al-Rahman" and "Dr. Sara" pass. A name is shown as text
 and never as markup: the dashboard has no way to put raw markup on a
@@ -225,6 +225,17 @@ string. The tests that call the acceptance route or the link's step,
 which the first pull request changes, are in the API's sign-in tests,
 the dashboard's and its browser journey, and four files of the
 database's.
+
+**The code's review** (`docs/reviews/2026-12-30-gate4-display-name.md`)
+found one High fault in the rule as first built: a joiner was let
+through between any two characters, so "you" with one inside it was a
+name. Section 3 above is the rule as corrected. Three tests this
+note's section 7 names are **not written**: over every route an agent
+may call, that no answer holds another user's address (no such route
+answers anything of another user yet; it is due with unit U13's
+first); the migration down and up again with named users; and a name
+refused by the table in no log line (the API refuses first, so the
+table is not reached).
 
 Not checked by the review or the author: what PostgreSQL writes to its
 own log when a check refuses a row. The table's check refuses less

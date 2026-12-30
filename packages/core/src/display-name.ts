@@ -22,16 +22,32 @@ export const DISPLAY_NAME_RESERVED: readonly string[] = [
   "a removed user",
 ];
 
-// U+200C and U+200D, the joiners Urdu, Hindi and Bengali names need.
+// U+200C and U+200D, the joiners Urdu, Hindi and Bengali names need. They
+// are let through only after a character of those scripts: between Latin
+// letters a joiner shows nothing and would make "you" out of what is not.
 const JOINER = /[\u200C\u200D]/u;
+const JOINS =
+  /[\p{Script_Extensions=Arabic}\p{Script_Extensions=Devanagari}\p{Script_Extensions=Bengali}]/u;
 // Control, format, line and paragraph separators, surrogates, private use,
 // unassigned, and whatever is invisible by default: a name must not
 // reorder, hide or blank the line it is shown in. Tab and newline are
 // control characters and are refused here, not turned into spaces.
-const FORBIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Co}\p{Cn}\p{Default_Ignorable_Code_Point}]/u;
+// With them, symbols that draw as a blank or as nothing of their own (the
+// braille blank, the object replacement character and two null marks),
+// and marks that enclose what is before them.
+const FORBIDDEN =
+  /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Co}\p{Cn}\p{Default_Ignorable_Code_Point}\p{Me}\u2800\uFFFC\u{1D159}\u{16FE4}]/u;
 const WHITE_SPACE = /\p{White_Space}/u;
 const WHITE_SPACE_RUNS = /\p{White_Space}+/gu;
-const LETTER = /\p{L}/u;
+// A letter that is one by itself: a modifier letter alone is not a name.
+const LETTER = /[\p{Lu}\p{Ll}\p{Lt}\p{Lo}]/u;
+const MARK = /\p{M}/u;
+/** More combining marks in a row than any of the six languages writes: a stack of them runs into the lines around. */
+const MARKS_IN_A_ROW = 4;
+// For the comparison with the dashboard's own words: without marks,
+// punctuation, symbols and joiners, so that "You!", "(you)" and a "you"
+// with an accent or a joiner in it are all "you".
+const NOT_A_WORD = /[\p{M}\p{P}\p{S}\u200C\u200D]/gu;
 
 /**
  * The name to store for what was typed, or `undefined` when it cannot be
@@ -39,7 +55,11 @@ const LETTER = /\p{L}/u;
  * not be in a line of text, but for a joiner between two characters that
  * are neither white space nor an end; make each run of white space one
  * space and drop it at the ends; 1 to 60 code points; a letter; no "@";
- * not one of the dashboard's own words.
+ * not one of the dashboard's own words, also when written with marks,
+ * punctuation or joiners in it.
+ *
+ * Not caught: a letter of another script that looks like a Latin one, so
+ * "you" written with a Cyrillic letter is a name.
  */
 export function displayName(typed: unknown): string | undefined {
   if (typeof typed !== "string") {
@@ -55,7 +75,7 @@ export function displayName(typed: unknown): string | undefined {
         after === undefined ||
         WHITE_SPACE.test(before) ||
         WHITE_SPACE.test(after) ||
-        JOINER.test(before)
+        !JOINS.test(before)
       ) {
         return undefined;
       }
@@ -64,14 +84,29 @@ export function displayName(typed: unknown): string | undefined {
     }
   }
   const name = points.join("").replace(WHITE_SPACE_RUNS, " ").trim();
-  const length = [...name].length;
-  if (length < 1 || length > DISPLAY_NAME_MAX) {
+  const stored = [...name];
+  if (stored.length < 1 || stored.length > DISPLAY_NAME_MAX) {
     return undefined;
   }
   if (!LETTER.test(name) || name.includes("@")) {
     return undefined;
   }
-  if (DISPLAY_NAME_RESERVED.includes(name.toLowerCase())) {
+  // A mark belongs to the character before it: none comes first, where it
+  // would sit on whatever the page prints before the name, and no long run.
+  let marks = 0;
+  for (const [at, point] of stored.entries()) {
+    marks = MARK.test(point) ? marks + 1 : 0;
+    if (marks > MARKS_IN_A_ROW || (at === 0 && marks > 0)) {
+      return undefined;
+    }
+  }
+  const word = name
+    .normalize("NFD")
+    .replace(NOT_A_WORD, "")
+    .replace(WHITE_SPACE_RUNS, " ")
+    .trim()
+    .toLowerCase();
+  if (DISPLAY_NAME_RESERVED.includes(word)) {
     return undefined;
   }
   return name;

@@ -15,6 +15,7 @@ import {
 import {
   APP_ROLE,
   CROSS_ROLE,
+  changeOwnName,
   type Database,
   inviteOwner,
   issueLink,
@@ -735,6 +736,8 @@ describe("the session on every request (N1 to N6), and signing out", () => {
       for (const extra of [{ user_id: owner }, { id: owner }, { email: OWNER }]) {
         expect((await rename("Somebody", extra)).status).toBe(400);
       }
+      // Nothing that was typed is in a line the API wrote.
+      expect(JSON.stringify(lines)).not.toMatch(/omar@example|Farouk|Somebody/);
       expect((await send("PUT", "/session/display-name", { cookie, csrf, body: {} })).status).toBe(
         400,
       );
@@ -768,6 +771,11 @@ describe("the session on every request (N1 to N6), and signing out", () => {
       expect(Number(sixth.headers["retry-after"])).toBeGreaterThan(23 * 60 * 60);
       expect(await nameOf()).toBe("Five");
       expect(await changes()).toHaveLength(5);
+      // A day after the first change. The session of this test ran out long
+      // before, so the change is made by the function the route calls.
+      expect(
+        await changeOwnName(app, a.tenantId, owner, "Six", new Date(T0 + 61_000 + 24 * 60 * MIN)),
+      ).toEqual({ kind: "changed" });
     });
 
     test("without the forgery token, and signed out, it is refused", async () => {
@@ -1287,6 +1295,8 @@ describe("accepting an invitation; confirming a reset (T1 to T11)", () => {
       }
       expect(hashes).toEqual([]);
       expect(await nameOf()).toBeNull();
+      // Nothing that was typed is in a line the API wrote.
+      expect(JSON.stringify(lines)).not.toMatch(/sara@example|12345|another user/);
       expect((await accept(link.text, CHOSEN)).status).toBe(204);
     });
 

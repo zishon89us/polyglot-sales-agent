@@ -35,7 +35,7 @@ export const NAME_RULE =
   "What your colleagues here will see. Customers never see it. Up to 60 characters.";
 /** For a name the API refuses. It never repeats what was typed. */
 export const NAME_REFUSED =
-  'Enter a name of up to 60 characters with at least one letter. It cannot contain "@".';
+  'Enter a name of up to 60 characters with at least one letter. It cannot contain "@", unusual symbols or hidden characters, and cannot be a word this page uses for people, such as "you".';
 
 export const PASSWORD_RULE = `At least ${FIGURES.passwordCharacters} characters.`;
 export const NOT_COMPLETE = "This link is not complete. Open it again from the email.";

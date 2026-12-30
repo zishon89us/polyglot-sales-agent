@@ -568,6 +568,8 @@ export async function registerAuth(
         return send(reply, rateLimited(changed.retryAfterSeconds));
       }
       if (changed.kind === "no-such-user") {
+        // Removed between the guard's reading of the session and here. The
+        // removal ended the session, so the next request clears the cookie.
         return send(reply, UNAUTHENTICATED);
       }
       // The session with the name it now has, so the page need not ask again.

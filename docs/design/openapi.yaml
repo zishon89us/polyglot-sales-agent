@@ -2433,9 +2433,8 @@ components:
             tenant, never to a customer. Stored after folding to the normal form NFKC, with
             each run of white space as one space and none at the ends. 1 to 60 characters
             with at least one letter, no "@", and no control, format or invisible character
-            but a joiner inside a word.
-          minLength: 1
-          maxLength: 60
+            but a joiner inside a word of a script that needs one. The length is of the
+            name as stored, so what is sent may be longer by white space.
       additionalProperties: false
       required:
       - token
@@ -2450,9 +2449,8 @@ components:
             tenant, never to a customer. Stored after folding to the normal form NFKC, with
             each run of white space as one space and none at the ends. 1 to 60 characters
             with at least one letter, no "@", and no control, format or invisible character
-            but a joiner inside a word.
-          minLength: 1
-          maxLength: 60
+            but a joiner inside a word of a script that needs one. The length is of the
+            name as stored, so what is sent may be longer by white space.
       additionalProperties: false
       required:
       - display_name
