@@ -321,10 +321,11 @@ acts at once and lets the database order them; it was not compared
 with the one #381 added. **No route is served:** the design
 note proposes that the three routes come with U14, since before a
 staff member can send a message a takeover only silences the assistant
-(decisions row 78, f, not answered). So U11 is not closed, and U14's
-row gains the three routes if that is agreed. U14's criterion "one
-from a detached handover attaches the current session" would become a
-takeover first (row 78, b).
+(decisions row 78, f, answered yes on 2026-12-30). So U11 is not
+closed, and U14 gains the three routes. U14's criterion "one from a
+detached handover attaches the current session" becomes a takeover
+first (row 78, b, answered yes). A display name for users is new
+work that no unit of this plan held (row 68; `m4-u11b-display-name.md`).
 
 The hold in the machine (#180, #90; row 67); what a takeover inherits
 (#80; row 70); the marks and the cap after a hand-back (#138, #89);

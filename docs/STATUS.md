@@ -1553,6 +1553,12 @@ M0 Inception met its exit criteria on 2026-11-16; see
   browser case exists. The token is an argument of one call and is
   put in that request's body; the file keeps and returns nothing of
   it.
+- **The maintainer answered the handover's decisions on 2026-12-30**
+  (rows 67, 68, 70 and 78): everything as built, and the routes with
+  unit U14. One answer is new work: **users get a display name they
+  set themselves, and the holder's name is shown** (row 68). And of
+  #451: the server is to send the setup page's content, not the
+  browser to fetch it. Neither is built.
 - **The documents say what U11 built:** the state machines have the
   hold as built, with what differs from M2's table and what rests on
   row 78; the plan says U11 is not closed, since no route is served;
