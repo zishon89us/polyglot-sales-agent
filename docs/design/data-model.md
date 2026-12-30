@@ -137,6 +137,7 @@ builds each.
 | `email` ⚑ | Staff personal data, in lower case, **printable ASCII only in this version** (the database is not relied on to fold other letters or to tell two spellings of one accented letter apart; a stated limit). **Unique across all tenants among users who are not removed and have a password** (one address signs in to one tenant), **and unique within a tenant among users who are not removed** (migration 0026; M4 unit U10's P1; decisions row 75, answered 2026-12-24). So one address can be invited by several tenants, and the first to set a password holds it. A removed person's address may be invited again, as a new user (#101, #193). The table's own check is the rule the code writes to (`isStaffAddress`): lower-case letters, digits and a few signs before the `@`, at most 64 of them, a host name of at least two parts, none longer than 63. Null only for a removed user, once the retention rule has emptied it |
 | `has_password` | Generated: whether `password_hash` is set. The cross-tenant role, which finds a user by address before a tenant is known, reads this and never the hash; the index above is written with it (migration 0026) |
 | `password_hash` | One string that names its algorithm and parameters (ADR 0008's amendment). Null until the invitation is accepted, **and again once the user is removed** (#193): a check refuses a removed user with one |
+| `display_name` ⚑ | Staff personal data: what the user says they are called (migration 0029; `notes/m4-u11b-display-name.md`). Set by that user alone, when accepting an invitation and later; null until then. Shown to colleagues of the tenant, never to a customer, the model or a log. Not unique. The table's check refuses less than the API's rule, which is the complete one. The cross-tenant role cannot read it |
 | `role` | `owner` or `agent` |
 | `removed_at` | Soft removal, so audit entries keep their actor. The application's role cannot delete a user, and **a removed user stays removed** |
 
@@ -709,7 +710,8 @@ hours.
 | `sessions`, `ai_traces` | Customer, indirectly | Kept: they hold no text, number or name. A session's `language` is a language code | Kept |
 | `tool_calls` | Customer, indirectly | `arguments` and `result` removed with the conversation's text, by the row's own age: they can hold a customer's words (decisions row 49). The rest of the row kept | `arguments` and `result` removed; the rest kept |
 | `audit_log` | Staff and system | Kept | Kept; it never held the number |
-| `users.email` | Staff | Kept while the user exists | Not covered by US-D5. Set to null 12 months after `removed_at` |
+| `users.email` | Staff | Kept while the user exists | Not covered by US-D5. Set to null 12 months after `removed_at` (**the job for this is not built**) |
+| `users.display_name` | Staff | As `users.email` | Emptied with the address, by the same statement when that job is built. Never in a contact's export |
 | `source_limits.source` | Anyone who tried to sign in or asked for a reset | Not the retention job's: a row is deleted by the next counted request once its newest time is older than its window (15 minutes, or an hour) | Not covered by US-D5: it is not tied to a contact. A SHA-256 of an address, which for IPv4 can be undone by trying each |
 | `sign_in_state` | Staff | Deleted with the user's removal | Not covered by US-D5. Times only |
 | `tenants.support_contact`, `notification_email` | Business | Kept | Not personal data of a customer |

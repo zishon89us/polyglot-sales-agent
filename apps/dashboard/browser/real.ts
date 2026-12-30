@@ -321,6 +321,7 @@ const ready = (on: Page) => on.waitForSelector('button[type="submit"]:not([disab
 export async function accept(on: Page, invitation: string, password: string): Promise<void> {
   await on.goto(invitation);
   await ready(on);
+  await field(on, "display_name").fill("Sara Khan");
   await field(on, "password").fill(password);
   await on.locator('button[type="submit"]').click();
   await on.waitForSelector('#notice[data-kind="done"]');

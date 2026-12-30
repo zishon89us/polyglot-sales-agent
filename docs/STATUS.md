@@ -1553,6 +1553,19 @@ M0 Inception met its exit criteria on 2026-11-16; see
   browser case exists. The token is an argument of one call and is
   put in that request's body; the file keeps and returns nothing of
   it.
+- **A staff user has a display name, and gives it when accepting an
+  invitation** (migration 0029; design note M4 U11b, section 10, 1).
+  The invitation page has a field "Your name"; the API refuses an
+  acceptance without one before it looks the link up or hashes a
+  password, so no link is used up. A signed-in user changes their own
+  by `changeOwnName`, five times in 24 hours at most; no request can
+  name another user. The session and the owners' list of users answer
+  it. One rule in the core package says what a name may be, and the
+  table holds a looser one. **Not built: any screen that shows or
+  changes a name after the invitation; anything that shows a
+  colleague's name; the emptying of a removed user's name.** A page
+  left open across the deployment of this is refused once; opening
+  the email's link again works.
 - **A staff user's display name is designed**
   (`design/notes/m4-u11b-display-name.md`; decisions row 68's answer).
   A user sets their own: when accepting an invitation, and later. It

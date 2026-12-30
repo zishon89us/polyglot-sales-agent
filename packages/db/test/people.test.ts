@@ -103,7 +103,15 @@ async function accept(userId: string, ms = 0): Promise<boolean> {
   const tokenId = token.rows[0]?.id as string;
   const hash = hashOf(`token ${tokenId}`);
   await issueLink(app, a.tenantId, tokenId, "invitation", hash, at(ms));
-  return useLink(app, a.tenantId, tokenId, "invitation", hash, HASH, at(ms + 1));
+  return useLink(
+    app,
+    a.tenantId,
+    tokenId,
+    { kind: "invitation", displayName: "Sara" },
+    hash,
+    HASH,
+    at(ms + 1),
+  );
 }
 const audit = async () =>
   (
@@ -186,7 +194,7 @@ describe("inviting (P3 to P7)", () => {
         app,
         a.tenantId,
         token.rows[0]?.id as string,
-        "invitation",
+        { kind: "invitation", displayName: "Sara" },
         hashOf("t"),
         HASH,
         at(1),
@@ -197,6 +205,8 @@ describe("inviting (P3 to P7)", () => {
       email: NEW,
       role: "agent",
       status: "active",
+      // The name given when the invitation was accepted.
+      displayName: "Sara",
     });
   });
 
@@ -219,7 +229,7 @@ describe("inviting (P3 to P7)", () => {
         app,
         a.tenantId,
         first.rows[0]?.id as string,
-        "invitation",
+        { kind: "invitation", displayName: "Sara" },
         hashOf("1"),
         HASH,
         at(2 * MIN),
@@ -563,7 +573,14 @@ describe("a role change (P12, P15)", () => {
     expect(await changeUserRole(app, a.tenantId, owner, id, "owner", at(MIN))).toEqual({
       kind: "done",
       changed: true,
-      user: { id, email: NEW, role: "owner", status: "invited", invitationExpiresAt: null },
+      user: {
+        id,
+        email: NEW,
+        role: "owner",
+        status: "invited",
+        displayName: null,
+        invitationExpiresAt: null,
+      },
     });
     expect((await audit()).at(-1)).toEqual({
       action: "user.role-changed",
@@ -600,12 +617,19 @@ describe("V17: the list (P16)", () => {
     const third = await invited("three@example.com", "agent", 2 * MIN);
     await removeUser(app, a.tenantId, owner, second);
     expect(await listUsers(app, a.tenantId)).toEqual([
-      { id: owner, email: "owner-a@example.com", role: "owner", status: "active" },
+      {
+        id: owner,
+        email: "owner-a@example.com",
+        role: "owner",
+        status: "active",
+        displayName: null,
+      },
       {
         id: first,
         email: "one@example.com",
         role: "agent",
         status: "invited",
+        displayName: null,
         invitationExpiresAt: null,
       },
       {
@@ -613,6 +637,7 @@ describe("V17: the list (P16)", () => {
         email: "three@example.com",
         role: "agent",
         status: "invited",
+        displayName: null,
         invitationExpiresAt: null,
       },
     ]);

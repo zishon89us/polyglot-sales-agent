@@ -257,6 +257,13 @@ Decided in ADR 0008; gaps found by the threat model are in #156.
   429 `rate-limited` with `Retry-After` for a source over its limit;
   503 `busy` with `Retry-After` when too many passwords are being
   checked. Signing in with a live cookie ends that cookie's session.
+- `acceptInvitation` also takes `display_name`, the name the person
+  gives (`notes/m4-u11b-display-name.md`): absent is 400, one that
+  cannot be a name is 422 at `display_name`, and either is decided
+  before the link is looked up or a password hashed. A reset takes no
+  name and is 400 with one. `changeOwnName` sets the signed-in user's
+  own name and answers the session; five changes in 24 hours, then 429.
+  `getSession` and `listUsers` answer `display_name`, null until set.
 - `acceptInvitation` and `confirmPasswordReset` take the token as the
   link carries it (43 characters) and a password of 12 characters or
   more; 410 `link-invalid` is one answer for every link that cannot be

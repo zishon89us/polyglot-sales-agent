@@ -12,6 +12,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import {
+  displayName,
   errorCode,
   isStaffAddress,
   type LinkKind,
@@ -20,6 +21,7 @@ import {
   SESSION,
 } from "@polyglot-sales-agent/core";
 import {
+  changeOwnName,
   countSourceAttempt,
   type Database,
   endSession,
@@ -103,6 +105,10 @@ const LINK_INVALID: Problem = {
   title: "This link has been used, has expired or is not a link of ours",
 };
 const NEW_PASSWORD = "12 characters or more, and at most 1,024 bytes";
+/** What a refusal of a name says is allowed. Never the name that was given. */
+const DISPLAY_NAME =
+  '1 to 60 characters with at least one letter, no "@" and no hidden or control characters';
+
 const invalid = (field: string, message: string, allowed?: string): Problem => ({
   status: 422,
   code: "validation-failed",
@@ -241,6 +247,7 @@ export async function registerAuth(
       email: session.user.email,
       role: session.user.role,
       status: "active",
+      display_name: session.user.displayName,
     },
     tenant_id: session.tenantId,
     csrf_token: Buffer.from(session.csrfToken).toString("base64url"),
@@ -409,7 +416,12 @@ export async function registerAuth(
      * for both; one answer, 410, for every link that cannot be used.
      */
     const confirm = (kind: LinkKind) => async (request: FastifyRequest, reply: FastifyReply) => {
-      const given = fields(request.body, ["token", "password"]);
+      // An invitation is accepted with a name; a reset has no field for one
+      // and is refused as malformed if it carries it (design note M4 U11b, N2).
+      const given = fields(
+        request.body,
+        kind === "invitation" ? ["token", "password", "display_name"] : ["token", "password"],
+      );
       if (given === undefined) {
         return send(reply, MALFORMED);
       }
@@ -421,6 +433,12 @@ export async function registerAuth(
       if ("problem" in typed) {
         // T2: the link is not used by a password that cannot be set.
         return send(reply, invalid("password", "cannot be used as a password", NEW_PASSWORD));
+      }
+      // Beside the password's check: before the link is looked up and before
+      // any hash, so a name that cannot be one costs nothing and uses no link.
+      const name = kind === "invitation" ? displayName(given["display_name"]) : undefined;
+      if (kind === "invitation" && name === undefined) {
+        return send(reply, invalid("display_name", "cannot be used as a name", DISPLAY_NAME));
       }
       const tokenHash = sha256(Buffer.from(token, "base64url"));
       const link = await findLink(authCross, tokenHash);
@@ -434,7 +452,7 @@ export async function registerAuth(
         app,
         link.tenantId,
         link.tokenId,
-        kind,
+        kind === "invitation" ? { kind, displayName: name as string } : { kind },
         tokenHash,
         passwordHash,
         now(),
@@ -532,6 +550,31 @@ export async function registerAuth(
     scope.get("/session", { config: { role: "agent" } }, async (request, reply) =>
       reply.code(200).send(body(sessionOf(request))),
     );
+
+    // A user's own display name (design note M4 U11b, N1 and N3). The user
+    // is the session's: the body has a name and nothing that could say whose.
+    scope.put("/session/display-name", { config: { role: "agent" } }, async (request, reply) => {
+      const session = sessionOf(request);
+      const given = fields(request.body, ["display_name"]);
+      if (given === undefined) {
+        return send(reply, MALFORMED);
+      }
+      const name = displayName(given["display_name"]);
+      if (name === undefined) {
+        return send(reply, invalid("display_name", "cannot be used as a name", DISPLAY_NAME));
+      }
+      const changed = await changeOwnName(app, session.tenantId, session.user.id, name, now());
+      if (changed.kind === "limited") {
+        return send(reply, rateLimited(changed.retryAfterSeconds));
+      }
+      if (changed.kind === "no-such-user") {
+        return send(reply, UNAUTHENTICATED);
+      }
+      // The session with the name it now has, so the page need not ask again.
+      return reply
+        .code(200)
+        .send(body({ ...session, user: { ...session.user, displayName: name } }));
+    });
   });
   return { settled };
 }

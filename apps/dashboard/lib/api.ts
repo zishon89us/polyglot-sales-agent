@@ -142,8 +142,17 @@ export const requestReset = async (email: string): Promise<Answer> =>
 export const confirmReset = async (token: string, password: string): Promise<Answer> =>
   (await call("POST", "/api/v1/auth/password-reset/confirm", { body: { token, password } })).answer;
 
-export const acceptInvitation = async (token: string, password: string): Promise<Answer> =>
-  (await call("POST", "/api/v1/auth/invitations/accept", { body: { token, password } })).answer;
+/** An invitation is accepted with the name the person gives (design note m4-u11b, N2). */
+export const acceptInvitation = async (
+  token: string,
+  password: string,
+  displayName: string,
+): Promise<Answer> =>
+  (
+    await call("POST", "/api/v1/auth/invitations/accept", {
+      body: { token, password, display_name: displayName },
+    })
+  ).answer;
 
 // ---------------------------------------------------------------------
 // The setup page (design note m4-u18a).

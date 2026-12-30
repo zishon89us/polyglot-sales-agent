@@ -165,7 +165,7 @@ interface Sent {
   readonly headers: Record<string, unknown>;
 }
 async function send(
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "PUT",
   path: string,
   options: {
     body?: unknown;
@@ -243,7 +243,7 @@ describe("signing in (A1 to A16)", () => {
     const sent = await signIn(OWNER, PASSWORD);
     expect(sent.status).toBe(200);
     expect(sent.body).toEqual({
-      user: { id: owner, email: OWNER, role: "owner", status: "active" },
+      user: { id: owner, email: OWNER, role: "owner", status: "active", display_name: null },
       tenant_id: a.tenantId,
       // The second 32 bytes handed out; the first are the identifier.
       csrf_token: Buffer.alloc(32, 2).toString("base64url"),
@@ -655,13 +655,132 @@ describe("the session on every request (N1 to N6), and signing out", () => {
     const sent = await send("GET", "/session", { cookie, origin: null });
     expect(sent.status).toBe(200);
     expect(sent.body).toEqual({
-      user: { id: owner, email: OWNER, role: "owner", status: "active" },
+      user: { id: owner, email: OWNER, role: "owner", status: "active", display_name: null },
       tenant_id: a.tenantId,
       csrf_token: csrf,
       expires_at: new Date(T0 + SESSION.idleMs).toISOString(),
     });
     expect(sent.cookie).toBeUndefined();
     expect(sent.headers["cache-control"]).toBe("no-store");
+  });
+
+  describe("a user's own display name (design note M4 U11b, N1 and N3)", () => {
+    beforeEach(async () => {
+      await administrator.query("UPDATE users SET display_name = NULL");
+      await administrator.query("DELETE FROM audit_log WHERE action = 'user.name-changed'");
+    });
+    const rename = (display_name: unknown, extra: Record<string, unknown> = {}) =>
+      send("PUT", "/session/display-name", { cookie, csrf, body: { display_name, ...extra } });
+    const nameOf = async (email = OWNER): Promise<string | null> =>
+      (
+        await administrator.query<{ display_name: string | null }>(
+          "SELECT display_name FROM users WHERE email = $1",
+          [email],
+        )
+      ).rows[0]?.display_name ?? null;
+    const changes = async (): Promise<unknown[]> =>
+      (
+        await administrator.query(
+          `SELECT subject_id, actor_user_id, details FROM audit_log
+           WHERE action = 'user.name-changed' ORDER BY created_at`,
+        )
+      ).rows;
+
+    test("the user sets their own name: the answer is their session with it, as the rule stored it, and the audit log says that it changed and not to what", async () => {
+      moved = 1_000;
+      const sent = await rename("  Omar   Farouk ");
+      expect(sent.status).toBe(200);
+      expect(sent.body).toEqual({
+        user: {
+          id: owner,
+          email: OWNER,
+          role: "owner",
+          status: "active",
+          display_name: "Omar Farouk",
+        },
+        tenant_id: a.tenantId,
+        csrf_token: csrf,
+        expires_at: new Date(T0 + SESSION.idleMs).toISOString(),
+      });
+      expect(await nameOf()).toBe("Omar Farouk");
+      expect((await send("GET", "/session", { cookie })).body["user"]).toMatchObject({
+        display_name: "Omar Farouk",
+      });
+      expect(await changes()).toEqual([{ subject_id: owner, actor_user_id: owner, details: {} }]);
+    });
+
+    test("the name they have, sent again, writes nothing", async () => {
+      moved = 1_000;
+      await rename("Omar");
+      expect((await rename("Omar")).status).toBe(200);
+      expect((await rename(" Omar ")).status).toBe(200);
+      expect(await changes()).toHaveLength(1);
+    });
+
+    test("a name that cannot be one is 422 at its field and nothing changes; a body that could say whose name is malformed", async () => {
+      moved = 1_000;
+      await rename("Omar");
+      for (const name of ["", "omar@example.com", "1234", "Omar\tFarouk", "you", 7, null]) {
+        const sent = await rename(name);
+        expect(sent.status, String(name)).toBe(422);
+        expect(sent.body["errors"]).toEqual([
+          {
+            field: "display_name",
+            message: "cannot be used as a name",
+            allowed:
+              '1 to 60 characters with at least one letter, no "@" and no hidden or control characters',
+          },
+        ]);
+      }
+      for (const extra of [{ user_id: owner }, { id: owner }, { email: OWNER }]) {
+        expect((await rename("Somebody", extra)).status).toBe(400);
+      }
+      expect((await send("PUT", "/session/display-name", { cookie, csrf, body: {} })).status).toBe(
+        400,
+      );
+      expect(await nameOf()).toBe("Omar");
+      expect(await changes()).toHaveLength(1);
+    });
+
+    test("nobody else's name changes, in this tenant or another", async () => {
+      moved = 1_000;
+      await administrator.query("UPDATE users SET display_name = 'Before' WHERE id <> $1", [owner]);
+      await rename("Omar");
+      expect(
+        (
+          await administrator.query<{ display_name: string }>(
+            "SELECT DISTINCT display_name FROM users WHERE id <> $1",
+            [owner],
+          )
+        ).rows,
+      ).toEqual([{ display_name: "Before" }]);
+    });
+
+    test("the sixth change in 24 hours is 429 with the time to wait, and nothing is written; a day after the first it is taken again", async () => {
+      moved = 1_000;
+      for (const name of ["One", "Two", "Three", "Four", "Five"]) {
+        moved += 60_000;
+        expect((await rename(name)).status).toBe(200);
+      }
+      moved += 60_000;
+      const sixth = await rename("Six");
+      expect(sixth.status).toBe(429);
+      expect(Number(sixth.headers["retry-after"])).toBeGreaterThan(23 * 60 * 60);
+      expect(await nameOf()).toBe("Five");
+      expect(await changes()).toHaveLength(5);
+    });
+
+    test("without the forgery token, and signed out, it is refused", async () => {
+      moved = 1_000;
+      expect(
+        (await send("PUT", "/session/display-name", { cookie, body: { display_name: "Omar" } }))
+          .status,
+      ).toBe(403);
+      expect(
+        (await send("PUT", "/session/display-name", { body: { display_name: "Omar" } })).status,
+      ).toBe(401);
+      expect(await nameOf()).toBeNull();
+    });
   });
 
   test("N1: no cookie is 401 with nothing cleared; a malformed one, or one that is no session's, is 401 and cleared", async () => {
@@ -1022,8 +1141,17 @@ describe("accepting an invitation; confirming a reset (T1 to T11)", () => {
     await issueLink(app, a.tenantId, tokenId, "invitation", link.hash, clock());
     hashes = [];
   });
-  const accept = (token: string, password: string, options: Parameters<typeof send>[2] = {}) =>
-    send("POST", "/auth/invitations/accept", { ...options, body: { token, password } });
+  const NAME = "Sara Khan";
+  const accept = (
+    token: string,
+    password: string,
+    options: Parameters<typeof send>[2] = {},
+    display_name: unknown = NAME,
+  ) =>
+    send("POST", "/auth/invitations/accept", {
+      ...options,
+      body: { token, password, display_name },
+    });
   const confirm = (token: string, password: string) =>
     send("POST", "/auth/password-reset/confirm", { body: { token, password } });
   const INVALID = {
@@ -1066,7 +1194,7 @@ describe("accepting an invitation; confirming a reset (T1 to T11)", () => {
     moved = 1_000;
     for (const password of ["eleven char", "p".repeat(1025), 7, null]) {
       const sent = await send("POST", "/auth/invitations/accept", {
-        body: { token: link.text, password },
+        body: { token: link.text, password, display_name: NAME },
       });
       expect(sent.status).toBe(422);
       expect(sent.body["errors"]).toEqual([
@@ -1100,16 +1228,97 @@ describe("accepting an invitation; confirming a reset (T1 to T11)", () => {
   test("a token that is not a link's token in form is 422; a body with another field is 400", async () => {
     for (const token of ["short", `${link.text}x`, "!".repeat(43), 7]) {
       const sent = await send("POST", "/auth/invitations/accept", {
-        body: { token, password: CHOSEN },
+        body: { token, password: CHOSEN, display_name: NAME },
       });
       expect(sent.status).toBe(422);
       expect(sent.body["errors"]).toEqual([{ field: "token", message: "is not a link's token" }]);
     }
     const extra = await send("POST", "/auth/invitations/accept", {
-      body: { token: link.text, password: CHOSEN, tenant_id: b.tenantId },
+      body: { token: link.text, password: CHOSEN, display_name: NAME, tenant_id: b.tenantId },
     });
     expect(extra.status).toBe(400);
     expect(hashes).toEqual([]);
+  });
+
+  describe("the name given with an invitation (design note M4 U11b, N2)", () => {
+    const nameOf = async (): Promise<string | null> =>
+      (
+        await administrator.query<{ display_name: string | null }>(
+          "SELECT display_name FROM users WHERE email = $1",
+          [NEW],
+        )
+      ).rows[0]?.display_name ?? null;
+    const REFUSED = [
+      {
+        field: "display_name",
+        message: "cannot be used as a name",
+        allowed:
+          '1 to 60 characters with at least one letter, no "@" and no hidden or control characters',
+      },
+    ];
+
+    test("with no name the request is malformed; the link is not used and no password is hashed", async () => {
+      moved = 1_000;
+      const sent = await send("POST", "/auth/invitations/accept", {
+        body: { token: link.text, password: CHOSEN },
+      });
+      expect(sent.status).toBe(400);
+      expect(hashes).toEqual([]);
+      expect(await nameOf()).toBeNull();
+      expect((await accept(link.text, CHOSEN)).status).toBe(204);
+    });
+
+    test("a name that cannot be one is 422 at its field, which never repeats it; the link is not used and no password is hashed", async () => {
+      moved = 1_000;
+      for (const name of [
+        "",
+        "   ",
+        "sara@example.com",
+        "12345",
+        "a".repeat(61),
+        "Sara\nKhan",
+        "another user",
+        7,
+        null,
+      ]) {
+        const sent = await accept(link.text, CHOSEN, {}, name);
+        expect(sent.status, String(name)).toBe(422);
+        expect(sent.body["errors"]).toEqual(REFUSED);
+      }
+      expect(hashes).toEqual([]);
+      expect(await nameOf()).toBeNull();
+      expect((await accept(link.text, CHOSEN)).status).toBe(204);
+    });
+
+    test("the name is stored as the rule makes it, with the password, and the session answers it", async () => {
+      moved = 1_000;
+      expect((await accept(link.text, CHOSEN, {}, "  Sara   Khan ")).status).toBe(204);
+      expect(await nameOf()).toBe("Sara Khan");
+      const signedIn = await signIn(NEW, CHOSEN);
+      expect(signedIn.status).toBe(200);
+      expect(signedIn.body["user"]).toMatchObject({ email: NEW, display_name: "Sara Khan" });
+    });
+
+    test("a reset has no field for a name: with one it is malformed, and with none it changes no name", async () => {
+      moved = 1_000;
+      await administrator.query("UPDATE users SET display_name = 'Omar' WHERE email = $1", [OWNER]);
+      const other = await reset(42);
+      hashes = [];
+      const named = await send("POST", "/auth/password-reset/confirm", {
+        body: { token: other.text, password: CHOSEN, display_name: "Somebody Else" },
+      });
+      expect(named.status).toBe(400);
+      expect(hashes).toEqual([]);
+      expect((await confirm(other.text, CHOSEN)).status).toBe(204);
+      expect(
+        (
+          await administrator.query<{ display_name: string | null }>(
+            "SELECT display_name FROM users WHERE email = $1",
+            [OWNER],
+          )
+        ).rows[0]?.display_name,
+      ).toBe("Omar");
+    });
   });
 
   test("T4: a link used twice at the same moment: one 204, one 410", async () => {

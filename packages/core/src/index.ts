@@ -3,6 +3,7 @@ export * from "./buttons.ts";
 export * from "./channel-credentials.ts";
 export * from "./consent.ts";
 export * from "./conversation.ts";
+export * from "./display-name.ts";
 export * from "./emergency.ts";
 export * from "./environment.ts";
 export * from "./hours.ts";

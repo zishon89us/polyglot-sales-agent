@@ -4,8 +4,11 @@ Status: **proposed, revised after its design review**, 2026-12-30. The
 review is `docs/reviews/2026-12-30-design-m4-u11b-display-name.md`; it
 found two things that would have stopped invitations being accepted,
 and section 9 answers each finding. **The maintainer answered section 8 on
-2026-12-30: every choice as proposed.** No code is built from this
-note yet.
+2026-12-30: every choice as proposed.** **Built so far** (section 10, 1): the record, the
+rule of section 3, the API and the invitation page's field. **Not
+built:** the form on the home page and the name in the owners' list
+(2); everything that shows a colleague's name (3); the job that
+empties a removed user's name with their address.
 
 Why: decisions row 68, answered by the maintainer on 2026-12-30. Staff
 are shown who holds a conversation and who sent a staff message; an

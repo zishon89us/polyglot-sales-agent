@@ -27,7 +27,7 @@ const session = (role: "owner" | "agent", sessionId = `session of the ${role}`):
   kind: "live",
   sessionId,
   tenantId: "aaaaaaaa-0000-4000-8000-000000000000",
-  user: { id: `${role}-id`, email: `${role}@example.com`, role },
+  user: { id: `${role}-id`, email: `${role}@example.com`, role, displayName: null },
   csrfToken: new Uint8Array(CSRF),
   expiresAt: new Date(0),
 });
