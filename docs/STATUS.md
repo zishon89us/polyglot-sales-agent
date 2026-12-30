@@ -1553,6 +1553,14 @@ M0 Inception met its exit criteria on 2026-11-16; see
   browser case exists. The token is an argument of one call and is
   put in that request's body; the file keeps and returns nothing of
   it.
+- **The decisions page was read again under the maintainer's standing
+  instruction** ("pick all your recommended answers, only ask when you
+  don't have recommendation", 2026-12-30): 58 rows that carried a
+  proposal are marked accepted as they stand. Not covered: row 56
+  (AWS), the things only the maintainer can do (rows 22 to 28), and
+  who reads each language's test conversations (row 4). Accepting a
+  row does not make its word lists checked by a speaker of the
+  language: rows 51 to 54 and 60 say whose they are.
 - **A staff user has a display name, and gives it when accepting an
   invitation** (migration 0029; design note M4 U11b, section 10, 1).
   The invitation page has a field "Your name"; the API refuses an
