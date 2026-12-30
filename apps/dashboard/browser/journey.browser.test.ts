@@ -27,6 +27,7 @@ import {
   BUSY,
   DONE,
   GENERIC,
+  NAME_REFUSED,
   NO_SCRIPT,
   NOT_COMPLETE,
   OUT_OF_DATE,
@@ -301,6 +302,20 @@ describe("an invitation", () => {
     expect(await field(page, "password").inputValue()).toBe("local-only1");
     expect(page.url()).toBe(`${origin}/invitation`);
 
+    // With a password that can be set and no name: refused at the name's
+    // field, with the name's own sentence and not the password's.
+    await field(page, "password").fill(FIRST);
+    await submit(page).click();
+    await expect.poll(() => notice(page).textContent()).toBe(NAME_REFUSED);
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe("field-display_name");
+    expect(await field(page, "display_name").getAttribute("aria-invalid")).toBe("true");
+    expect(await field(page, "display_name").getAttribute("aria-describedby")).toBe(
+      "hint-display_name notice",
+    );
+    expect(await field(page, "password").getAttribute("aria-invalid")).toBeNull();
+    expect(page.url()).toBe(`${origin}/invitation`);
+
+    await field(page, "display_name").fill("  Noor   Ali ");
     await field(page, "password").fill(FIRST);
     await submit(page).click();
     await page.waitForSelector('#notice[data-kind="done"]');
@@ -326,6 +341,7 @@ describe("an invitation", () => {
     await page.goto(invitation);
     await ready(page);
     expect(page.url()).toBe(`${origin}/invitation`);
+    await field(page, "display_name").fill("Noor Ali");
     await field(page, "password").fill(SECOND);
     await submit(page).click();
     await notice(page).waitFor();

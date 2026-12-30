@@ -144,10 +144,12 @@ export {
 } from "./outbound.ts";
 export {
   type ChangeRoleResult,
+  changeOwnName,
   changeUserRole,
   type InviteUserResult,
   inviteUser,
   listUsers,
+  type OwnNameResult,
   type RemoveUserResult,
   removeUser,
   type TenantUser,
@@ -201,6 +203,7 @@ export {
   findUserByAddress,
   finishPasswordChange,
   finishSignIn,
+  type LinkUse,
   type NewSession,
   type PasswordChangeResult,
   type PasswordChecked,

@@ -91,7 +91,15 @@ async function invited(tenant: SeededTenant, email: string) {
   );
   return {
     userId: made.userId,
-    accept: () => useLink(app, tenant.tenantId, made.tokenId, "invitation", token, HASH),
+    accept: () =>
+      useLink(
+        app,
+        tenant.tenantId,
+        made.tokenId,
+        { kind: "invitation", displayName: "Sara" },
+        token,
+        HASH,
+      ),
   };
 }
 const user = async (id: string) =>

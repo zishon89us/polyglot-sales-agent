@@ -252,6 +252,44 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '503':
           $ref: '#/components/responses/Busy'
+  /api/v1/session/display-name:
+    put:
+      operationId: changeOwnName
+      tags:
+      - Authentication
+      summary: Set or change your own display name
+      description: The name is the signed-in user's own; the body can name no other user.
+        At most five changes in 24 hours. The name the user has, sent again, changes
+        nothing.
+      x-role: agent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DisplayNameChange'
+      security:
+      - sessionCookie: []
+        csrfToken: []
+      responses:
+        '200':
+          description: The session, with the name as it is stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Busy'
   /api/v1/auth/password:
     post:
       operationId: changePassword
@@ -350,14 +388,14 @@ paths:
       operationId: acceptInvitation
       tags:
       - Authentication
-      summary: Set a password with an invitation link
+      summary: Set a password and a display name with an invitation link
       x-role: public
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/TokenPassword'
+              $ref: '#/components/schemas/TokenPasswordName'
       security: []
       responses:
         '204':
@@ -2377,6 +2415,45 @@ components:
       required:
       - token
       - password
+    TokenPasswordName:
+      type: object
+      properties:
+        token:
+          type: string
+          description: The token as the link carries it after its `#`.
+          pattern: ^[A-Za-z0-9_-]{43}$
+        password:
+          type: string
+          description: At least 12 characters and at most 1,024 bytes, both counted after the normal form NFC.
+          minLength: 12
+          maxLength: 1024
+        display_name:
+          type: string
+          description: What the person says they are called. Shown to colleagues of the same
+            tenant, never to a customer. Stored after folding to the normal form NFKC, with
+            each run of white space as one space and none at the ends. 1 to 60 characters
+            with at least one letter, no "@", and no control, format or invisible character
+            but a joiner inside a word of a script that needs one. The length is of the
+            name as stored, so what is sent may be longer by white space.
+      additionalProperties: false
+      required:
+      - token
+      - password
+      - display_name
+    DisplayNameChange:
+      type: object
+      properties:
+        display_name:
+          type: string
+          description: What the person says they are called. Shown to colleagues of the same
+            tenant, never to a customer. Stored after folding to the normal form NFKC, with
+            each run of white space as one space and none at the ends. 1 to 60 characters
+            with at least one letter, no "@", and no control, format or invisible character
+            but a joiner inside a word of a script that needs one. The length is of the
+            name as stored, so what is sent may be longer by white space.
+      additionalProperties: false
+      required:
+      - display_name
     PasswordChange:
       type: object
       properties:
@@ -2426,12 +2503,18 @@ components:
           format: date-time
           description: For an invited user only. When the invitation's link stops working; null
             while no link has been made (the email has not gone yet).
+        display_name:
+          type:
+          - string
+          - 'null'
+          description: What the user says they are called; null until they say.
       additionalProperties: false
       required:
       - id
       - email
       - role
       - status
+      - display_name
     UserInvite:
       type: object
       properties:

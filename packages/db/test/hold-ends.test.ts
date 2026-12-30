@@ -358,7 +358,7 @@ describe("the holder's sessions (D4)", () => {
     ).rows[0]?.id as string;
     const token = hashOf("the reset token");
     expect((await issueLink(app, tenant, tokenId, "reset", token)).kind).toBe("issued");
-    expect(await useLink(app, tenant, tokenId, "reset", token, HASH)).toBe(true);
+    expect(await useLink(app, tenant, tokenId, { kind: "reset" }, token, HASH)).toBe(true);
     expect(await handovers()).toEqual([UNHELD]);
     expect(await ends()).toEqual([["password-reset", null, holder]]);
   });

@@ -14,6 +14,7 @@
 // counted by the time these functions write.
 
 import {
+  DISPLAY_NAME_CHANGES_PER_DAY,
   INVITATION_EMAIL_JOB,
   USER_INVITES_PER_HOUR,
   USER_INVITES_TO_ONE_PER_HOUR,
@@ -33,6 +34,8 @@ export interface TenantUser {
   readonly role: UserRole;
   /** `invited`: no password yet. */
   readonly status: "invited" | "active";
+  /** What the user says they are called; null until they say. */
+  readonly displayName: string | null;
   /** For an invited user: when the link stops working, or null while no link has been made. Absent for an active one. */
   readonly invitationExpiresAt?: Date | null;
 }
@@ -42,7 +45,7 @@ const LAST_OWNER = "users_keep_an_owner";
 const IN_A_TENANT = "users_one_address_in_a_tenant";
 
 // P16: the newest link that has been made and not used says when the invitation ends.
-const USER = `u.id, u.email, u.role, u.has_password,
+const USER = `u.id, u.email, u.role, u.has_password, u.display_name,
   (SELECT max(t.expires_at) FROM auth_tokens t
     WHERE t.user_id = u.id AND t.kind = 'invitation' AND t.used_at IS NULL) AS expires_at`;
 
@@ -51,17 +54,25 @@ interface UserRow {
   email: string;
   role: UserRole;
   has_password: boolean;
+  display_name: string | null;
   expires_at: Date | null;
 }
 
 function shown(row: UserRow): TenantUser {
   return row.has_password
-    ? { id: row.id, email: row.email, role: row.role, status: "active" }
+    ? {
+        id: row.id,
+        email: row.email,
+        role: row.role,
+        status: "active",
+        displayName: row.display_name,
+      }
     : {
         id: row.id,
         email: row.email,
         role: row.role,
         status: "invited",
+        displayName: row.display_name,
         invitationExpiresAt: row.expires_at,
       };
 }
@@ -90,6 +101,60 @@ async function audit(
      VALUES ($1, $2, 'user', $3, $4, $5::jsonb, $6)`,
     [tenantId, action, userId, actorUserId, JSON.stringify(details), at],
   );
+}
+
+export type OwnNameResult =
+  | { readonly kind: "changed" }
+  /** The name they have: nothing was written. */
+  | { readonly kind: "unchanged" }
+  /** N3: too many changes in 24 hours. Nothing was written. */
+  | { readonly kind: "limited"; readonly retryAfterSeconds: number }
+  /** No such user of the tenant, or removed. */
+  | { readonly kind: "no-such-user" };
+
+/**
+ * A user sets or changes their own display name (design note M4 U11b, N1
+ * and N3). `name` is what `displayName` of the core package gave: this
+ * does not check it again, and the table holds less than that function
+ * does. At most five changes in 24 hours, counted from the audit log
+ * under the user's row, so that two requests at once cannot both pass.
+ * The audit entry says that the name changed and never what from or to.
+ */
+export function changeOwnName(
+  app: Database,
+  tenantId: string,
+  userId: string,
+  name: string,
+  now?: Date,
+): Promise<OwnNameResult> {
+  return withTenant(poolOf(app), tenantId, async (tx) => {
+    const found = await tx.query<{ display_name: string | null }>(
+      "SELECT display_name FROM users WHERE id = $1 AND removed_at IS NULL FOR NO KEY UPDATE",
+      [userId],
+    );
+    const row = found.rows[0];
+    if (row === undefined) {
+      return { kind: "no-such-user" };
+    }
+    if (row.display_name === name) {
+      return { kind: "unchanged" };
+    }
+    const at = await stamp(tx, now);
+    const counted = await tx.query<{ n: number; oldest: Date | null }>(
+      `SELECT count(*)::int AS n, min(created_at) AS oldest FROM audit_log
+       WHERE tenant_id = $1 AND action = 'user.name-changed' AND subject_id = $2
+         AND created_at > $3::timestamptz - interval '24 hours'`,
+      [tenantId, userId, at],
+    );
+    const changes = counted.rows[0];
+    if (changes !== undefined && changes.n >= DISPLAY_NAME_CHANGES_PER_DAY && changes.oldest) {
+      const left = new Date(changes.oldest).getTime() + 24 * HOUR_MS - new Date(at).getTime();
+      return { kind: "limited", retryAfterSeconds: Math.max(1, Math.ceil(left / 1000)) };
+    }
+    await tx.query("UPDATE users SET display_name = $2 WHERE id = $1", [userId, name]);
+    await audit(tx, tenantId, "user.name-changed", userId, userId, {}, at);
+    return { kind: "changed" };
+  });
 }
 
 /** P16: the tenant's users who are not removed, oldest first. */

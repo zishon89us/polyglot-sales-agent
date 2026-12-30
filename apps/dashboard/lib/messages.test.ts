@@ -2,7 +2,7 @@
 // and each figure in a sentence against the constant it copies: the
 // dashboard may not import the package that holds them, a test may.
 
-import { LINK_LIFETIME_MS, LOCKOUT, PASSWORD } from "@polyglot-sales-agent/core";
+import { DISPLAY_NAME_MAX, LINK_LIFETIME_MS, LOCKOUT, PASSWORD } from "@polyglot-sales-agent/core";
 import { describe, expect, test } from "vitest";
 import type { Answer } from "./api.ts";
 import {
@@ -11,6 +11,8 @@ import {
   FIGURES,
   GENERIC,
   messageFor,
+  NAME_REFUSED,
+  NAME_RULE,
   NOT_COMPLETE,
   OUT_OF_DATE,
   PASSWORD_RULE,
@@ -27,6 +29,25 @@ const answer = (
 ): Answer => ({ status, code, fields, retryAfter });
 const PAGES: Page[] = ["sign-in", "session", "password", "forgot", "reset", "invitation"];
 const REFUSED = "A password is at least 12 characters, and not extremely long.";
+
+describe("a name refused on the invitation's page (design note m4-u11b)", () => {
+  test("has its own sentence at its own field, not the password's; on the reset's page a 422 is the password's, as before", () => {
+    expect(messageFor("invitation", answer(422, "validation-failed", ["display_name"]))).toEqual({
+      text: NAME_REFUSED,
+      field: "display_name",
+      links: [],
+    });
+    expect(messageFor("invitation", answer(422, "validation-failed", ["password"])).field).toBe(
+      "password",
+    );
+    expect(messageFor("reset", answer(422, "validation-failed", ["password"])).field).toBe(
+      "password",
+    );
+    // The sentences say the figure the rule has.
+    expect(NAME_REFUSED).toContain(`${DISPLAY_NAME_MAX} characters`);
+    expect(NAME_RULE).toContain(`${DISPLAY_NAME_MAX} characters`);
+  });
+});
 
 describe("the figures in the sentences are the API's", () => {
   test("twelve characters, fifteen minutes, one hour", () => {

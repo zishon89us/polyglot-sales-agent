@@ -179,6 +179,7 @@ describe("inviting and listing", () => {
       body: { email: NEW, role: "agent", status: "invited", invitation_expires_at: null },
     });
     expect(Object.keys(made.body).sort()).toEqual([
+      "display_name",
       "email",
       "id",
       "invitation_expires_at",
@@ -195,7 +196,13 @@ describe("inviting and listing", () => {
     const listed = await call(owner, "GET");
     expect(listed.status).toBe(200);
     expect(listed.body).toEqual([
-      { id: ownerA, email: "owner-a@example.com", role: "owner", status: "active" },
+      {
+        id: ownerA,
+        email: "owner-a@example.com",
+        role: "owner",
+        status: "active",
+        display_name: null,
+      },
       made.body,
     ]);
 
@@ -350,7 +357,13 @@ describe("changing a role and removing", () => {
     expect(changed).toEqual(
       expect.objectContaining({
         status: 200,
-        body: { id, email: "agent-a@example.com", role: "owner", status: "active" },
+        body: {
+          id,
+          email: "agent-a@example.com",
+          role: "owner",
+          status: "active",
+          display_name: null,
+        },
       }),
     );
     expect((await call(theirs, "GET")).status).toBe(200);

@@ -83,7 +83,7 @@ describe.each(Object.entries(FORMS))("the %s form, before any effect has run", (
     const fields = inputs.filter((input) => attribute(input, "type") !== "checkbox");
     for (const input of fields) {
       expect(attribute(input, "name"), input).toMatch(/^[a-z_]+$/);
-      expect(["username", "current-password", "new-password"], input).toContain(
+      expect(["username", "current-password", "new-password", "name"], input).toContain(
         attribute(input, "autoComplete") ?? attribute(input, "autocomplete"),
       );
     }

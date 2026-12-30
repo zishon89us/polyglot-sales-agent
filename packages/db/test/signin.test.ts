@@ -615,7 +615,7 @@ describe("the session on every request (N1 to N6)", () => {
       kind: "live",
       sessionId,
       tenantId: a.tenantId,
-      user: { id: owner, email: OWNER, role: "owner" },
+      user: { id: owner, email: OWNER, role: "owner", displayName: null },
       csrfToken: new Uint8Array(session.csrfToken),
       expiresAt: at(SESSION.idleMs),
     });
@@ -624,7 +624,7 @@ describe("the session on every request (N1 to N6)", () => {
     const made = await finishSignIn(app, a.tenantId, agent, right(), fresh());
     const id = made.kind === "signed-in" ? made.sessionId : "";
     expect(await useSession(app, a.tenantId, id, at(2_000))).toMatchObject({
-      user: { id: agent, email: "second@example.com", role: "agent" },
+      user: { id: agent, email: "second@example.com", role: "agent", displayName: null },
     });
     await administrator.query("UPDATE users SET role = 'owner' WHERE id = $1", [agent]);
     expect(await useSession(app, a.tenantId, id, at(3_000))).toMatchObject({
@@ -721,7 +721,15 @@ describe("a link, confirmed (T1 to T11)", () => {
     await issueLink(app, a.tenantId, tokenId, "invitation", TOKEN, at(0));
   });
   const accept = (ms: number, hash = TOKEN) =>
-    useLink(app, a.tenantId, tokenId, "invitation", hash, OTHER_HASH, at(ms));
+    useLink(
+      app,
+      a.tenantId,
+      tokenId,
+      { kind: "invitation", displayName: "Sara" },
+      hash,
+      OTHER_HASH,
+      at(ms),
+    );
   /** A reset for tenant a's owner, with its link issued at `ms`. */
   async function reset(ms: number, token: Buffer) {
     expect(await requestReset(app, a.tenantId, owner, at(ms))).toBe(true);
@@ -759,7 +767,15 @@ describe("a link, confirmed (T1 to T11)", () => {
     );
     expect(await readLink(app, b.tenantId, id, "invitation", at(1))).toBe(false);
     expect(
-      await useLink(app, b.tenantId, id, "invitation", hashOf("sara"), OTHER_HASH, at(1)),
+      await useLink(
+        app,
+        b.tenantId,
+        id,
+        { kind: "invitation", displayName: "Sara" },
+        hashOf("sara"),
+        OTHER_HASH,
+        at(1),
+      ),
     ).toBe(false);
   });
 
@@ -782,16 +798,34 @@ describe("a link, confirmed (T1 to T11)", () => {
 
   test("T3: the other kind's route, another tenant, an unknown row, and a row that has no token yet", async () => {
     expect(await readLink(app, a.tenantId, tokenId, "reset", at(1))).toBe(false);
-    expect(await useLink(app, a.tenantId, tokenId, "reset", TOKEN, OTHER_HASH, at(1))).toBe(false);
+    expect(
+      await useLink(app, a.tenantId, tokenId, { kind: "reset" }, TOKEN, OTHER_HASH, at(1)),
+    ).toBe(false);
     expect(await readLink(app, b.tenantId, tokenId, "invitation", at(1))).toBe(false);
-    expect(await useLink(app, b.tenantId, tokenId, "invitation", TOKEN, OTHER_HASH, at(1))).toBe(
-      false,
-    );
+    expect(
+      await useLink(
+        app,
+        b.tenantId,
+        tokenId,
+        { kind: "invitation", displayName: "Sara" },
+        TOKEN,
+        OTHER_HASH,
+        at(1),
+      ),
+    ).toBe(false);
     const none = "00000000-0000-4000-8000-000000000000";
     expect(await readLink(app, a.tenantId, none, "invitation", at(1))).toBe(false);
-    expect(await useLink(app, a.tenantId, none, "invitation", TOKEN, OTHER_HASH, at(1))).toBe(
-      false,
-    );
+    expect(
+      await useLink(
+        app,
+        a.tenantId,
+        none,
+        { kind: "invitation", displayName: "Sara" },
+        TOKEN,
+        OTHER_HASH,
+        at(1),
+      ),
+    ).toBe(false);
     const invited = await inviteOwner(app, b.tenantId, "sara@example.com");
     const bare = invited.kind === "invited" ? invited.tokenId : "";
     expect(await readLink(app, b.tenantId, bare, "invitation", at(1))).toBe(false);
@@ -825,7 +859,15 @@ describe("a link, confirmed (T1 to T11)", () => {
     await administrator.query("DELETE FROM audit_log WHERE subject_type = 'user'");
     expect(await readLink(app, a.tenantId, first, "reset", at(12_000))).toBe(true);
     expect(
-      await useLink(app, a.tenantId, first, "reset", hashOf("reset one"), OTHER_HASH, at(12_000)),
+      await useLink(
+        app,
+        a.tenantId,
+        first,
+        { kind: "reset" },
+        hashOf("reset one"),
+        OTHER_HASH,
+        at(12_000),
+      ),
     ).toBe(true);
     expect(await readPasswordState(app, a.tenantId, owner, at(12_000))).toEqual({
       passwordHash: OTHER_HASH,
@@ -846,14 +888,30 @@ describe("a link, confirmed (T1 to T11)", () => {
   test("T4: a reset used a second time, one after the other and at the same moment, is used once", async () => {
     const id = await reset(10_000, hashOf("reset one"));
     const use = (ms: number) =>
-      useLink(app, a.tenantId, id, "reset", hashOf("reset one"), OTHER_HASH, at(ms));
+      useLink(app, a.tenantId, id, { kind: "reset" }, hashOf("reset one"), OTHER_HASH, at(ms));
     expect(await use(11_000)).toBe(true);
     expect(await readLink(app, a.tenantId, id, "reset", at(12_000))).toBe(false);
     expect(await use(12_000)).toBe(false);
     const again = await reset(13_000, hashOf("reset two"));
     const both = await Promise.all([
-      useLink(app, a.tenantId, again, "reset", hashOf("reset two"), OTHER_HASH, at(14_000)),
-      useLink(app, a.tenantId, again, "reset", hashOf("reset two"), OTHER_HASH, at(14_000)),
+      useLink(
+        app,
+        a.tenantId,
+        again,
+        { kind: "reset" },
+        hashOf("reset two"),
+        OTHER_HASH,
+        at(14_000),
+      ),
+      useLink(
+        app,
+        a.tenantId,
+        again,
+        { kind: "reset" },
+        hashOf("reset two"),
+        OTHER_HASH,
+        at(14_000),
+      ),
     ]);
     expect(both.sort()).toEqual([false, true]);
   });
@@ -954,7 +1012,7 @@ describe("asking for a reset (Q1 to Q7, S5)", () => {
     };
     // The used one first: using it deletes the user's other unused resets.
     const used = await id(0, "used");
-    await useLink(app, a.tenantId, used, "reset", hashOf("used"), OTHER_HASH, at(1_000));
+    await useLink(app, a.tenantId, used, { kind: "reset" }, hashOf("used"), OTHER_HASH, at(1_000));
     const expired = await id(0, "expired");
     const dead = await id(0, null);
     const day = 24 * 60 * MIN;

@@ -10,7 +10,14 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { acceptInvitation, confirmReset } from "../lib/api.ts";
-import { DONE, messageFor, NOT_COMPLETE, PASSWORD_RULE, tokenOf } from "../lib/messages.ts";
+import {
+  DONE,
+  messageFor,
+  NAME_RULE,
+  NOT_COMPLETE,
+  PASSWORD_RULE,
+  tokenOf,
+} from "../lib/messages.ts";
 import { describedBy, Notice, useNotice } from "./notice.tsx";
 import { PasswordField, ShowPassword } from "./password-field.tsx";
 import { typed, useForm } from "./use-form.ts";
@@ -65,7 +72,8 @@ export function LinkForm({ kind }: { readonly kind: "reset" | "invitation" }) {
     const answer =
       kind === "reset"
         ? await confirmReset(held, password)
-        : await acceptInvitation(held, password);
+        : // The API decides what a name may be; the page sends what was typed.
+          await acceptInvitation(held, password, typed(fields, "display_name"));
     if (answer.status === 204) {
       // Spent: nothing of it is kept.
       token.current = undefined;
@@ -100,6 +108,22 @@ export function LinkForm({ kind }: { readonly kind: "reset" | "invitation" }) {
   return (
     <form method="post" noValidate onSubmit={form.onSubmit(send)}>
       <Notice shown={notice.shown} noticeRef={notice.ref} />
+      {kind === "invitation" ? (
+        <div className="field">
+          <label htmlFor="field-display_name">Your name</label>
+          <input
+            id="field-display_name"
+            name="display_name"
+            type="text"
+            autoComplete="name"
+            aria-invalid={notice.shown?.message.field === "display_name" ? true : undefined}
+            aria-describedby={describedBy(notice.shown, "display_name", "hint-display_name")}
+          />
+          <p id="hint-display_name" className="hint">
+            {NAME_RULE}
+          </p>
+        </div>
+      ) : null}
       <PasswordField
         name="password"
         label="New password"

@@ -63,7 +63,7 @@ describe("each call, as it is sent", () => {
     await changePassword("t-2", "local-only current", "local-only new words");
     await requestReset("owner@example.com");
     await confirmReset("r".repeat(43), "local-only new words");
-    await acceptInvitation("i".repeat(43), "local-only new words");
+    await acceptInvitation("i".repeat(43), "local-only new words", "Sara Khan");
     const json = { accept: "application/json", "content-type": "application/json" };
     expect(calls).toEqual([
       {
@@ -118,7 +118,11 @@ describe("each call, as it is sent", () => {
         address: "/api/v1/auth/invitations/accept",
         method: "POST",
         headers: json,
-        body: { token: "i".repeat(43), password: "local-only new words" },
+        body: {
+          token: "i".repeat(43),
+          password: "local-only new words",
+          display_name: "Sara Khan",
+        },
         cache: "no-store",
         credentials: undefined,
       },

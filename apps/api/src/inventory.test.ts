@@ -311,6 +311,7 @@ describe("the routes the API serves, and the OpenAPI file", () => {
         "POST /api/v1/auth/sign-out",
         "POST /api/v1/auth/password",
         "GET /api/v1/session",
+        "PUT /api/v1/session/display-name",
         "GET /api/v1/tenant",
         "PATCH /api/v1/tenant/settings",
         "GET /api/v1/tenant/channel",
@@ -372,8 +373,8 @@ describe("the routes the API serves, and the OpenAPI file", () => {
         called += 1;
       }
     }
-    // Twelve changes refused without an Origin; twelve routes need a session, each called with none; seven are an owner's.
-    expect(called).toBe(31);
+    // Thirteen changes refused without an Origin; thirteen routes need a session, each called with none; seven are an owner's.
+    expect(called).toBe(33);
   });
 
   test("I6: each route with an identifier answers another tenant's and nobody's alike, 404", async () => {
@@ -414,7 +415,7 @@ describe("the routes the API serves, and the OpenAPI file", () => {
     const operations = Object.values(file.paths).flatMap((one) =>
       Object.entries(one).filter(([method]) => METHODS.includes(method)),
     );
-    expect(operations).toHaveLength(57);
+    expect(operations).toHaveLength(58);
   });
 });
 

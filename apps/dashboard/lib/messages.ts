@@ -13,7 +13,7 @@ export type Page = "sign-in" | "session" | "password" | "forgot" | "reset" | "in
 export interface Message {
   readonly text: string;
   /** The field of the form the message is about, if it is about one. */
-  readonly field?: "email" | "password" | "current_password" | "new_password";
+  readonly field?: "email" | "password" | "current_password" | "new_password" | "display_name";
   /** Where the message offers to go, each an address written out where it is shown. */
   readonly links: readonly ("forgot" | "sign-in")[];
   /** A link that cannot be used: the form is taken away. */
@@ -30,6 +30,13 @@ export const OUT_OF_DATE = "This page was out of date. Try again.";
 export const SIGNED_OUT = "You were signed out. Sign in again.";
 export const SIGN_OUT_UNSURE = "Signing out may not have worked. Try again.";
 export const TOO_MANY = "Too many requests. Try again in a minute.";
+/** Under the name's field from the start (design note m4-u11b, section 3). */
+export const NAME_RULE =
+  "What your colleagues here will see. Customers never see it. Up to 60 characters.";
+/** For a name the API refuses. It never repeats what was typed. */
+export const NAME_REFUSED =
+  'Enter a name of up to 60 characters with at least one letter. It cannot contain "@", unusual symbols or hidden characters, and cannot be a word this page uses for people, such as "you".';
+
 export const PASSWORD_RULE = `At least ${FIGURES.passwordCharacters} characters.`;
 export const NOT_COMPLETE = "This link is not complete. Open it again from the email.";
 export const NO_SCRIPT =
@@ -128,6 +135,9 @@ export function messageFor(page: Page, answer: Answer, sendsToken = false): Mess
     }
     if (status === 422 && fields.includes("token")) {
       return { text: NOT_COMPLETE, links: [], noForm: true };
+    }
+    if (status === 422 && fields.includes("display_name")) {
+      return { text: NAME_REFUSED, field: "display_name", links: [] };
     }
     if (status === 422) {
       return { text: PASSWORD_REFUSED, field: "password", links: [] };

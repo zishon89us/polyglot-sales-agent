@@ -376,6 +376,8 @@ export type SessionUse =
         readonly id: string;
         readonly email: string;
         readonly role: "owner" | "agent";
+        /** What the user says they are called; null until they say. */
+        readonly displayName: string | null;
       };
       readonly csrfToken: Uint8Array;
       /** The earlier of the last use written plus the idle time and the making plus the total time. */
@@ -429,10 +431,12 @@ export function useSession(
       email: string | null;
       role: "owner" | "agent";
       removed: boolean;
+      display_name: string | null;
       csrf_token: Buffer;
       expires_at: Date;
     }>(
-      `SELECT u.id, u.email, u.role, u.removed_at IS NOT NULL AS removed, s.csrf_token,
+      `SELECT u.id, u.email, u.role, u.removed_at IS NOT NULL AS removed, u.display_name,
+              s.csrf_token,
               ${EXPIRES} AS expires_at
        FROM user_sessions s JOIN users u ON u.id = s.user_id WHERE s.id = $1`,
       [sessionId],
@@ -446,7 +450,7 @@ export function useSession(
       kind: "live",
       sessionId,
       tenantId,
-      user: { id: row.id, email: row.email, role: row.role },
+      user: { id: row.id, email: row.email, role: row.role, displayName: row.display_name },
       csrfToken: new Uint8Array(row.csrf_token),
       expiresAt: row.expires_at,
     };
@@ -556,6 +560,15 @@ export function readLink(
 }
 
 /**
+ * What a link is used for. An invitation is accepted with the name the
+ * person gives (design note M4 U11b, N2), as `displayName` of the core
+ * package returned it; a reset has no way to carry one.
+ */
+export type LinkUse =
+  | { readonly kind: "invitation"; readonly displayName: string }
+  | { readonly kind: "reset" };
+
+/**
  * Step 5 of a confirmation, holding the user's row first and the link's
  * second, as a removal and the worker's job take them. Checks step 3
  * again, **and that the row's hash is still `tokenHash`** (a job that
@@ -575,11 +588,12 @@ export function useLink(
   app: Database,
   tenantId: string,
   tokenId: string,
-  kind: LinkKind,
+  link: LinkUse,
   tokenHash: Uint8Array,
   passwordHash: string,
   now?: Date,
 ): Promise<boolean> {
+  const kind = link.kind;
   return withTenant(poolOf(app), tenantId, async (tx) => {
     const at = await stamp(tx, now);
     const whose = await tx.query<{ user_id: string }>(
@@ -604,7 +618,16 @@ export function useLink(
     // Nothing has been written yet, so going back to here leaves the link as it was.
     await tx.query("SAVEPOINT set_password");
     try {
-      await tx.query("UPDATE users SET password_hash = $2 WHERE id = $1", [userId, passwordHash]);
+      if (link.kind === "invitation") {
+        // The name the person gave with their password, in the one statement.
+        await tx.query("UPDATE users SET password_hash = $2, display_name = $3 WHERE id = $1", [
+          userId,
+          passwordHash,
+          link.displayName,
+        ]);
+      } else {
+        await tx.query("UPDATE users SET password_hash = $2 WHERE id = $1", [userId, passwordHash]);
+      }
     } catch (error) {
       const refused = error as { code?: unknown; constraint?: unknown };
       if (refused.code !== "23505" || refused.constraint !== ONE_ADDRESS) {

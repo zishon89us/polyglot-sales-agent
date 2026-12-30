@@ -564,7 +564,7 @@ describe("privileges", () => {
       },
       { t: "user_sessions", held: "UPDATE", columns: "last_used_at" },
       { t: "users", held: "INSERT", columns: "email,password_hash,role,tenant_id" },
-      { t: "users", held: "UPDATE", columns: "email,password_hash,removed_at,role" },
+      { t: "users", held: "UPDATE", columns: "display_name,email,password_hash,removed_at,role" },
     ]);
     // What the cross-tenant role may read of the same three (migration 0022): whose
     // tenant an address, a session or a link is, before a tenant is known. Never a

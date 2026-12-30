@@ -52,6 +52,7 @@ function userBody(user: TenantUser): Record<string, unknown> {
     email: user.email,
     role: user.role,
     status: user.status,
+    display_name: user.displayName,
     ...(user.status === "invited"
       ? { invitation_expires_at: user.invitationExpiresAt?.toISOString() ?? null }
       : {}),
