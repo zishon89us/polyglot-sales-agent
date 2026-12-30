@@ -187,7 +187,8 @@ A dash means the event cannot occur in that state.
 The table above is the design of M2. What staff do to a handover was
 designed again when it was built (`notes/m4-u11-handover-with-staff.md`)
 and is in the database now, with no route to it yet. **It rests on
-decisions row 78, which the maintainer has not answered.** Where it
+decisions row 78, which the maintainer answered on 2026-12-30: as
+built.** Where it
 adds to the table or differs from it:
 
 | Event | `waiting` or `in-progress`, unheld | Held by the asker | Held by another |

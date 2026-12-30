@@ -3,8 +3,9 @@
 Status: **proposed, revised after its design review**, 2026-12-28. The
 review is `docs/reviews/2026-12-28-design-m4-u11-handover-with-staff.md`;
 it found three rules that could not be built as first written, and
-section 11 answers each finding. Section 9 lists what the maintainer
-has not said yes to. **Built so far** (section 10, 1, in part): the columns, their checks
+section 11 answers each finding. **The maintainer answered section 9 on 2026-12-30:** every choice as
+proposed, but (g): users get a display name they set themselves, and
+the holder's name is shown (rows 67, 68, 70 and 78 of the decisions). **Built so far** (section 10, 1, in part): the columns, their checks
 and what a session's end does; the take (A1 to A4), what the customer
 is told (A9), the 24 hours with a hold (A13, 2 and 3) and the tool of
 a turn in flight (A15); the release, the hand-back and the turn count
@@ -40,9 +41,9 @@ section 2; decisions rows 53, 55, 67, 68 and 70; issues #80, #90, #138,
 - **The hold was never in the handover machine** (#180). This note
   puts it there (section 4), and where the API's design and the
   machine disagreed, says which gives way.
-- **Three rows of the decisions the maintainer has not answered bear
-  on this unit** (67, 68, 70). The note builds on their proposals and
-  marks where.
+- **Three rows of the decisions bore on this unit unanswered when it
+  was written** (67, 68, 70). The note built on their proposals and
+  marks where; all three were answered on 2026-12-30.
 - **M3's 24-hour detachment stays** until U12 takes it out, **but not
   for a handover that is held** (A13; section 9, i). So does the rule
   that a detached handover over 14 days old is closed only when a
@@ -140,8 +141,9 @@ builds three and changes what two answer.
 `openapi.yaml`, shared with `listHandovers` and `closeHandover`, with
 one change: **`held_by_user_id` is taken out and `held` put in,**
 `"you" | "another" | "nobody"`, computed as in force (D4). No user's
-identifier or address is answered (row 68 is not answered, and users
-have no name). `conversation_id` is the contact's conversation, read
+identifier or address is answered. Row 68 was answered on 2026-12-30:
+users get a display name, and when they have one the holder's name is
+answered beside `held` (`m4-u11b-display-name.md`). `conversation_id` is the contact's conversation, read
 through the contact, since `handovers` has no such column. `overdue`
 is `false` until U16 builds the clock, and the schema says so.
 
@@ -233,6 +235,10 @@ case, and the forgery check of every changing route.
   called from a real send (U14); the emails; the clock; a screen.
 
 ## 9. For the maintainer
+
+**Answered 2026-12-30:** (a) to (f) and (h) to (k) as the note
+proposes. (g): not "you, another or nobody" for good; users get a
+display name, designed in `m4-u11b-display-name.md`.
 
 | # | The note proposes | Otherwise |
 | --- | --- | --- |
