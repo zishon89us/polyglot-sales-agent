@@ -3,7 +3,8 @@
 Reviewer: an independent subagent that did not write the change, on
 2026-12-30, in a copy of the repository; it ran the test files of the
 change, four mutants, and the rule on inputs of its own. Its report is
-below, unedited. The author's response follows it, and then the narrow
+below, unedited but for two invisible joiners in its first row, which
+are written as their escapes: the documents' check refuses a raw one. The author's response follows it, and then the narrow
 review of the High finding's fix.
 
 ---
@@ -18,7 +19,7 @@ Tests run in `/tmp/review-j`, one vitest at a time: core + db display-name 67/67
 
 | Id | Severity | Where | What is wrong | Evidence | Fix |
 | --- | --- | --- | --- | --- | --- |
-| K1 | **High** | `packages/core/src/display-name.ts:49-64, 73` | A joiner inside a reserved word passes step 7, and the stored name renders as the interface's own words. The joiner exception allows U+200C/U+200D between any two non-space characters, Latin included, and the reserved-word comparison is on the string with the joiner still in it. | `displayName("y\u200Dou")` → stored `79 200d 6f 75`. `"yo\u200Cu"` and `"anoth\u200Der user"` are also accepted. `"another\u200C user"` is refused, only because the joiner is beside a space. No row in `display-name.cases.ts` covers this. T67 in `threat-model.md` claims the dashboard's own words "cannot be a name". | Allow a joiner only after a character of a script that needs it (Arabic, Devanagari, Bengali and the like, by `\p{Script_Extensions=…}`), and/or strip joiners before the reserved-word comparison. Add refused cases `y‍ou` and `anoth‍er user`. |
+| K1 | **High** | `packages/core/src/display-name.ts:49-64, 73` | A joiner inside a reserved word passes step 7, and the stored name renders as the interface's own words. The joiner exception allows U+200C/U+200D between any two non-space characters, Latin included, and the reserved-word comparison is on the string with the joiner still in it. | `displayName("y\u200Dou")` → stored `79 200d 6f 75`. `"yo\u200Cu"` and `"anoth\u200Der user"` are also accepted. `"another\u200C user"` is refused, only because the joiner is beside a space. No row in `display-name.cases.ts` covers this. T67 in `threat-model.md` claims the dashboard's own words "cannot be a name". | Allow a joiner only after a character of a script that needs it (Arabic, Devanagari, Bengali and the like, by `\p{Script_Extensions=…}`), and/or strip joiners before the reserved-word comparison. Add refused cases `y\u200Dou` and `anoth\u200Der user`. |
 | K2 | Medium | `display-name.ts:73` | Step 7 is an exact match after lowercasing, so cross-script look-alikes and near forms of the reserved words pass. By the letter of the High definition the Cyrillic case also "shows as the interface's own words"; I rate it Medium because the note claims only NFKC folding, but the maintainer may read it as High. | Accepted: `"y\u043Eu"` (Cyrillic o), `"you\u0301"` (→ `yoú`), `"You!"`, `"(you)"`, `"you."`. | At least compare with marks and punctuation stripped. For confusables, either refuse mixed-script names or state the residual in T67. |
 | K3 | Medium | `display-name.ts:32, 68-72` | A name can be nearly blank or padded with visible blanks. U+2800 (braille blank) is neither White_Space nor default-ignorable, so it is not collapsed, trimmed or refused, and one tiny modifier letter satisfies `\p{L}`. Step 2's stated purpose is that a name must not blank its line. | Accepted: `"\u02BC" + "\u2800"×59` (one apostrophe-like letter and 59 blanks), `"\u2800\u2800Sara"` (leading blanks kept), `"a\u{1D159}"`, `"a\u{16FE4}"`. | Refuse U+2800, U+1D159, U+16FE4 and similar blank symbols explicitly. Consider requiring a letter of `\p{Lu}\p{Ll}\p{Lt}\p{Lo}`, since `\p{Lm}` alone is not a name. |
 | K4 | Medium | `display-name.ts` (no step) | Combining marks are unlimited and may lead the name. A stack of marks overflows into neighbouring rows; a leading mark attaches to whatever the interface prints before the name. | Accepted: `"a" + "\u0301"×59` (stored as `á` + 58 marks), `"S" + (U+0489 U+0308 U+0336)×19`, `"a\u20DD"`. `"\u0301Sara"` is stored starting with U+0301. `"\u00A8b"` becomes space + U+0308 under NFKC, the space is trimmed, and `308 62` is stored. | Refuse a name whose first code point is `\p{M}`; cap consecutive `\p{M}` (about 4); refuse `\p{Me}`. Add cases. |
@@ -92,3 +93,53 @@ Of the review's "not checked": the sign-in journey was run in a browser
 by the author, 21 of 21, with the name refused and then accepted. How a
 name renders in text of two directions is for the screens that show
 one.
+
+---
+
+# Part B: the narrow review of K1's fix
+
+By a second independent subagent, which ran the corrected rule on
+inputs of its own. Unedited. No High finding; its four lesser findings
+are not acted on.
+
+# Narrow check of K1 fix (`/tmp/review-k/display-name.ts`)
+
+**K1: fixed.** No High finding. `vitest run display-name.test.ts`: 78/78 pass.
+
+## 1. K1 inputs
+All refused: `y\u200Dou`, `yo\u200Cu`, `anoth\u200Der user`, `a removed\u200D user`, `a remov\u200Ced user`, `no\u200Dbody`. A joiner after Latin (`Sa\u200Dra`), a digit (`1\u200C2a`), Cyrillic and Greek is also refused, as are leading, trailing and doubled joiners.
+
+## 2. Can a reserved word still render exactly?
+None found.
+- **(a) Shared-script character before a joiner.** I ran every code point matching `JOINS` as `"yo" + X + ZWJ + "u"`.
+  - Punctuation, symbols and marks (danda U+0964/5, U+060C, U+061F, U+0951/2, U+064B, U+1CD0) are stripped by the comparison and refused.
+  - What is accepted keeps a visible extra character: letters, digits (U+0660, U+0966, U+09E6), tatweel U+0640 (stored `79 6f 640 200d 75`), and the modifier letters U+02BC, U+06E5/6, U+08C9, U+0971, U+10EC5.
+  - The only invisible `JOINS` character is U+061C, which is refused.
+- **(b) Invisibles.** All 29 tried are refused, including U+034F, U+17B4/5, U+115F, U+1160, U+3164, U+2060, U+FE0F, U+E0001, U+180E, U+00AD, U+061C, U+200B, U+200E and U+2800. A scan of all code points as `"yo" + X + "u"` found none stored as `you` in any case.
+- **(c) Spaces.** NBSP, U+2009, U+3000, U+202F, U+1680, tab and newline inside "another user" are all refused.
+- **(d) Case and width.** `ＹＯＵ`, `ｙｏｕ`, circled and mathematical forms, `yoú`, `You!`, `(you)`, `y.o.u` and `another uſer` are refused. `Yoυ` (Greek) and `yоu` (Cyrillic) are accepted, the stated residual.
+
+## 3. Names that must pass
+Accepted:
+- `می\u200Cنا`, `علی\u200Cرضا`, and ZWNJ after an Arabic letter that carries a vowel mark
+- Bengali `র\u200D্য` (stored `9b0 200d 9cd 9af`)
+- Devanagari `क्\u200Dष` and `क्\u200Cष` (joiner after virama U+094D)
+- a joiner after Bengali virama U+09CD: `ক্\u200Dত`, `উত্\u200Dপল`
+
+## 4. Marks rule
+No ordinary name refused across about 30 tried. That covers Hindi with nukta, vowel sign and anusvara or candrabindu; Bengali য়/ড় (decomposed by NFKC) with o-kar and candrabindu; Arabic with shadda, vowel and dagger alef, including fully vowelled names; decomposed Vietnamese; Thai; and Hebrew. A leading mark is refused.
+
+## New findings
+| Id | Severity | What |
+| --- | --- | --- |
+| N1 | Low | U+02BC (drawn like an apostrophe) is a letter, so it is not stripped: `youʼ` and `nobodyʼ` are accepted while `you'` is refused. It is visible, so not an exact rendering. Same class as the K2 residual, as are `anotheʀ user` and `you1`. |
+| N2 | Low | The old Bengali spelling of khanda-ta at the end of a name (`সত্\u200D`, ta + virama + ZWJ) is refused because a joiner may not come last. The modern U+09CE form (`শরৎ`, `উৎপল`) is accepted. This predates the fix. |
+| N3 | Low | The cap of four marks is counted after NFKC, so `a` plus five marks passes (the first composes to `á`), while `x` plus five is refused. |
+| N4 | Info | Joiners are refused for Sinhala, Malayalam, Kannada, Telugu, Tamil, Gujarati, Gurmukhi and emoji sequences. This is consistent with the three-script rule. |
+
+## Not checked
+- Actual font rendering: whether tatweel or a modifier letter between Latin letters is visible in the dashboard's font.
+- Cross-script look-alikes beyond the two tried.
+- A joiner after an Arabic, Devanagari or Bengali character inside an otherwise Latin non-reserved name (K10's leftover).
+- The database check, the API and the dashboard.
+- `display-name.cases.ts` by my own loop: my loop read the label instead of the typed value, so I rely on vitest for it.
