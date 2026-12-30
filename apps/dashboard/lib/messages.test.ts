@@ -2,7 +2,14 @@
 // and each figure in a sentence against the constant it copies: the
 // dashboard may not import the package that holds them, a test may.
 
-import { DISPLAY_NAME_MAX, LINK_LIFETIME_MS, LOCKOUT, PASSWORD } from "@polyglot-sales-agent/core";
+import {
+  DISPLAY_NAME_CHANGES_PER_DAY,
+  DISPLAY_NAME_MAX,
+  DISPLAY_NAME_RESERVED,
+  LINK_LIFETIME_MS,
+  LOCKOUT,
+  PASSWORD,
+} from "@polyglot-sales-agent/core";
 import { describe, expect, test } from "vitest";
 import type { Answer } from "./api.ts";
 import {
@@ -11,8 +18,13 @@ import {
   FIGURES,
   GENERIC,
   messageFor,
+  NAME_ASKED,
+  NAME_FIGURES,
   NAME_REFUSED,
   NAME_RULE,
+  NAME_SAVED,
+  NAME_SHOWN,
+  NAME_UNSURE,
   NOT_COMPLETE,
   OUT_OF_DATE,
   PASSWORD_RULE,
@@ -46,6 +58,59 @@ describe("a name refused on the invitation's page (design note m4-u11b)", () => 
     // The sentences say the figure the rule has.
     expect(NAME_REFUSED).toContain(`${DISPLAY_NAME_MAX} characters`);
     expect(NAME_RULE).toContain(`${DISPLAY_NAME_MAX} characters`);
+  });
+});
+
+describe("a change of one's own name, on the page that says who is signed in (m4-u11b)", () => {
+  test("refused by the rule: the name's sentence at the name's field, whatever the code or the fields say", () => {
+    for (const given of [
+      answer(422, "validation-failed", ["display_name"]),
+      answer(422, "validation-failed"),
+      answer(422),
+    ]) {
+      expect(messageFor("name", given, true)).toEqual({
+        text: NAME_REFUSED,
+        field: "display_name",
+        links: [],
+      });
+    }
+  });
+
+  test("429 is said in one sentence that is true of the name's own limit and of the session's general one, with the wait the API gave", () => {
+    // The API answers both with the same code; the page cannot tell them apart.
+    expect(messageFor("name", answer(429, "rate-limited", [], 3600), true)).toEqual({
+      text: "Too many requests, or 5 changes of your name in 24 hours. Try again in 60 minutes.",
+      links: [],
+    });
+    expect(messageFor("name", answer(429, "rate-limited", [], 20), true).text).toMatch(
+      /Try again in 1 minute\.$/,
+    );
+    expect(messageFor("name", answer(429, "rate-limited"), true).text).toMatch(
+      /Try again later\.$/,
+    );
+    expect(NAME_FIGURES.changes).toBe(DISPLAY_NAME_CHANGES_PER_DAY);
+    expect(NAME_FIGURES.hours).toBe(24);
+  });
+
+  test("no answer says the name may not have been saved; a session that is not this page's says the page was out of date; the service busy says so; anything else is the generic sentence", () => {
+    expect(messageFor("name", answer(0), true)).toEqual({ text: NAME_UNSURE, links: [] });
+    expect(messageFor("name", answer(403, "csrf-failed"), true).text).toBe(OUT_OF_DATE);
+    expect(messageFor("name", answer(503, "busy"), true).text).toBe(BUSY);
+    for (const given of [answer(400, "malformed"), answer(503, "unavailable"), answer(500)]) {
+      expect(messageFor("name", given, true)).toEqual(messageFor("session", given, true));
+    }
+    // No sentence about a name is an answer on another page.
+    for (const page of PAGES) {
+      expect(messageFor(page, answer(0), true).text).not.toBe(NAME_UNSURE);
+    }
+  });
+
+  test("the words for somebody with no name are the words nobody may take as a name; the sentences do not say more than is built", () => {
+    expect(DISPLAY_NAME_RESERVED).toContain("another user");
+    expect(NAME_ASKED).toContain('will see you as "another user"');
+    // Nothing shows a colleague's name to an agent yet: "will", not "see".
+    expect(NAME_SHOWN).toBe("Your colleagues here will see you as");
+    expect(NAME_SAVED).toBe("Your name is saved.");
   });
 });
 

@@ -33,6 +33,7 @@ vi.mock("./use-session.ts", () => ({
         : { state: answered.state },
     asks: 1,
     ask: async () => undefined,
+    put: () => undefined,
     ended: () => false,
   }),
 }));
@@ -50,6 +51,8 @@ const FORMS = {
   reset: () => <LinkForm kind="reset" />,
   invitation: () => <LinkForm kind="invitation" />,
   password: () => <PasswordForm />,
+  // The page that says who is signed in holds one form, the name's (m4-u11b).
+  name: () => <Home />,
 };
 const tags = (markup: string, tag: string): string[] =>
   markup.match(new RegExp(`<${tag}\\b[^>]*>`, "g")) ?? [];
@@ -99,7 +102,8 @@ describe.each(Object.entries(FORMS))("the %s form, before any effect has run", (
       );
     }
     const passwords = inputs.filter((input) => attribute(input, "type") === "password");
-    expect(passwords.length).toBeGreaterThan(name === "forgot" ? -1 : 0);
+    const plain = name === "forgot" || name === "name";
+    expect(passwords.length).toBeGreaterThan(plain ? -1 : 0);
     for (const input of passwords) {
       expect(input).toMatch(/\sspellCheck="false"/i);
       expect(input).toMatch(/\sautoCapitalize="none"/i);
@@ -107,7 +111,7 @@ describe.each(Object.entries(FORMS))("the %s form, before any effect has run", (
     }
     // Nothing is shown as typed before anybody asked.
     expect(inputs.filter((input) => attribute(input, "type") === "checkbox")).toHaveLength(
-      name === "forgot" ? 0 : 1,
+      plain ? 0 : 1,
     );
     expect(markup).not.toMatch(/<input[^>]*type="checkbox"[^>]*\schecked/);
   });
@@ -178,12 +182,15 @@ describe("the page that says who is signed in", () => {
       "submit",
       "button",
     ]);
+    // R10: before the form's own effect has run its button is disabled; signing out is no form's.
+    expect(tags(markup, "button")[0]).toMatch(/\sdisabled=""/);
+    expect(tags(markup, "button")[1]).not.toMatch(/\sdisabled=""/);
   });
 
   test("m4-u11b, N4: somebody with no name is told what colleagues see and asked for one; the field is empty, named, and described by the rule", () => {
     const markup = renderToStaticMarkup(<Home />);
     expect(markup).toContain(
-      '<p data-fact="no-name">You have not given a name yet. Until you do, your colleagues here see you as &quot;another user&quot;.</p>',
+      '<p data-fact="no-name">You have not given a name yet. Until you do, your colleagues here will see you as &quot;another user&quot;.</p>',
     );
     expect(markup).not.toContain('data-fact="name"');
     expect(markup).toContain('<label for="field-display_name">Your name</label>');
@@ -202,7 +209,7 @@ describe("the page that says who is signed in", () => {
       answered.name = "<b>Sara</b> Khan";
       const markup = renderToStaticMarkup(<Home />);
       expect(markup).toContain(
-        '<p data-fact="name">Your colleagues here see you as <span class="untrusted-text" dir="auto">&lt;b&gt;Sara&lt;/b&gt; Khan</span>.</p>',
+        '<p data-fact="name">Your colleagues here will see you as <span class="untrusted-text" dir="auto">&lt;b&gt;Sara&lt;/b&gt; Khan</span>.</p>',
       );
       expect(markup).not.toContain("<b>Sara");
       expect(markup).not.toContain('data-fact="no-name"');

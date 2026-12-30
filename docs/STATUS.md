@@ -1564,12 +1564,16 @@ M0 Inception met its exit criteria on 2026-11-16; see
 - **A signed-in user can see and change their own display name, and
   an owner sees names in the list of users** (design note M4 U11b,
   section 10, 2). The home page says the stored name, or that none is
-  given and that colleagues see "another user" meanwhile, and takes a
-  new one; the API decides what a name may be and the page shows what
-  it stored. **Found by this: the signed-in page misses NFR-P4.** Its
+  given and that colleagues will see "another user" meanwhile, and
+  takes a new one; the API decides what a name may be and the page
+  shows what it stored. The form is a form like the others (R10: its
+  button is disabled until its script runs). What it says for each
+  answer is chosen by `messageFor` and tested there; what it does
+  with a session that ended (401) is the other forms' code and has no
+  test of its own for this form. **Found by this: the signed-in page misses NFR-P4.** Its
   content arrives a little after 3 seconds on the slow line (3,056 ms,
   worst of five, on the test machine); until now the measure saw only
-  the heading, at about 1.2 seconds, because the content was smaller
+  the heading, at about 1.3 seconds, because the content was smaller
   than it. The case now records the time and does not hold it; the
   fix is the same as the setup page's (#451). **Not built:** anything
   that shows a colleague's name to an agent (with U13 and U14); the

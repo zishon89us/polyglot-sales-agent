@@ -1,8 +1,8 @@
 "use client";
 
 // The page somebody lands on once signed in (design note m4-u7, section
-// 4). It says who is signed in and nothing else: the first screen of the
-// product is not built yet.
+// 4). It says who is signed in, and holds the form for the person's own
+// name (m4-u11b): the first screen of the product is not built yet.
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -18,7 +18,7 @@ import { useSession } from "./use-session.ts";
 
 export function Home() {
   const router = useRouter();
-  const { who, asks, ask, ended } = useSession();
+  const { who, asks, ask, put, ended } = useSession();
   const notice = useNotice();
   const [leaving, setLeaving] = useState(false);
 
@@ -68,7 +68,7 @@ export function Home() {
         <UntrustedText text={who.session.role} />
         ).
       </p>
-      <NameForm session={who.session} notice={notice} onSaved={ask} ended={ended} />
+      <NameForm session={who.session} notice={notice} onSaved={put} again={ask} ended={ended} />
       <p>
         <Link href="/setup">Set up your business</Link>
       </p>

@@ -29,7 +29,7 @@ import {
   GENERIC,
   NAME_REFUSED,
   NAME_SAVED,
-  NAME_TOO_OFTEN,
+  NAME_UNSURE,
   NO_SCRIPT,
   NOT_COMPLETE,
   OUT_OF_DATE,
@@ -404,53 +404,91 @@ describe("signing in and out", () => {
     expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("H1");
   });
 
-  test("J22 (m4-u11b): the page that says who is signed in shows the name given at the invitation as the API stored it; a name the API refuses is said at its field; a good one is saved and shown; past the limit the page says so", async () => {
+  test("J22 (m4-u11b): the page that says who is signed in shows the name given at the invitation as the API stored it; a name the API refuses is said at its field; a good one is sent as typed, saved and shown; a session that is not the page's, no answer, and the limit are each said", async () => {
     await signedIn(page);
+    await ready(page);
+    const NAME = '[data-fact="name"]';
+    const shows = (name: string) => `Your colleagues here will see you as ${name}.`;
+    const sent = () => requests.filter((one) => one.url.endsWith("/api/v1/session/display-name"));
+    const asked = () => requests.filter((one) => one.url.endsWith("/api/v1/session")).length;
     // J1 typed "  Noor   Ali ": the API tidied it, and the page shows what is stored.
-    expect(await page.textContent('[data-fact="name"]')).toBe(
-      "Your colleagues here see you as Noor Ali.",
-    );
+    expect(await page.textContent(NAME)).toBe(shows("Noor Ali"));
     expect(await field(page, "display_name").inputValue()).toBe("");
 
     await field(page, "display_name").fill("noor@example.com");
     await page.keyboard.press("Enter");
     await expect.poll(() => notice(page).textContent()).toBe(NAME_REFUSED);
+    // Said where the person is: focus stays in the field, and the sentence is an alert.
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe("field-display_name");
+    expect(await notice(page).getAttribute("role")).toBe("alert");
     expect(await field(page, "display_name").getAttribute("aria-invalid")).toBe("true");
     expect(await field(page, "display_name").getAttribute("aria-describedby")).toBe(
       "hint-display_name notice",
     );
     // What was typed is kept, and the stored name is as it was.
     expect(await field(page, "display_name").inputValue()).toBe("noor@example.com");
-    expect(await page.textContent('[data-fact="name"]')).toContain("Noor Ali.");
+    expect(await page.textContent(NAME)).toBe(shows("Noor Ali"));
 
-    await field(page, "display_name").fill("Noor  A. Ali");
+    await field(page, "display_name").fill("  Noor  A. Ali ");
+    const before = asked();
     await page.keyboard.press("Enter");
     await page.waitForSelector('#notice[data-kind="done"]');
     expect(await notice(page).textContent()).toBe(NAME_SAVED);
-    expect(await page.textContent('[data-fact="name"]')).toBe(
-      "Your colleagues here see you as Noor A. Ali.",
-    );
+    await page.waitForFunction(() => document.activeElement?.id === "notice");
+    // Sent as typed: the page tidies nothing, and shows what the API stored.
+    expect(JSON.parse(sent().at(-1)?.body ?? "{}")).toEqual({ display_name: "  Noor  A. Ali " });
+    expect(await page.textContent(NAME)).toBe(shows("Noor A. Ali"));
+    // From the change's own answer: nobody was asked who is signed in.
+    expect(asked()).toBe(before);
     expect(await field(page, "display_name").inputValue()).toBe("");
     expect(await field(page, "display_name").getAttribute("aria-invalid")).toBeNull();
     // Loaded afresh: the name is the API's, not the page's memory of it.
     await page.reload();
     await signedIn(page);
-    expect(await page.textContent('[data-fact="name"]')).toContain("Noor A. Ali.");
+    await ready(page);
+    expect(await page.textContent(NAME)).toBe(shows("Noor A. Ali"));
 
-    // The limit, which the run cannot meet without five more changes: given in the API's place.
-    const many = async (route: Route) =>
-      route.fulfill({
-        status: 429,
-        contentType: "application/problem+json",
-        headers: { "retry-after": "3600" },
-        body: JSON.stringify({ status: 429, code: "rate-limited" }),
-      });
-    await page.route("**/api/v1/session/display-name", many);
+    // The answers the run cannot reach otherwise, given in the API's place.
+    const address = "**/api/v1/session/display-name";
+    const problem =
+      (status: number, code: string, headers: Record<string, string> = {}) =>
+      async (route: Route) =>
+        route.fulfill({
+          status,
+          contentType: "application/problem+json",
+          headers,
+          body: JSON.stringify({ status, code }),
+        });
+    // R8: the session is not the one this page knew. The page asks who is signed in, then says so.
+    const stale = problem(403, "csrf-failed");
+    await page.route(address, stale);
+    const asks = asked();
     await field(page, "display_name").fill("Noor");
     await page.keyboard.press("Enter");
-    await expect.poll(() => notice(page).textContent()).toBe(NAME_TOO_OFTEN);
-    await page.unroute("**/api/v1/session/display-name", many);
-    expect(await page.textContent('[data-fact="name"]')).toContain("Noor A. Ali.");
+    await expect.poll(() => notice(page).textContent()).toBe(OUT_OF_DATE);
+    expect(asked()).toBe(asks + 1);
+    await page.unroute(address, stale);
+
+    // No answer: the name may be stored. The page asks, shows what is held, and says it is unsure.
+    const lost = async (route: Route) => route.abort();
+    await page.route(address, lost);
+    await field(page, "display_name").fill("Noor");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => notice(page).textContent()).toBe(NAME_UNSURE);
+    expect(asked()).toBe(asks + 2);
+    expect(await page.textContent(NAME)).toBe(shows("Noor A. Ali"));
+    await page.unroute(address, lost);
+
+    // A 429, which is the name's own limit or the session's general one: one sentence true of both.
+    const many = problem(429, "rate-limited", { "retry-after": "3600" });
+    await page.route(address, many);
+    await field(page, "display_name").fill("Noor");
+    await page.keyboard.press("Enter");
+    await expect
+      .poll(() => notice(page).textContent())
+      .toBe("Too many requests, or 5 changes of your name in 24 hours. Try again in 60 minutes.");
+    await page.unroute(address, many);
+    expect(await page.textContent(NAME)).toBe(shows("Noor A. Ali"));
     expect(page.url()).toBe(`${origin}/`);
   });
 
@@ -1031,8 +1069,12 @@ describe("every page: accessibility, a narrow screen, and speed", () => {
     // heading at about 1.2 seconds was the largest paint and the case
     // passed without the page's content being counted. The form's text
     // is larger: the measure now sees when the content arrives, a
-    // little after 3 seconds. The bound here only catches a page that
-    // never settles; the fix is #451's, the server sending the content.
+    // little after 3 seconds. The bound here holds only that the
+    // largest paint is not later than twice the limit. Nothing holds
+    // which element it is: on a machine whose fonts make the heading
+    // the larger, the figure is the heading's again, and the line
+    // printed above says which element was measured. The fix is
+    // #451's, the server sending the content.
     expect(home.paint).toBeLessThanOrEqual(6_000);
   }, 180_000);
 });
