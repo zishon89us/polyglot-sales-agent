@@ -1553,6 +1553,13 @@ M0 Inception met its exit criteria on 2026-11-16; see
   browser case exists. The token is an argument of one call and is
   put in that request's body; the file keeps and returns nothing of
   it.
+- **A staff user's display name is designed**
+  (`design/notes/m4-u11b-display-name.md`; decisions row 68's answer).
+  A user sets their own: when accepting an invitation, and later. It
+  is shown to colleagues of the same business, never to a customer,
+  the model or a log, and an agent is still never shown a colleague's
+  address. Seven choices within that are decisions row 79, **not
+  answered**. **No code.**
 - **The maintainer answered the handover's decisions on 2026-12-30**
   (rows 67, 68, 70 and 78): everything as built, and the routes with
   unit U14. One answer is new work: **users get a display name they
