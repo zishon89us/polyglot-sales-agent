@@ -1558,7 +1558,12 @@ M0 Inception met its exit criteria on 2026-11-16; see
   A user sets their own: when accepting an invitation, and later. It
   is shown to colleagues of the same business, never to a customer,
   the model or a log, and an agent is still never shown a colleague's
-  address. Seven choices within that are decisions row 79, **not
+  address. **Its design review found two things that would have
+  stopped invitations being accepted** (a route that does not exist,
+  and a split of the work that left the invitation page refused by
+  the API); the note is revised. It says first that a typed name is
+  checked against nobody and can be used to pass for a colleague, and
+  what limits that. Nine choices are decisions row 79, **not
   answered**. **No code.**
 - **The maintainer answered the handover's decisions on 2026-12-30**
   (rows 67, 68, 70 and 78): everything as built, and the routes with
