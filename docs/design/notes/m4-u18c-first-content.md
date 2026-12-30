@@ -12,10 +12,11 @@ Nothing is built, and **nothing is to be built
 until section 9's measurement is done.**
 
 Why: issue #451. NFR-P4 asks that each main screen's largest paint
-come within 3 seconds on a slow line and a slow processor. Two pages
-miss it: the setup page (about 3.3 seconds in CI) and, found on
-2026-12-31, the page somebody lands on once signed in (3,056 ms on the
-test machine). On 2026-12-30 the maintainer chose the fix: **the
+come within 3 seconds on a slow line and a slow processor. No page
+behind the sign-in is known to meet it. Found on 2026-12-28 and
+2026-12-31, worst of five in CI: the setup page 3,356 ms, the users
+page 3,360 ms, and the page somebody lands on once signed in 2,716 ms
+(3,056 ms on the slower test machine). On 2026-12-30 the maintainer chose the fix: **the
 server sends the content.** This note says how, and what that changes
 in rules the dashboard has held since M4 U6.
 
@@ -75,11 +76,17 @@ in rules the dashboard has held since M4 U6.
   landing page is shown by the router, not loaded as a document, and
   S1 leaves the router's requests alone. A typed address, a bookmark
   and a reload gain. NFR-P4 is measured on a document's load.
-- **It covers two pages.** The users page holds NFR-P4 today by a
-  small margin, and holds it only because its list is smaller than
-  its heading: the same thing that hid the landing page's miss
-  (section 8, d). The inbox of U13 and U14 is not built; it will
-  need whatever is chosen here.
+- **It is written for two pages and must cover three.** When this
+  note was first written the users page held NFR-P4, and held it only
+  because its list was smaller than a heading. With names in the list
+  it misses (#463). Section 8's d is changed: the users page takes
+  its first content the same way, by a row in S1's file and the
+  fields of `GET /users` in S5's list, **which puts every user's
+  address and name of a business into an owner's document.** Its
+  steps, forms and tests are not written out here; they are the setup
+  page's, part for part, and are written before its pull request. The
+  inbox of U13 and U14 is not built; it will need whatever is chosen
+  here.
 - **A person not signed in gains nothing,** and is sent to the
   sign-in page by the browser as today.
 
@@ -284,7 +291,7 @@ Besides those named in section 5:
 | a | The forgery token stays out of the document; a page is read at once and used when the browser has asked what it asks today (S5, S14) | The token and everything else in the document, and the page live at once: fewer requests, a page usable sooner, a secret in every page, and the browser's own answers no longer what the page rests on |
 | b | The dashboard's own server asks the API, by the forwarder's rules and limits, and hands the answers over (S6). **Its cost: the whole document waits for the API** | The framework's server components ask the API themselves. The framework could then send the heading and the scripts first and the content when the API answers, so nothing is later than today. Its cost: a second place, inside the framework's bundle, that holds cookies and talks to the API, outside F10's limits and the forwarder's tests |
 | c | One second for the first requests (S8) | Longer: a slow API holds every page. None: a page waits as long as forwarding does, 30 seconds |
-| d | `/` and `/setup` only | `/users` too, now: it holds NFR-P4 today, and its list grows with the business |
+| d | **Changed on 2026-12-31:** `/`, `/setup` and `/users`. The users page misses NFR-P4 since its list shows names | `/` and `/setup` only, as first proposed, and the users page left missing |
 | e | Somebody not signed in gets today's page and is moved by the browser | The server answers a redirect to the sign-in page: faster for them, and a second place that decides who is signed in |
 | f | **Open until measured.** This design | **The smaller fix:** keep every rule, and stop waiting. The browser asks `GET /session` as soon as the document is read, from a small script carrying the nonce, not after the app's code has loaded and run; and on `/setup` it asks for the tenant and the channel at the same moment, not after the session's answer. Nothing of a person is in a document; the server makes no request of its own; none of section 5 arises. The script holds the answers, the token among them, until the app takes them: one more place than R6 names today. **It makes a page usable sooner than today; this design makes it readable sooner and usable no sooner.** **Whether it meets 3 seconds is not known.** On the slow line each trip costs at least 562.5 ms; the pages miss by 56 ms and about 300 ms; the reviewer's estimate, not measured, is that it would pass with thin margins. Against it: pages grow, and the inbox will show more than either page |
 
@@ -292,7 +299,7 @@ Besides those named in section 5:
 
 0. **The measurement, in a branch that is not merged.** Three things
    are built roughly and thrown away: (i) a page's server component
-   reading a header the server set (S6's open question); (ii) the two
+   reading a header the server set (S6's open question); (ii) the three
    documents holding fixed content of the pages' real size, with no
    request from the server to the API, the not-live sentence in
    them, and the browser asking what it asks today and the page going
@@ -315,7 +322,11 @@ Besides those named in section 5:
    does not need `/setup` (a to e, f for a name, g to m) and section
    7's. The landing page's case holds 3 seconds again.
 2. **The setup page,** with f, g, j, l and m for its forms, and the
-   setup case holding 3 seconds. #451 closes.
+   setup case holding 3 seconds.
+2a. **The users page,** its rules written out first as an addition to
+   this note, with the same tests; an agent's document holds no list,
+   as an agent's page shows none. Its case holds 3 seconds. #451
+   closes.
 3. **With U13 and U14:** the inbox takes its first content the same
    way, by a row in S1's file.
 

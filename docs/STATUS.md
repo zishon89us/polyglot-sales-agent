@@ -1564,8 +1564,9 @@ M0 Inception met its exit criteria on 2026-11-16; see
 - **How the server will send a signed-in page's first content is
   designed** (design note M4 U18c; #451; decisions row 80). The
   dashboard's server asks the API with the person's cookie before it
-  hands a document's request to the framework, for `/` and `/setup`
-  only, and the page shows the answer from the start. The forgery
+  hands a document's request to the framework, for `/`, `/setup` and
+  (not yet written out) `/users`, and the page shows the answer from
+  the start. The forgery
   token is kept out of the document, and what the server sent can be
   read and not used until the browser has asked what it asks today;
   every failure falls back to the page as it is today. The design
