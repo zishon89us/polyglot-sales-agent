@@ -181,11 +181,12 @@ describe("the holder is removed (A12; US-D7, 4)", () => {
     // The conversation's row is held by a third party, so the take waits
     // there, with its own user's row already taken for share.
     const blocker = await database.administrator();
+    const started: Promise<unknown>[] = [];
     try {
       await blocker.query("BEGIN");
       await blocker.query("SELECT 1 FROM conversations WHERE id = $1 FOR UPDATE", [conversation]);
       const waiting = async (count: number) => {
-        for (let tries = 0; tries < 200; tries += 1) {
+        for (let tries = 0; tries < 1_000; tries += 1) {
           const now = await administrator.query<{ n: number }>(
             `SELECT count(*)::int AS n FROM pg_stat_activity
              WHERE datname = current_database() AND wait_event_type = 'Lock'`,
@@ -197,16 +198,18 @@ describe("the holder is removed (A12; US-D7, 4)", () => {
         }
         throw new Error(`not ${count} waiting`);
       };
-      const taking = take(conversation);
+      started.push(take(conversation));
       await waiting(1);
-      const removing = removeUser(app, tenant, owner, holder);
+      started.push(removeUser(app, tenant, owner, holder));
       await waiting(2);
       await blocker.query("COMMIT");
-      expect(await taking).toMatchObject({ kind: "taken", made: "created" });
-      expect(await removing).toMatchObject({ kind: "removed" });
+      expect(await started[0]).toMatchObject({ kind: "taken", made: "created" });
+      expect(await started[1]).toMatchObject({ kind: "removed" });
     } finally {
       await blocker.query("ROLLBACK").catch(() => undefined);
       await blocker.end();
+      // Whatever happened above, neither call is left running into the next case.
+      await Promise.allSettled(started);
     }
     expect(await handovers()).toEqual([UNHELD]);
     expect(await ends()).toEqual([["holder-removed", owner, holder]]);

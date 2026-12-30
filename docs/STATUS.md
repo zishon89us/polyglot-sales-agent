@@ -1553,6 +1553,18 @@ M0 Inception met its exit criteria on 2026-11-16; see
   browser case exists. The token is an argument of one call and is
   put in that request's body; the file keeps and returns nothing of
   it.
+- **M4 unit U11's record is built; its routes wait for unit U14.** The
+  last two pieces: an assistant reply that was being sent when staff
+  took the conversation over, and whose send comes back to be tried
+  again, is discarded and not tried (also after a hand-back; a session
+  handed over at a limit with no staff in it keeps its retries); and a
+  test runs a take, a release, a hand-back, a customer's message and a
+  turn that ends in a handover at once on one conversation, twelve
+  times, with no failure and never two open handovers. The test lets
+  the database order them: it does not force each order. **Of the
+  plan's exit criteria for U11, every one has a test at the database;
+  none is met at a route, since none is served.** Built on decisions
+  row 78, not answered.
 - **A hold ends with its holder** (design note M4 U11, A12, D4; US-D7,
   4). Removing a user makes every handover they held unheld, still
   attached, in the removal's own transaction. So does deleting their
@@ -1579,8 +1591,7 @@ M0 Inception met its exit criteria on 2026-11-16; see
   of the session counts from the hand-back**, which is choice (d) of
   decisions row 78, not answered. Nothing sends a staff member's
   message yet, so `in-progress` and `handed-back` are reached only by
-  tests. Not built: the retry of a reply that was being sent, the
-  lock-order test, the routes.
+  tests.
 - **A staff user can take a conversation over, in the database only**
   (`takeOver`; design note M4 U11, A1 to A4, A9, A13, A15). No route
   serves it and no screen reaches it. The session is handed over for
@@ -1590,8 +1601,7 @@ M0 Inception met its exit criteria on 2026-11-16; see
   A second user is refused while the holder is signed in, and takes it
   once the holder's sessions have run out. A held handover is not
   detached by the 24 hours; a turn in flight stores no reply, sends no
-  notice of a pause and runs no tool after a takeover. **Not built:
-  the retry of a reply that was being sent.** The function does not check
+  notice of a pause and runs no tool after a takeover. The function does not check
   that the asker is signed in: the route will. Built on decisions row
   78, not answered.
 - **M4 unit U11's columns are built** (migration 0028; the item above

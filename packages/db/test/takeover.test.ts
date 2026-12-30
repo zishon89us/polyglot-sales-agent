@@ -11,10 +11,12 @@ import {
   APP_ROLE,
   applyRateLimit,
   beginTurn,
+  claimNextSend,
   type Database,
   finishTurn,
   joinHandover,
   raiseEmergency,
+  recordSend,
   runTool,
   storeInbound,
   type TurnStart,
@@ -255,6 +257,118 @@ describe("taking over a session the assistant was answering (A2)", () => {
     expect(await take(first, 2 * MINUTE)).toMatchObject({ kind: "taken", made: "already" });
     expect(await audits()).toHaveLength(1);
     expect(await handovers()).toEqual([{ state: "waiting", reasons: ["staff"], holder: first }]);
+  });
+});
+
+describe("a reply that was being sent at the take (A2)", () => {
+  const RETRY = { kind: "refused", retryable: true, code: "rate-limited" } as const;
+  /** The assistant's reply, claimed by the sending step: with the channel now. */
+  async function sending(ms: number) {
+    await answers(ms);
+    const next = await claimNextSend(app, tenant, await conversation(), at(ms + 1_000));
+    if (next.kind !== "send") {
+      throw new Error(`nothing to send: ${JSON.stringify(next)}`);
+    }
+    return next.message;
+  }
+
+  test("is not touched by the take; when its send comes back to be tried again it is discarded, and nothing is left to send", async () => {
+    await signedIn(first, 0);
+    await arrives(0);
+    const message = await sending(MINUTE);
+    await take(first, 2 * MINUTE);
+    expect((await sent()).map((row) => row.status)).toEqual(["sending"]);
+    await recordSend(app, tenant, message, RETRY, at(2 * MINUTE + 1_000));
+    expect((await sent()).map((row) => row.status)).toEqual(["discarded"]);
+    expect((await claimNextSend(app, tenant, await conversation(), at(10 * MINUTE))).kind).not.toBe(
+      "send",
+    );
+  });
+
+  test("the channel accepting it after the take: it stays sent", async () => {
+    await signedIn(first, 0);
+    await arrives(0);
+    const message = await sending(MINUTE);
+    await take(first, 2 * MINUTE);
+    await recordSend(
+      app,
+      tenant,
+      message,
+      { kind: "accepted", channelMessageId: "wamid.SENTAFTER" },
+      at(2 * MINUTE + 1_000),
+    );
+    expect((await sent()).map((row) => row.status)).toEqual(["sent"]);
+  });
+
+  test("with no take a send that comes back is tried again, as before; and so in a session handed over with no staff in it", async () => {
+    await arrives(0);
+    const message = await sending(MINUTE);
+    await recordSend(app, tenant, message, RETRY, at(2 * MINUTE));
+    expect((await sent()).map((row) => row.status)).toEqual(["pending"]);
+
+    await administrator.query("TRUNCATE messages, conversations, contacts, jobs CASCADE");
+    await arrives(0);
+    const kept = await sending(MINUTE);
+    const id = await conversation();
+    const session = await one<string>("SELECT id AS value FROM sessions");
+    await withTenant(pool, tenant, (tx) =>
+      applyHandoverTrigger(tx, {
+        tenantId: tenant,
+        conversationId: id,
+        sessionId: session,
+        reasons: ["limit"],
+        at: at(MINUTE + 2_000).toISOString(),
+        tell,
+        keepReplies: true,
+      }),
+    );
+    await recordSend(app, tenant, kept, RETRY, at(2 * MINUTE));
+    expect(
+      (await sent()).filter((row) => row.class === "assistant-reply").map((row) => row.status),
+    ).toEqual(["pending"]);
+  });
+
+  test("a reply kept at a limit, in a session staff then take: it is sent whether it waited or was being sent at the take (A4: such a take discards nothing)", async () => {
+    for (const was of ["pending", "sending"] as const) {
+      await administrator.query(
+        "TRUNCATE messages, conversations, contacts, jobs, user_sessions, audit_log CASCADE",
+      );
+      await signedIn(first, 0);
+      await arrives(0);
+      await answers(MINUTE);
+      const id = await conversation();
+      const session = await one<string>("SELECT id AS value FROM sessions");
+      const claimed =
+        was === "sending" ? await claimNextSend(app, tenant, id, at(MINUTE + 1_000)) : undefined;
+      await withTenant(pool, tenant, (tx) =>
+        applyHandoverTrigger(tx, {
+          tenantId: tenant,
+          conversationId: id,
+          sessionId: session,
+          reasons: ["limit"],
+          at: at(MINUTE + 2_000).toISOString(),
+          tell,
+          keepReplies: true,
+        }),
+      );
+      expect(await take(first, 2 * MINUTE)).toMatchObject({ kind: "taken", made: "held" });
+      if (claimed?.kind === "send") {
+        await recordSend(app, tenant, claimed.message, RETRY, at(2 * MINUTE + 1_000));
+      }
+      expect(
+        (await sent()).filter((row) => row.class === "assistant-reply").map((row) => row.status),
+        was,
+      ).toEqual(["pending"]);
+    }
+  });
+
+  test("an outcome nobody knows is left as at any handover: not discarded", async () => {
+    await signedIn(first, 0);
+    await arrives(0);
+    const message = await sending(MINUTE);
+    await take(first, 2 * MINUTE);
+    await recordSend(app, tenant, message, { kind: "unknown" }, at(2 * MINUTE + 1_000));
+    expect((await sent()).map((row) => row.status)).toEqual(["pending"]);
   });
 });
 
