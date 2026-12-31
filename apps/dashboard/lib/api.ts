@@ -46,17 +46,25 @@ async function call(
   options: { readonly body?: unknown; readonly csrfToken?: string } = {},
 ): Promise<{ readonly answer: Answer; readonly body: unknown }> {
   try {
-    const response = await fetch(path, {
-      method,
-      headers: {
-        accept: "application/json",
-        ...(options.body === undefined ? {} : { "content-type": "application/json" }),
-        ...(options.csrfToken === undefined ? {} : { [CSRF_HEADER]: options.csrfToken }),
-      },
-      ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
-      // Never from the browser's cache: an answer is about now.
-      cache: "no-store",
-    });
+    // SPIKE: an answer asked for when the document was read is used once.
+    const early = (globalThis as { __psaEarly?: Record<string, Promise<Response> | undefined> })
+      .__psaEarly;
+    const asked = method === "GET" ? early?.[path] : undefined;
+    if (early !== undefined && asked !== undefined) {
+      early[path] = undefined;
+    }
+    const response = await (asked ??
+      fetch(path, {
+        method,
+        headers: {
+          accept: "application/json",
+          ...(options.body === undefined ? {} : { "content-type": "application/json" }),
+          ...(options.csrfToken === undefined ? {} : { [CSRF_HEADER]: options.csrfToken }),
+        },
+        ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+        // Never from the browser's cache: an answer is about now.
+        cache: "no-store",
+      }));
     const body: unknown = await response.json().catch(() => undefined);
     const problem =
       typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
