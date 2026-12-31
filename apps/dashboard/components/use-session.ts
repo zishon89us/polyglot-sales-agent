@@ -22,6 +22,8 @@ export function useSession(): {
   readonly asks: number;
   /** Asks again. */
   readonly ask: () => Promise<void>;
+  /** Takes a session the API has just answered a change with: it is who is signed in now. */
+  readonly put: (session: Session) => void;
   /** What to do with a 401 from a call that needed the session: gone, to the sign-in page. */
   readonly ended: (answer: Answer) => boolean;
 } {
@@ -75,10 +77,18 @@ export function useSession(): {
     return () => window.removeEventListener("pageshow", shownAgain);
   }, [ask]);
 
+  const put = useCallback((session: Session): void => {
+    // An answer still on its way to an older question is older than this one.
+    turn.current += 1;
+    memory.keep(session);
+    setWho({ state: "in", session });
+  }, []);
+
   return {
     who,
     asks,
     ask,
+    put,
     ended: (answer) => {
       if (answer.status !== 401) {
         return false;

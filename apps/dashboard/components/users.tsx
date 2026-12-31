@@ -190,6 +190,14 @@ export function People({
           // The identifier is React's key, which is not markup.
           <li key={user.id} aria-labelledby={name} data-status={user.status} data-role={user.role}>
             <p id={name} className="person">
+              {/* The name the person gave, when they have (m4-u11b, N5): an owner sees it with the address. */}
+              {user.displayName === null ? null : (
+                <>
+                  <span data-fact="name">
+                    <UntrustedText text={user.displayName} />
+                  </span>{" "}
+                </>
+              )}
               <UntrustedText text={user.email} />
               {user.id === ownId ? ` ${USERS_WORDS.you}` : ""}
             </p>

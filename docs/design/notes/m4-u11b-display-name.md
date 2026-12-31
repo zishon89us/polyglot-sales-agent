@@ -4,11 +4,11 @@ Status: **proposed, revised after its design review**, 2026-12-30. The
 review is `docs/reviews/2026-12-30-design-m4-u11b-display-name.md`; it
 found two things that would have stopped invitations being accepted,
 and section 9 answers each finding. **The maintainer answered section 8 on
-2026-12-30: every choice as proposed.** **Built so far** (section 10, 1): the record, the
-rule of section 3, the API and the invitation page's field. **Not
-built:** the form on the home page and the name in the owners' list
-(2); everything that shows a colleague's name (3); the job that
-empties a removed user's name with their address.
+2026-12-30: every choice as proposed.** **Built so far** (section 10, 1 and 2): the record, the
+rule of section 3, the API, the invitation page's field, the form on
+the home page and the name in the owners' list. **Not built:**
+everything that shows a colleague's name to an agent (3); the job
+that empties a removed user's name with their address.
 
 Why: decisions row 68, answered by the maintainer on 2026-12-30. Staff
 are shown who holds a conversation and who sent a staff message; an
@@ -39,10 +39,10 @@ agent's limits); #198.
   They are asked for one, and until they give it they are shown to
   colleagues as "another user". Everybody who accepts one afterwards,
   a business's first owner too, gives a name there.
-- **Nothing shows a name yet.** The places that will (the holder of a
-  handover, the sender of a staff message, the list of users) are
-  units U13, U14 and the users screen. This unit stores the name, lets
-  its owner set it, and answers it to the dashboard.
+- **Nothing shows an agent a colleague's name yet.** The places that
+  will (the holder of a handover, the sender of a staff message) are
+  units U13 and U14. Since 2026-12-31 a person is shown their own
+  name, and an owner sees names in the list of users.
 
 ## 2. The rules
 
@@ -59,8 +59,9 @@ agent's limits); #198.
 
 ## 3. What a name may be
 
-One function in `packages/core` decides it, for the API and for the
-dashboard's own first check. It takes what was typed and gives the
+One function in `packages/core` decides it, for the API. (As
+written first, the dashboard was to check with it too; as built, the
+page checks nothing and shows the API's refusal.) It takes what was typed and gives the
 name to store, or refuses. In this order:
 
 | Step | Rule | Why |
@@ -252,7 +253,14 @@ section 7 holds that.
    `changeOwnName`, `getSession`, `listUsers`; `openapi.yaml`, `api.md`, `data-model.md` and
    its list of personal data, `threat-model.md`, the route inventory.
 2. **The other screens:** the form on the home page; the name in the
-   owners' list.
+   owners' list. **Built** (2026-12-31): the home page says the
+   stored name, or that none is given and what colleagues see
+   meanwhile, and takes a new one; the owners' list shows a name
+   before the address of whoever has given one. The page sends what
+   was typed and shows what the API stored, from the change's own
+   answer; it checks nothing itself. A 429 is said in one sentence
+   for N3's limit and the session's general one: the API answers both
+   with one code, and the page cannot tell them apart.
 3. **With U13 and U14:** the holder's name on a handover, the sender's
    on a staff message, the owner's identifier beside them, the prompt
    and the export without a name, and NFR-V2's and V7's wording.

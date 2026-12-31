@@ -40,14 +40,29 @@ const id = (n: number) => `0190c1a0-0000-7000-8000-00000000000${n}`;
 // An address that would be markup, were it put into the page as markup.
 const ODD = '"<b>x</b>"@example.com';
 const USERS: readonly User[] = [
-  { id: id(1), email: "me@example.com", role: "owner", status: "active" },
-  { id: id(2), email: "agent@example.com", role: "agent", status: "active" },
-  { id: id(3), email: ODD, role: "agent", status: "invited", invitationExpiresAt: null },
+  { id: id(1), email: "me@example.com", role: "owner", status: "active", displayName: null },
+  {
+    id: id(2),
+    email: "agent@example.com",
+    role: "agent",
+    status: "active",
+    // A name is text, whatever is in it.
+    displayName: "<i>Sara</i> Khan",
+  },
+  {
+    id: id(3),
+    email: ODD,
+    role: "agent",
+    status: "invited",
+    displayName: null,
+    invitationExpiresAt: null,
+  },
   {
     id: id(4),
     email: "soon@example.com",
     role: "owner",
     status: "invited",
+    displayName: null,
     invitationExpiresAt: "2026-12-30T10:00:00.000Z",
   },
   {
@@ -55,6 +70,7 @@ const USERS: readonly User[] = [
     email: "late@example.com",
     role: "agent",
     status: "invited",
+    displayName: null,
     invitationExpiresAt: "2026-12-20T10:00:00.000Z",
   },
 ];
@@ -141,10 +157,19 @@ describe("the list (W6, W7, W13, W14)", () => {
     });
     expect(text(rows[0] as string)).toMatch(/^me@example\.com \(you\)Owner/);
     expect(rows.slice(1).join("")).not.toContain("(you)");
-    expect(text(rows[1] as string)).toMatch(/^agent@example\.comAgent/);
+    // m4-u11b, N5: the name the person gave comes first, as text, and the address stays.
+    expect(text(rows[1] as string)).toMatch(
+      /^&lt;i&gt;Sara&lt;\/i&gt; Khan agent@example\.comAgent/,
+    );
+    expect(rows[1]).not.toContain("<i>");
+    expect(rows.filter((row) => row.includes('data-fact="name"'))).toHaveLength(1);
+    // Through the component for text nobody here wrote: escaped, and its direction its own.
+    expect(rows[1]).toContain(
+      '<span data-fact="name"><span class="untrusted-text" dir="auto">&lt;i&gt;Sara&lt;/i&gt; Khan</span></span> <span class="untrusted-text" dir="auto">agent@example.com</span>',
+    );
     // Another row is the owner's own when the identifier says so, whatever the addresses are.
     expect(text(items(people({ ownId: id(2) }))[1] as string)).toMatch(
-      /^agent@example\.com \(you\)/,
+      /agent@example\.com \(you\)Agent/,
     );
   });
 
@@ -228,7 +253,7 @@ describe("the list (W6, W7, W13, W14)", () => {
     );
     expect(rows[1]).toContain('data-question="remove"');
     expect(text(rows[1] as string)).toBe(
-      "agent@example.comAgentagent@example.comRemove this person?Remove agent@example.comCancel",
+      "&lt;i&gt;Sara&lt;/i&gt; Khan agent@example.comAgentagent@example.comRemove this person?Remove agent@example.comCancel",
     );
     expect(rows[1]).not.toContain("Make owner");
     expect(rows[0]).toContain("Make agent");

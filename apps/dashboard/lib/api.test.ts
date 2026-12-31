@@ -7,6 +7,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import * as api from "./api.ts";
 import {
   acceptInvitation,
+  changeOwnName,
   changePassword,
   confirmReset,
   readSession,
@@ -134,6 +135,81 @@ describe("each call, as it is sent", () => {
   });
 });
 
+describe("a person's own name (m4-u11b, N1 and N5)", () => {
+  test("the call: PUT to its address, with the forgery token and the name as typed, and nothing else", async () => {
+    answering(200, { ...SESSION, user: { ...SESSION.user, display_name: "Sara Khan" } });
+    const { answer, session } = await changeOwnName("t-9", "  Sara   Khan ");
+    expect(calls).toEqual([
+      {
+        address: "/api/v1/session/display-name",
+        method: "PUT",
+        headers: {
+          accept: "application/json",
+          "content-type": "application/json",
+          "x-csrf-token": "t-9",
+        },
+        // The API decides what a name is: the page does not tidy what was typed.
+        body: { display_name: "  Sara   Khan " },
+        cache: "no-store",
+        credentials: undefined,
+      },
+    ]);
+    expect(answer.status).toBe(200);
+    // The name shown afterwards is the one the API stored.
+    expect(session?.displayName).toBe("Sara Khan");
+  });
+
+  test("a refusal gives its answer and no session: 422 at the field, 429 with its code and time", async () => {
+    answering(422, { code: "invalid", errors: [{ field: "display_name" }] });
+    expect(await changeOwnName("t", "@")).toEqual({
+      answer: { status: 422, code: "invalid", fields: ["display_name"], retryAfter: undefined },
+      session: undefined,
+    });
+    answering(429, { code: "rate-limited" }, { "retry-after": "3600" });
+    expect(await changeOwnName("t", "Sara")).toEqual({
+      answer: { status: 429, code: "rate-limited", fields: [], retryAfter: 3600 },
+      session: undefined,
+    });
+  });
+
+  test.each([
+    ["absent", undefined],
+    ["null", null],
+    ["a number", 7],
+    ["a list", ["Sara"]],
+    ["an object", { name: "Sara" }],
+  ])("a session whose name is %s has no name, and is still a session", async (_name, value) => {
+    answering(200, { ...SESSION, user: { ...SESSION.user, display_name: value } });
+    const { session } = await readSession();
+    expect(session?.displayName).toBeNull();
+    expect(session?.email).toBe("owner@example.com");
+  });
+
+  test("a user in the owners' list carries the name as text, or null for anything else", async () => {
+    answering(200, [
+      {
+        id: "0190c1a0-0000-7000-8000-000000000002",
+        email: "agent@example.com",
+        role: "agent",
+        status: "active",
+        display_name: "<b>Sara</b>",
+      },
+      {
+        id: "0190c1a0-0000-7000-8000-000000000003",
+        email: "new@example.com",
+        role: "owner",
+        status: "invited",
+        invitation_expires_at: null,
+        display_name: 7,
+      },
+    ]);
+    expect((await api.readUsers()).value?.map((user) => user.displayName)).toEqual([
+      "<b>Sara</b>",
+      null,
+    ]);
+  });
+});
+
 describe("what a page is given back", () => {
   test("a session: who is signed in and the forgery token, and nothing else of the answer", async () => {
     answering(200, SESSION);
@@ -143,6 +219,7 @@ describe("what a page is given back", () => {
         id: "0190c1a0-0000-7000-8000-000000000001",
         email: "owner@example.com",
         role: "owner",
+        displayName: null,
         csrfToken: "token-of-the-session",
       },
     });
@@ -162,6 +239,7 @@ describe("what a page is given back", () => {
       expect((await readSession()).session).toEqual({
         email: "owner@example.com",
         role: "owner",
+        displayName: null,
         csrfToken: "token-of-the-session",
       });
     }
@@ -594,12 +672,13 @@ describe("the users page's calls (m4-u18b)", () => {
       answer: ok(200),
       value: [
         // An active user: nothing under the invitation's name is used.
-        { id: ID, email: "agent@example.com", role: "agent", status: "active" },
+        { id: ID, email: "agent@example.com", role: "agent", status: "active", displayName: null },
         {
           id: OTHER,
           email: "new@example.com",
           role: "owner",
           status: "invited",
+          displayName: null,
           invitationExpiresAt: null,
         },
         {
@@ -607,6 +686,7 @@ describe("the users page's calls (m4-u18b)", () => {
           email: "new@example.com",
           role: "owner",
           status: "invited",
+          displayName: null,
           invitationExpiresAt: "2026-12-30T10:00:00.000Z",
         },
       ],
@@ -651,6 +731,7 @@ describe("the users page's calls (m4-u18b)", () => {
         email: "new@example.com",
         role: "owner",
         status: "invited",
+        displayName: null,
         invitationExpiresAt: null,
       },
     });
@@ -678,6 +759,7 @@ describe("the users page's calls (m4-u18b)", () => {
       email: "agent@example.com",
       role: "owner",
       status: "active",
+      displayName: null,
     });
     expect(await api.changeUserRole("t", OTHER, "owner")).toEqual({
       answer: none,

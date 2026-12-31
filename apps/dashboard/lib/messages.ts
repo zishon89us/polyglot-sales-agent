@@ -8,7 +8,7 @@
 
 import type { Answer } from "./api.ts";
 
-export type Page = "sign-in" | "session" | "password" | "forgot" | "reset" | "invitation";
+export type Page = "sign-in" | "session" | "password" | "forgot" | "reset" | "invitation" | "name";
 
 export interface Message {
   readonly text: string;
@@ -36,6 +36,22 @@ export const NAME_RULE =
 /** For a name the API refuses. It never repeats what was typed. */
 export const NAME_REFUSED =
   'Enter a name of up to 60 characters with at least one letter. It cannot contain "@", unusual symbols or hidden characters, and cannot be a word this page uses for people, such as "you".';
+
+/** How often a name may change (m4-u11b, N3): held to the core's constant by a test. */
+export const NAME_FIGURES = { changes: 5, hours: 24 } as const;
+/**
+ * On the home page, for somebody with no name yet (m4-u11b, N4). "Will":
+ * nothing shows a colleague's name to an agent until units U13 and U14.
+ */
+export const NAME_ASKED =
+  'You have not given a name yet. Until you do, your colleagues here will see you as "another user".';
+/** Before the name somebody has. */
+export const NAME_SHOWN = "Your colleagues here will see you as";
+/** After a name is saved. */
+export const NAME_SAVED = "Your name is saved.";
+/** No answer to a change: it may have been stored. The page asks who is signed in and shows what is held. */
+export const NAME_UNSURE =
+  "The service did not answer, so your name may not have been saved. Check the name shown here, and try again if it is not the new one.";
 
 export const PASSWORD_RULE = `At least ${FIGURES.passwordCharacters} characters.`;
 export const NOT_COMPLETE = "This link is not complete. Open it again from the email.";
@@ -111,6 +127,20 @@ export function messageFor(page: Page, answer: Answer, sendsToken = false): Mess
     }
     if (status === 429) {
       return none(TOO_MANY);
+    }
+  }
+  if (page === "name") {
+    if (status === 422) {
+      return { text: NAME_REFUSED, field: "display_name", links: [] };
+    }
+    if (status === 429) {
+      // The API says 429 in one way for the name's own limit and for the session's general one.
+      return none(
+        `Too many requests, or ${NAME_FIGURES.changes} changes of your name in ${NAME_FIGURES.hours} hours. Try again ${wait(answer)}.`,
+      );
+    }
+    if (status === 0) {
+      return none(NAME_UNSURE);
     }
   }
   if (page === "forgot") {
