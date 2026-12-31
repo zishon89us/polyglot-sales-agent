@@ -33,8 +33,10 @@ in rules the dashboard has held since M4 U6.
   measured the cheaper fix either (section 8, f). Section 9 measures
   both, in a branch that is thrown away, before any of this is built.
 - **A cheaper fix exists and was not among the choices put to the
-  maintainer on 2026-12-30.** It keeps every rule as it is and starts
-  the browser's own questions earlier. If the measurement shows it
+  maintainer on 2026-12-30.** It starts the browser's own questions
+  earlier. (This first said it "keeps every rule as it is"; its own
+  design review showed it changes five, named in
+  `m4-u18d-early-questions.md`, section 6.) If the measurement shows it
   holds 3 seconds with room to spare, the author will recommend it
   and ask, because that would reverse the maintainer's answer.
 - **This design undoes two rules on purpose.** Since M4 U18a (P2)
@@ -300,7 +302,7 @@ Besides those named in section 5:
 | c | One second for the first requests (S8) | Longer: a slow API holds every page. None: a page waits as long as forwarding does, 30 seconds |
 | d | **Changed on 2026-12-31:** `/`, `/setup` and `/users`. The users page misses NFR-P4 since its list shows names | `/` and `/setup` only, as first proposed, and the users page left missing |
 | e | Somebody not signed in gets today's page and is moved by the browser | The server answers a redirect to the sign-in page: faster for them, and a second place that decides who is signed in |
-| f | **Measured (section 11): the other way is taken first.** This design | **The smaller fix:** keep every rule, and stop waiting. The browser asks `GET /session` as soon as the document is read, from a small script carrying the nonce, not after the app's code has loaded and run; and on `/setup` it asks for the tenant and the channel at the same moment, not after the session's answer. Nothing of a person is in a document; the server makes no request of its own; none of section 5 arises. The script holds the answers, the token among them, until the app takes them: one more place than R6 names today. **It makes a page usable sooner than today; this design makes it readable sooner and usable no sooner.** **Whether it meets 3 seconds is not known.** On the slow line each trip costs at least 562.5 ms; the pages miss by 56 ms and about 300 ms; the reviewer's estimate, not measured, is that it would pass with thin margins. Against it: pages grow, and the inbox will show more than either page |
+| f | **Measured (section 11): the other way is taken first.** This design | **The smaller fix:** stop waiting (it was first said here to keep every rule; it changes five, see its own note). The browser asks `GET /session` as soon as the document is read, from a small script carrying the nonce, not after the app's code has loaded and run; and on `/setup` it asks for the tenant and the channel at the same moment, not after the session's answer. Nothing of a person is in a document; the server makes no request of its own; none of section 5 arises. The script holds the answers, the token among them, until the app takes them: one more place than R6 names today. **It makes a page usable sooner than today; this design makes it readable sooner and usable no sooner.** **Whether it meets 3 seconds is not known.** On the slow line each trip costs at least 562.5 ms; the pages miss by 56 ms and about 300 ms; the reviewer's estimate, not measured, is that it would pass with thin margins. Against it: pages grow, and the inbox will show more than either page |
 
 ## 9. What is done in which order
 
@@ -449,7 +451,7 @@ of the content; the content's own time is given.
 first (design note M4 U18d): it is small, nothing of a person goes
 into a document, and it closes the miss in CI. (As first written this
 said it "keeps every rule of the dashboard but one line of R6". Its
-design review showed that wrong: it changes four rules, which that
+design review showed that wrong: it changes five rules, which that
 note's section 6 names.) This design stays here,
 reviewed and unbuilt, for the day the cheaper fix no longer holds,
 which the inbox of U13 and U14 may bring. The two can be had

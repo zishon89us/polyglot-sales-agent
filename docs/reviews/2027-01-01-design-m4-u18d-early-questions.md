@@ -154,3 +154,108 @@ Each finding is answered in the note's own section 8. One was High
 (K1); it was accepted, and the note, the measurement's section 11 and
 decisions row 81 are corrected. K2, K3 and K6 change the design
 itself. A narrow review of the answers to K1, K2 and K3 follows.
+
+---
+
+## Part B: the narrow review of the answers to K1, K2 and K3
+
+Reviewer: a second independent subagent, on 2027-01-01, reading a copy
+with the revised note; it ran nothing. Its report, unedited:
+
+# Narrow review of the answers to K1, K2, K3 (m4-u18d-early-questions.md, revised)
+
+K1: put right. K2: put right. K3: put right. New findings: 0 High, 1 Medium, 3 Low, 2 Note.
+
+Nothing was built or run. Browser behaviour (when a cookie is applied, what an abort does to a body) is from knowledge of the fetch standard and Chromium, not from this copy.
+
+## Answers to the four questions
+
+**1. K1.** Section 6 now names R1 with new wording, the net over R1, X2's new line, R6, P2, W3 and H1's words. A test can hold each of them:
+- The R1 net: one other file, one request with pinned text, addresses a subset of the `GET` addresses in `lib/api.ts`.
+- `lib/api.ts` keeps `await fetch(path, {` once. That is feasible against boundary.test.ts:107, :134-135 and :158, for example as `held ?? (await fetch(path, {`.
+- No other net in boundary.test.ts catches the design: there is none on `window`, `nonce`, timers or `AbortController` (boundary.test.ts:35-48, 95-185).
+- Section 11 of m4-u18c and rows 81 and 82 are accurate on what they decide. Leftovers are in M2.
+
+**2. K2.** No path was found where an answer is taken under another session, or later than the first question for its address.
+- **(i) `/setup`, session answer 429, 503 or failed.** Three rules each close it: Q7 empties on a session that is not a 200; Q6 (2) never opens the others; "Try again" is a request (the address is marked), so Q6 (3) empties. The tenant is then asked by a request after the new 200.
+- **(ii) A script that ran late.** The session's address is already marked, so its held answer is never taken and Q6 (2) never opens the rest. Any later session question is a request and empties. A router move to `/setup` or `/users` always asks the session first (use-session.ts:67-68), so a tenant or list held by a late script is thrown away before the parts mount.
+- **(iii) W4's recheck (users.tsx:766-769), R8 (home.tsx:48-50), the name form's `again` (name-form.tsx:52-54).** All are session questions for a marked address, so each is a request.
+- **(iv) Two held answers for different sessions.** Possible only if the cookie changes between requests started in the same task, a window of milliseconds. Today the tenant is asked a full round trip after the session (use-setup.ts:108-111), so today's window is wider. Not new.
+- **(v) An agent on `/users`.** The unread 403 sits on the window until the timer. Nothing asks that address for an agent (users.tsx:783-785), and any session re-ask or router move empties it. Nothing is wrong with it.
+- **(vi) `put`.** It empties (Q7). The note is right to hang this on `put` and not on `memory.keep`: use-session.ts:57 calls `keep` on the taken session's own 200, and emptying there would throw the tenant away on every load.
+- **Q7 against Q8.** Consistent in effect, loosely worded: see M4.
+
+**3. K3.** Closed.
+- Every way to the sign-in page goes through `memory.forget` (use-session.ts:35, home.tsx:40, users.tsx:772). That now ends the requests before the move, and a person cannot sign in again before it.
+- **Headers already received when the signal fires:** the cookie was already dropped, and the abort does not undo that. It is harmless, because the old cookie was dropped before the new sign-in. The note's sentence is inexact: see M3.
+- **The timer and a request the forwarder still holds (forward.ts:23, 30 s):** after the abort the browser accepts nothing for that request.
+- **An answer already taken, still on its way or being read when an emptying fires:** this breaks. See M1.
+
+**4. New High.** None.
+- **The agent's refused list.** The 403 is sent before the body and any lookup (guard.ts:355-358). It writes no audit row and no guard log; the API's request line holds only status and duration (server.ts:104-113). It does count once against the session's limit: see M5. The page shows an agent what it shows today (users.tsx:783-785).
+- **Q8.** A failed early question shows what a failed first request shows today (use-session.ts:62-63). No new exposure.
+
+## Findings
+
+### M1 - Medium - Q4, Q6 (1), Q7; section 5 "Throwing away"
+**What is wrong.** One signal covers all of a script's requests, and Q7 ends "the script's requests still on their way" at every emptying. Q6 (1) removes a taken answer from what is held, but nothing takes it out of what the signal ends. A taken answer can therefore be ended under the page that is waiting for it.
+- **The 10-second timer.** A first question the API has not answered 10 seconds after the script ran is ended. This applies to the session, the tenant, the channel and the list.
+  - The fetch rejects, or the body's read fails and is swallowed (api.ts:60).
+  - A 200 then becomes status 0 (api.ts:120-124), and the page shows "Try again" or "could not be loaded".
+  - Today the same question waits for the forwarder, up to 30 s (forward.ts:23), and then shows the content.
+  - This changes R7's "none" case and P2's regions, and section 6 says R7 is unchanged.
+- **"A session taken from the script is not a 200".** If `call` ends the requests on seeing the status, the session's own body is not yet read (api.ts:60 comes after the status is known). The abort errors that body, so a 429 or 503 loses its `code`. The header `retry-after` survives (api.ts:64). The note gives no order.
+- **Section 5's test** ("each of Q7's ways removes the property and calls the means to end the requests") passes either way, and would fix the fault in place.
+
+**What would put it right.**
+- Give each request its own means to end it; taking an answer takes it out of what an emptying ends. K3 needs only untaken requests ended: a taken one is handled as the page's own request is today.
+- Failing that, say in Q7 and section 6 that a first question still open at 10 seconds fails, and that the session's body is read before anything is ended.
+- Add a unit test: an emptying while a taken answer is unread leaves it readable.
+
+### M2 - Low - section 1 "four rules", m4-u18c section 11, decisions rows 80 and 81, STATUS
+**What is wrong.**
+- Section 1 (note lines 41-45) and row 81 (decisions-needed.md:110) say four rules change: R1, X2's net, R6, W3. Section 6 changes a fifth in its own words: P2's "Then the tenant and the channel are asked for" becomes Q11's (note lines 171-173). That is the order K2 was about.
+- "Keeps every rule" still stands uncorrected in three places:
+  - m4-u18c-first-content.md:36, "It keeps every rule as it is";
+  - m4-u18c-first-content.md:303, row f, updated to "Measured ... taken first" but still "keep every rule";
+  - decisions-needed.md:109, row 80 (f), and docs/STATUS.md:1593, "keep every rule".
+- Row 81, where the choice is recorded, is correct and points to section 6, so this is not K1 again.
+
+**What would put it right.** Say "five" with P2, or "the rules section 6 names". Add to each of the three places a clause that the claim was found wrong, as section 11 has.
+
+### M3 - Low - Q7's last sentence; section 4 row g
+**What is wrong.**
+- "A request that was ended delivers nothing" is true only of an answer whose headers have not arrived. A browser applies `set-cookie` when the headers arrive, taken or not. On an ended session the tenant's and the channel's 401 normally arrive within the first second and drop the cookie then (guard.ts:333-337). That is safe only because it happens before the person can sign in again; the note should give that reason.
+- Row g's test can fail only under two conditions, and the note states neither:
+  - the stand-in holds the whole answer, headers included;
+  - the released answer is a 401 carrying the clearing cookie of the same name and path. A hand-written stand-in that releases a 401 without it passes with no abort at all.
+
+**What would put it right.** Reword Q7. In row g, state both conditions, and have the test show once that without the ending the person is signed out.
+
+### M4 - Low - Q6 (2), Q7, Q8, Q10
+**What is wrong.** A builder has to guess three things. None opens a leak: Q6 (2) and (3) hold in every reading.
+- **Whether a failure mark for the session is "a session taken from the script that is not a 200".** Q8 and Q10 call it "no answer". If it is not counted, the tenant and channel requests stay on their way until "Try again" or the timer.
+- **Where "was a 200" is judged.** `call` sees the raw status. A 200 whose body is not a session becomes status 0 only in `withSession` (api.ts:120-124), so `call` would open the others while the page shows "unknown". Harmless, since nothing asks them and "Try again" empties.
+- **What the "opened" state belongs to.** Q9 allows for a second script. If the state is kept in the module, the second script's answers start opened.
+
+**What would put it right.** State each in one sentence: a failure mark counts; "200" is the answer's status; the opened state is kept in the held object itself.
+
+### M5 - Note - Q3, section 1, decisions row 82
+The agent's refused request is counted against that session's limit before the role is looked at (guard.ts:350-351, "so a refused request counts too"). Section 1's "A refusal counts nowhere in the API" is true of the 401s it sits beside (guard.ts:333-337 is before the count), but neither Q3 nor row 82 says the 403 counts one of 300 a minute. The first review's K6 (a) said "one counted request". Add the clause to row 82.
+
+### M6 - Note - section 1 "never longer than 10 seconds", Q7 `pageshow`
+- A timer in a background or frozen tab can fire late, so the unread token can sit on the window longer than 10 seconds. Q7's age check still stops it being taken. Say "about".
+- `pageshow` also fires on a first load with `persisted` false. Q7 means the persisted case only (as use-session.ts:71 does); say so, or a builder empties on every load before the app takes anything.
+
+## Not checked
+- Whether the journeys fail on console messages. journey.browser.test.ts:136 collects them, and Chromium prints one for each 401 and 403; what is asserted was not read.
+- The threat model's two new lines (section 6, last point): none is in docs/design/threat-model.md yet, and the note leaves them to the build.
+- setup.tsx and users.tsx beyond the lines cited; what the `Unknown` component shows of an answer's `code`.
+- server/forward.ts beyond lines 1-80 and a search for its close handling.
+- React's and Next's behaviour (Q9, no node_modules); any browser's real timing of cookies and aborts.
+- The first review's other findings (K4, K5, K7, K8, K10 to K14).
+
+### Author's response to Part B
+
+No High finding is open. M1 to M6 are answered in the note's section
+8, checked by the author only.
