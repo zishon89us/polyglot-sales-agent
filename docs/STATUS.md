@@ -1561,6 +1561,16 @@ M0 Inception met its exit criteria on 2026-11-16; see
   who reads each language's test conversations (row 4). Accepting a
   row does not make its word lists checked by a speaker of the
   language: rows 51 to 54 and 60 say whose they are.
+- **Both fixes for #451 were measured, and the cheaper one is taken
+  first** (design note M4 U18c, section 11; decisions row 81). In CI,
+  worst of five: today `/` 2,728 ms, `/setup` 3,396 ms, `/users`
+  3,400 ms; with the browser asking the API as soon as the document
+  is read, 2,200, 2,628 and 2,576 ms; with the server reading the
+  content, about 1,210 ms each. **This goes against the maintainer's
+  answer of 2026-12-30** ("the server sends the content") and is
+  taken under the standing instruction; "row 81 no" reverses it. The
+  server's design is kept, reviewed and unbuilt. Nothing is built
+  yet; the two measuring branches are not merged.
 - **How the server will send a signed-in page's first content is
   designed** (design note M4 U18c; #451; decisions row 80). The
   dashboard's server asks the API with the person's cookie before it
