@@ -6,7 +6,7 @@
 // removes them. One run, in order.
 
 import { AxeBuilder } from "@axe-core/playwright";
-import type { BrowserContext, Page, Response } from "playwright-core";
+import type { BrowserContext, Page, Request, Response } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { APP_ROLE, CROSS_ROLE } from "../../../packages/db/src/index.ts";
 import { createTestDatabase } from "../../../packages/db/test/harness.ts";
@@ -258,6 +258,30 @@ describe("the checks of a main screen, held on this one too (NFR-U2, U3, P4)", (
     ]);
     expect(sizes[0]).toBeLessThanOrEqual(sizes[1] as number);
     expect(sizes[1]).toBe(360);
+  });
+
+  test("m4-u18d: one load of the owner's page asks who is signed in and for the list exactly once each, by the document's script, and leaves nothing held", async () => {
+    const asked: string[] = [];
+    const seen = (request: Request) => {
+      const { pathname } = new URL(request.url());
+      if (pathname.startsWith("/api/")) {
+        asked.push(`${request.method()} ${pathname}`);
+      }
+    };
+    owner.on("request", seen);
+    await owner.goto(`${real.origin}/users`);
+    await owner.waitForSelector('[data-region="people"][data-state="here"]');
+    owner.off("request", seen);
+    // Once each. Had the script not run, the property is absent; had the app not taken, twice each.
+    expect(asked.sort()).toEqual(["GET /api/v1/session", "GET /api/v1/users"]);
+    expect(
+      await owner.evaluate(() => {
+        const early = (window as never as { __psaEarly?: { asked: object } }).__psaEarly;
+        return early === undefined
+          ? "no script ran, or ten seconds passed"
+          : Object.keys(early.asked);
+      }),
+    ).toEqual([]);
   });
 
   // Held to 3 seconds again since the page asks who is signed in, and for the

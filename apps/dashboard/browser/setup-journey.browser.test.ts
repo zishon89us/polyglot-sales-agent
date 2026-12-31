@@ -332,11 +332,14 @@ describe("over the whole run", () => {
       await page.waitForSelector('[data-region="channel"][data-state="here"]');
       await page.waitForSelector('[data-region="settings"][data-state="here"]');
     };
-    // What the script left on the window: absent if it never ran; the addresses nobody took.
+    // What the script left on the window, read as soon as the page is there and well within the
+    // ten seconds after which the script removes it: absent if it never ran; the addresses nobody took.
     const held = () =>
       page.evaluate(() => {
         const early = (window as never as { __psaEarly?: { asked: object } }).__psaEarly;
-        return early === undefined ? "no script ran" : Object.keys(early.asked);
+        return early === undefined
+          ? "no script ran, or ten seconds passed"
+          : Object.keys(early.asked);
       });
 
     let from = requests.length;
@@ -380,7 +383,7 @@ describe("over the whole run", () => {
     expect(asked(from)).toEqual(gets([...FIRST, "/api/v1/tenant"]));
   });
 
-  test("m4-u18d, Q7: when the session is refused, the script's requests still on their way are ended, so that a late refusal brings nothing to the browser", async () => {
+  test("m4-u18d, Q7: when the session is refused, the script's requests still on their way are ended and nothing is left held (that the browser then takes no cookie from them is the browser's, and is not shown here)", async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
       release = resolve;

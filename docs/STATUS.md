@@ -1565,10 +1565,13 @@ M0 Inception met its exit criteria on 2026-11-16; see
   (M4 unit U18d; #451). The documents of `/`, `/setup` and `/users`
   carry one small constant script with the answer's nonce; `call`
   takes each of its answers once, the session first. The three paint
-  cases hold NFR-P4's 3 seconds again. On the test machine, worst of
-  five: `/` 2,580 ms, `/users` 2,724 ms; the setup page's largest
-  text there is its heading, and its settings were there by 3,120 ms.
-  **Not done:** nothing checks a browser other than Chromium; that a
+  cases hold NFR-P4's 3 seconds again. Worst of five, in CI: `/`
+  2,232 ms, `/setup` 2,644 ms, `/users` 2,584 ms. On the test
+  machine: `/` 2,396 to 2,580 ms, `/users` about 2,730 ms; the setup
+  page's largest text there is its heading, and its settings were
+  there by about 3,100 ms. **Not done:** the two places in the page's
+  own hook that throw away what the script holds have no test (they
+  are second guards today); nothing checks a browser other than Chromium; that a
   browser takes no cookie from an ended request is not tested; in
   development the framework prints an error when its router shows
   one of these pages.

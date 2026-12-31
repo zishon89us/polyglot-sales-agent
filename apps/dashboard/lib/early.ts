@@ -32,7 +32,7 @@ export const EARLY_MAX_AGE_MS = 10_000;
  * null; after ten seconds whatever is still held is ended and removed.
  */
 export const earlyScript = (page: EarlyPage): string =>
-  `(function(w,p){var e={at:w.performance.now(),asked:{},stops:{}};function ask(a){var c=new w.AbortController();e.stops[a]=function(){c.abort();};e.asked[a]=w.fetch(a,{headers:{accept:"application/json"},cache:"no-store",signal:c.signal}).catch(function(){return null;});}for(var i=0;i!==p.length;i+=1){ask(p[i]);}w.${EARLY_PROPERTY}=e;w.setTimeout(function(){if(w.${EARLY_PROPERTY}===e){for(var a in e.stops){e.stops[a]();}delete w.${EARLY_PROPERTY};}},${EARLY_MAX_AGE_MS});})(window,${JSON.stringify(EARLY[page])});`;
+  `(function(w,p){var e={at:w.performance.now(),asked:{},stops:{}};function ask(a){var c=new w.AbortController();e.stops[a]=function(){c.abort();};e.asked[a]=w.fetch(a,{headers:{accept:"application/json"},cache:"no-store",signal:c.signal}).catch(function(){return null;});}for(var i=0;i!==p.length;i+=1){ask(p[i]);}w.${EARLY_PROPERTY}=e;w.setTimeout(function(){if(w.${EARLY_PROPERTY}===e){w.Object.keys(e.stops).forEach(function(a){e.stops[a]();});delete w.${EARLY_PROPERTY};}},${EARLY_MAX_AGE_MS});})(window,${JSON.stringify(EARLY[page])});`;
 
 /** Q2: the nonce of a content security policy, as the dashboard's server writes it. */
 export const nonceOf = (policy: string | null): string | undefined =>
@@ -73,12 +73,20 @@ function end(stops: Held | undefined, path: string): void {
 export function dropEarly(): void {
   open = undefined;
   taking = undefined;
-  const early = record(page()[EARLY_PROPERTY]);
-  const stops = record(early?.["stops"]);
-  for (const path of Object.keys(stops ?? {})) {
-    end(stops, path);
+  try {
+    const early = record(page()[EARLY_PROPERTY]);
+    const stops = record(early?.["stops"]);
+    for (const path of Object.keys(stops ?? {})) {
+      end(stops, path);
+    }
+  } catch {
+    // Signing out, among others, runs this: whatever is on the window must not stop it.
   }
-  delete page()[EARLY_PROPERTY];
+  try {
+    delete page()[EARLY_PROPERTY];
+  } catch {
+    // Not ours to remove; nothing is opened, so nothing of it can be taken.
+  }
 }
 
 /** What the script's question for an address came to. */
@@ -100,6 +108,16 @@ const NONE = { kind: "none" } as const;
 export function takeEarly(path: string, now: number = performance.now()): Promise<Early> {
   const first = !asked.has(path);
   asked.add(path);
+  try {
+    return taken(path, first, now);
+  } catch {
+    // Whatever is on the window in place of what the script leaves must not cost the page its
+    // question: nothing is taken, and the app asks by a request, as without this.
+    return Promise.resolve(NONE);
+  }
+}
+
+function taken(path: string, first: boolean, now: number): Promise<Early> {
   const early = record(page()[EARLY_PROPERTY]);
   const answers = record(early?.["asked"]);
   const stops = record(early?.["stops"]);
@@ -149,7 +167,13 @@ export function takeEarly(path: string, now: number = performance.now()): Promis
       }
       return NONE;
     },
-    (): Early => ({ kind: "failed" }),
+    (): Early => {
+      // Q10: not the script's own mark (its requests never reject): nothing to take.
+      if (path === SESSION) {
+        dropEarly();
+      }
+      return NONE;
+    },
   );
 }
 

@@ -48,7 +48,7 @@ One page, `/users`. `/` gains a link to it, shown to an owner only.
 
 | Address | For | Calls |
 | --- | --- | --- |
-| `/users` | An owner. An agent is told the page is an owner's, and no route of the users is asked for them | `GET /api/v1/session`, `GET /api/v1/users`, `POST /api/v1/users`, `PATCH /api/v1/users/{id}`, `DELETE /api/v1/users/{id}` |
+| `/users` | An owner. An agent is told the page is an owner's, and the page asks no route of the users for them (since m4-u18d the document's script asks for the list once and is refused; W3) | `GET /api/v1/session`, `GET /api/v1/users`, `POST /api/v1/users`, `PATCH /api/v1/users/{id}`, `DELETE /api/v1/users/{id}` |
 
 ## 3. Rules
 
@@ -152,7 +152,8 @@ As U7's section 6 and the setup page's. Besides:
   address in any attribute; the server's markup holds nothing of the
   users.
 - **In a browser, with the API's answers given by the test:**
-  - no route of the users asked for an agent;
+  - no route of the users asked by the page for an agent (since
+    m4-u18d: one, by the document's script, refused; W3);
   - inviting: what is sent, 201, 409, each 422, 429; the list read
     again after each;
   - "Send a new link";
@@ -287,7 +288,8 @@ built as written, with what follows.
   out" is as old as the last reading.
 - **An owner whose session carries no identifier** (W5) is shown the
   generic sentence and "Try again", as when the session could not be
-  told, and no route of the users is asked.
+  told, and no route of the users is asked by the page (since
+  m4-u18d the document's script asks once and is refused; W3).
 - **The page's lock** (W12) is also held while the list is read before
   a question and at its confirmation, so that no change can go between
   the reading and the request it decides.
@@ -338,7 +340,7 @@ browser, each in a context of their own with cookies of its own. It is the plan'
   the worker writes the email, and the list read again says how long
   the link lasts; the agent accepts by the link and signs in. The
   agent has no link to the users, is told at `/users` that the page is
-  an owner's with no route of the users asked, reads the setup page
+  an owner's with no route of the users asked by the page, reads the setup page
   with no form on it, and is refused by the API (403, `forbidden-role`)
   on a change of a setting, an invitation and the list, sent with
   their own session and forgery token without the page. The owner

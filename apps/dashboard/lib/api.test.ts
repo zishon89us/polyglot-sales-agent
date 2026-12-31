@@ -242,24 +242,28 @@ describe("an answer the document's script already asked for (m4-u18d, Q6 to Q8)"
     expect(calls).toHaveLength(2);
   });
 
-  test("never for a request that changes something, even at an address that is held; and such a request marks nothing as asked", async () => {
+  test("Q6 (4): never for a request that changes something, even once the session's 200 has opened the rest and its address is held; and such a request marks no address as asked", async () => {
     answering(204, undefined);
     hold({
+      "/api/v1/session": early(200, SESSION),
       "/api/v1/auth/sign-out": early(200, SESSION),
       "/api/v1/session/display-name": early(200, SESSION),
-      "/api/v1/auth/sign-in": early(200, SESSION),
-      "/api/v1/session": early(200, SESSION),
+      "/api/v1/users": early(200, []),
     });
-    await signOut("t-1");
-    await changeOwnName("t-2", "Sara");
-    await signIn("owner@example.com", "local-only words here");
-    expect(made()).toEqual([
-      "POST /api/v1/auth/sign-out",
-      "PUT /api/v1/session/display-name",
-      "POST /api/v1/auth/sign-in",
-    ]);
     expect((await readSession()).session?.csrfToken).toBe("token-of-the-session");
-    expect(calls).toHaveLength(3);
+    // With a body, and without one: neither is ever answered from the script.
+    await changeOwnName("t-2", "Sara");
+    await api.inviteUser("t-3", { email: "new@example.com", role: "agent" });
+    await signOut("t-1");
+    expect(made()).toEqual([
+      "PUT /api/v1/session/display-name",
+      "POST /api/v1/users",
+      "POST /api/v1/auth/sign-out",
+    ]);
+    // The list's address was not marked by the invitation: its first GET still takes what is held.
+    calls.length = 0;
+    expect((await api.readUsers()).answer.status).toBe(200);
+    expect(calls).toEqual([]);
   });
 });
 

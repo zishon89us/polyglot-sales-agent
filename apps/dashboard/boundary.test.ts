@@ -49,6 +49,7 @@ const MARKUP = [
 /** m4-u18d, Q1: the one script element the app writes, and the file it is in. */
 const SCRIPT_FILE = "components/early.tsx";
 const SCRIPT_ELEMENT = "<script nonce={nonce} suppressHydrationWarning>{earlyScript(page)}";
+const SCRIPT_IMPORT = 'import { type EarlyPage, earlyScript, nonceOf } from "../lib/early.ts";';
 /** A spread into an element: an object from the API could carry any prop. */
 const SPREAD = /<[A-Za-z][^<>]*\{\s*\.\.\./;
 
@@ -77,6 +78,14 @@ function markupProblems(sources: readonly { name: string; text: string }[]): str
         );
     if (name === SCRIPT_FILE ? scripts.join() !== SCRIPT_ELEMENT : scripts.length > 0) {
       problems.push(`${name}: a script element`);
+    }
+    // And by no other way of naming the element: built by a call, or under another name.
+    if (!isTest(name) && /createElement|["'`]script["'`]/.test(text)) {
+      problems.push(`${name}: a script element made another way`);
+    }
+    // The child is the constant of `lib/early.ts`, and not something of that name written here.
+    if (name === SCRIPT_FILE && !text.includes(SCRIPT_IMPORT)) {
+      problems.push(`${name}: the script's text is not the one of lib/early.ts`);
     }
   }
   return problems;
@@ -122,9 +131,14 @@ function featureProblems(sources: readonly { name: string; text: string }[]): st
       problems.push(`${name}: reads the environment`);
     }
     // m4-u7, R1: the calls to the API are in one file, each address written out.
-    // m4-u18d, Q1: and, as the text of the document's script, once in one other file, written exactly so.
+    // m4-u18d, Q1: and, as the text of the document's script, once in one other file, written
+    // exactly so. That file may not hold the word anywhere else, a comment's included; every
+    // other file may not call it.
     const rest = name === "lib/early.ts" ? text.replace(EARLY_ASK, "") : text;
-    if (name !== "lib/api.ts" && /\bfetch\b/.test(rest.replace(/\/\/.*$/gm, ""))) {
+    if (
+      name !== "lib/api.ts" &&
+      (name === "lib/early.ts" ? /\bfetch\b/.test(rest) : /\bfetch\s*\(/.test(rest))
+    ) {
       problems.push(`${name}: calls fetch outside lib/api.ts`);
     }
     if (name === "lib/early.ts" && !text.includes(EARLY_ASK)) {
@@ -311,10 +325,26 @@ describe("the checks fail when they should", () => {
   test("m4-u18d: the one file that writes a script element writes exactly the one, with the constant as its child", () => {
     const file = "components/early.tsx";
     const written = "<script nonce={nonce} suppressHydrationWarning>{earlyScript(page)}</script>";
-    expect(markupProblems(one(file, written))).toEqual([]);
-    expect(markupProblems(one(file, "return null;"))).toEqual([`${file}: a script element`]);
-    expect(markupProblems(one(file, `${written}<script>{other}</script>`))).toHaveLength(1);
-    expect(markupProblems(one(file, "<script nonce={nonce}>{value}</script>"))).toHaveLength(1);
+    const lines = `${SCRIPT_IMPORT}\n`;
+    expect(markupProblems(one(file, lines + written))).toEqual([]);
+    expect(markupProblems(one(file, `${lines}return null;`))).toEqual([
+      `${file}: a script element`,
+    ]);
+    // A function of the same name written in the file itself, with another body.
+    expect(markupProblems(one(file, `const earlyScript = () => value;\n${written}`))).toEqual([
+      `${file}: the script's text is not the one of lib/early.ts`,
+    ]);
+    // Made by a call, or under another name, anywhere.
+    for (const other of [
+      'createElement("script", null, value)',
+      'const Tag = "script"; <Tag>{value}</Tag>',
+    ]) {
+      expect(markupProblems(one("components/a.tsx", other)).length).toBeGreaterThan(0);
+    }
+    expect(markupProblems(one(file, `${lines}${written}<script>{other}</script>`))).toHaveLength(1);
+    expect(
+      markupProblems(one(file, `${lines}<script nonce={nonce}>{value}</script>`)),
+    ).toHaveLength(1);
     expect(SOURCES.some((source) => source.name === file)).toBe(true);
   });
 
@@ -354,6 +384,12 @@ describe("the checks fail when they should", () => {
     ["app/page.tsx", "const r = await fetch (address);", "calls fetch outside lib/api.ts"],
     // m4-u18d, Q1: the script's one question is the text written here, and the file holds no other.
     ["components/early.tsx", EARLY_ASK, "calls fetch outside lib/api.ts"],
+    // After an address on the same line, which a rule that cut comments from "//" on did not see.
+    [
+      "components/heading.tsx",
+      'export const g = (x: string) => ["https://x", fetch(x)];',
+      "calls fetch outside lib/api.ts",
+    ],
     ["lib/api.ts", 'call("GET", path)', "a call whose address is not written out"],
     ["lib/api.ts", 'call("POST", `/api/v1/` + name)', "a call whose address is not written out"],
     [
@@ -562,6 +598,12 @@ describe("the checks fail when they should", () => {
     ]);
     expect(
       featureProblems(one("lib/early.ts", `const code = \`${EARLY_ASK}\`; fetch(other);`)),
+    ).toEqual(["lib/early.ts: calls fetch outside lib/api.ts"]);
+    // Not called, only named, and after an address: still a second way to ask.
+    expect(
+      featureProblems(
+        one("lib/early.ts", `const code = \`${EARLY_ASK}\`; export const u = ["http://x", fetch];`),
+      ),
     ).toEqual(["lib/early.ts: calls fetch outside lib/api.ts"]);
   });
   test("m4-u18b, W2: the one built address is allowed as lib/api.ts writes it, with its pattern, called with a method written out", () => {

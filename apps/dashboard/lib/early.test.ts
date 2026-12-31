@@ -50,7 +50,7 @@ const kind = async (path: string, now?: number) => (await takeEarly(path, now)).
 
 describe("the script (Q1, Q3, Q4, Q7, Q8)", () => {
   const code = (addresses: string) =>
-    `(function(w,p){var e={at:w.performance.now(),asked:{},stops:{}};function ask(a){var c=new w.AbortController();e.stops[a]=function(){c.abort();};e.asked[a]=w.fetch(a,{headers:{accept:"application/json"},cache:"no-store",signal:c.signal}).catch(function(){return null;});}for(var i=0;i!==p.length;i+=1){ask(p[i]);}w.__psaEarly=e;w.setTimeout(function(){if(w.__psaEarly===e){for(var a in e.stops){e.stops[a]();}delete w.__psaEarly;}},10000);})(window,${addresses});`;
+    `(function(w,p){var e={at:w.performance.now(),asked:{},stops:{}};function ask(a){var c=new w.AbortController();e.stops[a]=function(){c.abort();};e.asked[a]=w.fetch(a,{headers:{accept:"application/json"},cache:"no-store",signal:c.signal}).catch(function(){return null;});}for(var i=0;i!==p.length;i+=1){ask(p[i]);}w.__psaEarly=e;w.setTimeout(function(){if(w.__psaEarly===e){w.Object.keys(e.stops).forEach(function(a){e.stops[a]();});delete w.__psaEarly;}},10000);})(window,${addresses});`;
 
   test("its text is a constant for each page: fixed code and the page's addresses, and nothing else", () => {
     expect(earlyScript("home")).toBe(code('["/api/v1/session"]'));
@@ -88,6 +88,7 @@ describe("the script (Q1, Q3, Q4, Q7, Q8)", () => {
     const page: Record<string, unknown> = {
       performance: { now: () => 1234.5 },
       AbortController,
+      Object,
       fetch: (address: string, init: { signal: AbortSignal }) => {
         asked.push({ address, init });
         if (fails.includes(address)) {
@@ -118,7 +119,7 @@ describe("the script (Q1, Q3, Q4, Q7, Q8)", () => {
     }
     expect(new Set(asked.map((one) => one.init.signal)).size).toBe(3);
     expect(Object.keys(page).sort()).toEqual(
-      ["AbortController", "__psaEarly", "fetch", "performance", "setTimeout"].sort(),
+      ["AbortController", "Object", "__psaEarly", "fetch", "performance", "setTimeout"].sort(),
     );
     const left = page["__psaEarly"] as Left;
     expect(left.at).toBe(1234.5);
@@ -191,8 +192,13 @@ describe("which answer may be taken, and when (Q6, Q10)", () => {
   });
 
   test("(1) the entry is gone in the same step it is looked up: two questions at once cannot take one answer", async () => {
-    hold({ [SESSION]: answer() });
-    const both = [takeEarly(SESSION), takeEarly(SESSION)];
+    hold({ [SESSION]: answer(), [TENANT]: answer() });
+    const first = takeEarly(SESSION);
+    // Before anything is waited for: the entry is no longer on the window, and the other is.
+    expect(
+      Object.keys((window[EARLY_PROPERTY] as { asked: Record<string, unknown> }).asked),
+    ).toEqual([TENANT]);
+    const both = [first, takeEarly(SESSION)];
     expect((await Promise.all(both)).map((one) => one.kind)).toEqual(["answer", "none"]);
   });
 
@@ -266,12 +272,40 @@ describe("which answer may be taken, and when (Q6, Q10)", () => {
     expect(await kind(SESSION, 4_999)).toBe("none");
   });
 
-  test("Q8: a request that failed, or a promise that was rejected, is the first question failed, and is not asked again by this", async () => {
+  test("Q8: the script's own mark of a request that failed is the first question failed, and is not asked again by this", async () => {
     hold({ [SESSION]: Promise.resolve(null) });
     expect(await kind(SESSION)).toBe("failed");
+  });
+
+  test("Q10: a promise that was rejected is not the script's mark (its own never reject): nothing to take, and for the session nothing kept", async () => {
+    const { stopped } = hold({ [SESSION]: Promise.reject(new Error("cut")), [TENANT]: answer() });
+    expect(await kind(SESSION)).toBe("none");
+    expect(stopped).toEqual([TENANT]);
+    expect(EARLY_PROPERTY in window).toBe(false);
+  });
+
+  test("Q10: a property that throws when it is read or changed costs the page nothing: nothing is taken, and the address is asked for good", async () => {
+    const frozen = Object.freeze({
+      at: performance.now(),
+      asked: Object.freeze({ [SESSION]: answer() }),
+      stops: Object.freeze({}),
+    });
+    window[EARLY_PROPERTY] = frozen;
+    expect(await kind(SESSION)).toBe("none");
+    delete window[EARLY_PROPERTY];
+    hold({ [SESSION]: answer() });
+    expect(await kind(SESSION)).toBe("none");
     newDocumentForTests();
-    hold({ [SESSION]: Promise.reject(new Error("cut")) });
-    expect(await kind(SESSION)).toBe("failed");
+    Object.defineProperty(window, EARLY_PROPERTY, {
+      configurable: true,
+      get: () => {
+        throw new Error("not ours");
+      },
+    });
+    expect(await kind(TENANT)).toBe("none");
+    // And throwing away, which signing out runs, is not stopped by it either.
+    expect(() => memory.forget()).not.toThrow();
+    expect(EARLY_PROPERTY in window).toBe(false);
   });
 
   test("Q10: an answer whose body somebody has read is no answer", async () => {
@@ -329,8 +363,22 @@ describe("throwing away (Q7)", () => {
     hold({ [SESSION]: answer() });
     expect(await kind(SESSION)).toBe("answer");
     settledEarly(SESSION, 200);
+    const left = window[EARLY_PROPERTY];
     dropEarly();
-    hold({ [TENANT]: answer() });
+    // The very object the 200 had opened, put back: it is closed all the same.
+    window[EARLY_PROPERTY] = left;
+    (left as { asked: Record<string, unknown> }).asked[TENANT] = answer();
+    expect(await kind(TENANT)).toBe("none");
+  });
+
+  test("thrown away between the taking and the status: the 200 then opens nothing", async () => {
+    hold({ [SESSION]: answer() });
+    expect(await kind(SESSION)).toBe("answer");
+    const left = window[EARLY_PROPERTY];
+    dropEarly();
+    window[EARLY_PROPERTY] = left;
+    (left as { asked: Record<string, unknown> }).asked[TENANT] = answer();
+    settledEarly(SESSION, 200);
     expect(await kind(TENANT)).toBe("none");
   });
 
