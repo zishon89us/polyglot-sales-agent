@@ -221,7 +221,9 @@ ours):
 | H9 | `x-powered-by`, `server` | Never sent: the framework is told not to (`poweredByHeader: false`), and F9 removes the API's |
 | H10 | `cache-control` | `no-store` on `/healthz` and on the dashboard's own 400, 404 and 503. A page is `no-store` because it is rendered for its request (the framework sets it; a test reads it). Files under `/_next/static/` are cached for good: they hold the app's code and nothing of a person. A forwarded answer keeps the API's. **A redirect the framework makes** (a path with a slash at its end, say) **carries none:** it holds a path and nothing else |
 
-- **The policy allows no inline script and no other origin** (#155).
+- **The policy allows no inline script without the answer's nonce,
+  and no other origin** (#155). The framework's own inline scripts
+  carry it, and since m4-u18d one that the app writes.
   `'self'` beside `'strict-dynamic'` is for browsers that do not know
   the second; those that do ignore the first.
 - No `'unsafe-inline'`, no `'unsafe-eval'`, no `data:` anywhere. Styles

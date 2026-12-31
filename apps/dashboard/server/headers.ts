@@ -7,7 +7,7 @@ import type { Environment } from "@polyglot-sales-agent/core";
 /** H1: a nonce for one answer. */
 export const nonce = (): string => randomBytes(16).toString("base64");
 
-/** H1: the policy of an answer the framework makes. No inline script, no other origin, no inline style. */
+/** H1: the policy of an answer the framework makes. No inline script without this answer's nonce, no other origin, no inline style. */
 export const pagePolicy = (value: string): string =>
   [
     "default-src 'self'",

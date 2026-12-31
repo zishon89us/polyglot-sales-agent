@@ -9,7 +9,7 @@
 // is not counted).
 
 import { AxeBuilder } from "@axe-core/playwright";
-import type { BrowserContext, Page } from "playwright-core";
+import type { BrowserContext, Page, Request, Route } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { APP_ROLE, CROSS_ROLE } from "../../../packages/db/src/index.ts";
 import { createTestDatabase } from "../../../packages/db/test/harness.ts";
@@ -319,11 +319,113 @@ describe("over the whole run", () => {
     expect(sizes[0]).toBeLessThanOrEqual(sizes[1] as number);
   });
 
-  // The setup page does not meet NFR-P4 (#451): its settings are its largest
-  // paint and come after three trips on the slow line. This case records the
-  // figure and holds only that it is measured and under twice the limit:
-  // it passes on a machine whose fonts make the heading the largest paint.
-  test("the setup page's largest paint on a slow line and a slow processor is recorded and is under 6 seconds; NFR-P4's 3 seconds are not held here (#451)", async () => {
+  test("m4-u18d: one load asks each of the page's three first questions exactly once, by the document's script, and leaves nothing held; a link from another page asks them once too, by the app; a question of the script's that fails is the page's first question failed", async () => {
+    const FIRST = ["/api/v1/session", "/api/v1/tenant", "/api/v1/tenant/channel"];
+    const gets = (addresses: readonly string[]) => addresses.map((one) => `GET ${one}`).sort();
+    const asked = (from: number) =>
+      requests
+        .slice(from)
+        .map((one) => `${one.method} ${new URL(one.url).pathname}`)
+        .filter((one) => one.includes("/api/"))
+        .sort();
+    const loaded = async () => {
+      await page.waitForSelector('[data-region="channel"][data-state="here"]');
+      await page.waitForSelector('[data-region="settings"][data-state="here"]');
+    };
+    // What the script left on the window: absent if it never ran; the addresses nobody took.
+    const held = () =>
+      page.evaluate(() => {
+        const early = (window as never as { __psaEarly?: { asked: object } }).__psaEarly;
+        return early === undefined ? "no script ran" : Object.keys(early.asked);
+      });
+
+    let from = requests.length;
+    await page.goto(`${real.origin}/setup`);
+    await loaded();
+    // Once each. Had the script not run, the next line fails; had the app not taken, this one: twice each.
+    expect(asked(from)).toEqual(gets(FIRST));
+    expect(await held()).toEqual([]);
+
+    // The page that says who is signed in: its one first question, the same way.
+    from = requests.length;
+    await page.goto(`${real.origin}/`);
+    await page.waitForSelector('[data-state="in"]');
+    expect(asked(from)).toEqual(gets(["/api/v1/session"]));
+    expect(await held()).toEqual([]);
+
+    // By a link, with no document read: no script runs, and the app asks, once each.
+    from = requests.length;
+    await page.click('a[href="/setup"]');
+    await loaded();
+    expect(asked(from)).toEqual(gets(FIRST));
+
+    // Q8: the script's request for the tenant is cut. That is the page's first question for it,
+    // failed, as when the app's own request fails: no second request until the person asks.
+    let cut = 0;
+    const once = async (route: Route) => {
+      cut += 1;
+      await (cut === 1 ? route.abort() : route.continue());
+    };
+    await page.route("**/api/v1/tenant", once);
+    from = requests.length;
+    await page.goto(`${real.origin}/setup`);
+    // The state's region says so, once, for the reading the settings share with it.
+    await page.waitForSelector('[data-region="state"][data-state="failed"]');
+    await page.waitForSelector('[data-region="channel"][data-state="here"]');
+    expect(await region("settings").count()).toBe(0);
+    expect(asked(from)).toEqual(gets(FIRST));
+    await region("state").getByRole("button", { name: "Try again" }).click();
+    await page.waitForSelector('[data-region="settings"][data-state="here"]');
+    await page.unroute("**/api/v1/tenant", once);
+    expect(asked(from)).toEqual(gets([...FIRST, "/api/v1/tenant"]));
+  });
+
+  test("m4-u18d, Q7: when the session is refused, the script's requests still on their way are ended, so that a late refusal brings nothing to the browser", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const ended: string[] = [];
+    const failed = (request: Request) => {
+      ended.push(`${new URL(request.url()).pathname} ${request.failure()?.errorText ?? ""}`);
+    };
+    page.on("requestfailed", failed);
+    // The tenant's answer is held back; who is signed in is answered as a session that has ended.
+    const slow = async (route: Route) => {
+      await gate;
+      await route.continue().catch(() => undefined);
+    };
+    const refused = async (route: Route) =>
+      route.fulfill({
+        status: 401,
+        contentType: "application/problem+json",
+        body: JSON.stringify({ status: 401, code: "unauthenticated" }),
+      });
+    await page.route("**/api/v1/tenant", slow);
+    await page.route("**/api/v1/session", refused);
+    await page.goto(`${real.origin}/setup`);
+    await page.waitForURL(`${real.origin}/sign-in`);
+    // The one held back for certain, and the channel's too if it had not yet answered.
+    await expect.poll(() => ended).toContain("/api/v1/tenant net::ERR_ABORTED");
+    expect(
+      ended.filter((one) => !/^\/api\/v1\/tenant(\/channel)? net::ERR_ABORTED$/.test(one)),
+    ).toEqual([]);
+    expect(await page.evaluate(() => "__psaEarly" in window)).toBe(false);
+    release();
+    await page.unroute("**/api/v1/tenant", slow);
+    await page.unroute("**/api/v1/session", refused);
+    page.off("requestfailed", failed);
+    // The session itself was never ended: the page is as it was.
+    await page.goto(`${real.origin}/setup`);
+    await page.waitForSelector('[data-region="settings"][data-state="here"]');
+  });
+
+  // The setup page's largest paint, held to NFR-P4's 3 seconds again since
+  // the page asks the API as soon as its document is read (m4-u18d; #451).
+  // In CI the settings are the largest paint; on a machine whose fonts make
+  // the heading the larger, the case holds the heading's time and says
+  // nothing of the settings, whose own time is the second figure printed.
+  test("NFR-P4: on a slow line and a slow processor the setup page's largest paint comes within 3 seconds; the time until its settings are there is recorded", async () => {
     const measured = await paintOf(
       real.browser,
       `${real.origin}/setup`,
@@ -334,6 +436,6 @@ describe("over the whole run", () => {
       `NFR-P4, worst of five: /setup paint ${Math.round(measured.paint)} ms (${measured.element}), settings there ${Math.round(measured.usable)} ms`,
     );
     expect(measured.candidates).toBeGreaterThanOrEqual(1);
-    expect(measured.paint).toBeLessThanOrEqual(6_000);
+    expect(measured.paint).toBeLessThanOrEqual(3_000);
   }, 180_000);
 });

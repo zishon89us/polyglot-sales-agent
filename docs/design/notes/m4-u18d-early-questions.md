@@ -1,6 +1,7 @@
 # M4 unit U18d: a signed-in page asks the API as soon as its document is read (design note)
 
-Status: **proposed, revised after its design review**, 2027-01-01
+Status: **built** on 2027-01-01 as section 7 says, after its design
+review. Proposed and revised after that review, 2027-01-01
 (`docs/reviews/2027-01-01-design-m4-u18d-early-questions.md`). The
 review found one High finding: the note said it kept rules that it
 changes (R1 and the nets over R1 and X2). Section 6 now names them,

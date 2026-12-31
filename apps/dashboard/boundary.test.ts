@@ -46,6 +46,9 @@ const MARKUP = [
   "new Function",
   "style=",
 ];
+/** m4-u18d, Q1: the one script element the app writes, and the file it is in. */
+const SCRIPT_FILE = "components/early.tsx";
+const SCRIPT_ELEMENT = "<script nonce={nonce} suppressHydrationWarning>{earlyScript(page)}";
 /** A spread into an element: an object from the API could carry any prop. */
 const SPREAD = /<[A-Za-z][^<>]*\{\s*\.\.\./;
 
@@ -64,9 +67,24 @@ function markupProblems(sources: readonly { name: string; text: string }[]): str
     if (SPREAD.test(text)) {
       problems.push(`${name}: a spread into an element`);
     }
+    // m4-u18d: a script element's text is not escaped as other text is. One file writes one,
+    // and its child is the one constant.
+    // Tests name such elements to look for them in a document; they draw none.
+    const scripts = isTest(name)
+      ? []
+      : (text.match(/<script\b[^>]*>[^<]*/g) ?? []).map((one) =>
+          one.replace(/\s+/g, " ").replace(/> \{/, ">{").trim(),
+        );
+    if (name === SCRIPT_FILE ? scripts.join() !== SCRIPT_ELEMENT : scripts.length > 0) {
+      problems.push(`${name}: a script element`);
+    }
   }
   return problems;
 }
+
+/** m4-u18d, Q1 and Q4: the one request the document's script makes, as it must be written. */
+const EARLY_ASK =
+  'w.fetch(a,{headers:{accept:"application/json"},cache:"no-store",signal:c.signal}).catch(function(){return null;})';
 
 /** Section 4: what the app may not use in this unit. */
 // Written in parts so that this file holds no text with a value put into it.
@@ -104,8 +122,13 @@ function featureProblems(sources: readonly { name: string; text: string }[]): st
       problems.push(`${name}: reads the environment`);
     }
     // m4-u7, R1: the calls to the API are in one file, each address written out.
-    if (name !== "lib/api.ts" && /\bfetch\s*\(/.test(text)) {
+    // m4-u18d, Q1: and, as the text of the document's script, once in one other file, written exactly so.
+    const rest = name === "lib/early.ts" ? text.replace(EARLY_ASK, "") : text;
+    if (name !== "lib/api.ts" && /\bfetch\b/.test(rest.replace(/\/\/.*$/gm, ""))) {
       problems.push(`${name}: calls fetch outside lib/api.ts`);
+    }
+    if (name === "lib/early.ts" && !text.includes(EARLY_ASK)) {
+      problems.push(`${name}: the script's question is not the one written here`);
     }
     if (
       name === "lib/api.ts" &&
@@ -279,8 +302,20 @@ describe("the checks fail when they should", () => {
   test.each<[string, string]>([
     ...MARKUP.map((word): [string, string] => [word, `const a = x.${word};`]),
     ["a style prop", "<p style={{ color: value }}>x</p>"],
+    ["a script element", "<script>{value}</script>"],
+    ["a script element", "<script nonce={nonce}>{code + value}</script>"],
   ])("X2: %s", (_word, text) => {
     expect(markupProblems(one("components/a.tsx", text))).toHaveLength(1);
+  });
+
+  test("m4-u18d: the one file that writes a script element writes exactly the one, with the constant as its child", () => {
+    const file = "components/early.tsx";
+    const written = "<script nonce={nonce} suppressHydrationWarning>{earlyScript(page)}</script>";
+    expect(markupProblems(one(file, written))).toEqual([]);
+    expect(markupProblems(one(file, "return null;"))).toEqual([`${file}: a script element`]);
+    expect(markupProblems(one(file, `${written}<script>{other}</script>`))).toHaveLength(1);
+    expect(markupProblems(one(file, "<script nonce={nonce}>{value}</script>"))).toHaveLength(1);
+    expect(SOURCES.some((source) => source.name === file)).toBe(true);
   });
 
   test("a file the type check does not read is read here all the same, and there is none today", () => {
@@ -317,6 +352,8 @@ describe("the checks fail when they should", () => {
     ["lib/a.ts", "const a = process.env.PSA_API_URL;", "reads the environment"],
     ["components/a.tsx", 'await fetch("/api/v1/session");', "calls fetch outside lib/api.ts"],
     ["app/page.tsx", "const r = await fetch (address);", "calls fetch outside lib/api.ts"],
+    // m4-u18d, Q1: the script's one question is the text written here, and the file holds no other.
+    ["components/early.tsx", EARLY_ASK, "calls fetch outside lib/api.ts"],
     ["lib/api.ts", 'call("GET", path)', "a call whose address is not written out"],
     ["lib/api.ts", 'call("POST", `/api/v1/` + name)', "a call whose address is not written out"],
     [
@@ -517,6 +554,16 @@ describe("the checks fail when they should", () => {
     expect(featureProblems(one(name, text))).toEqual(problems.map((one) => `${name}: ${one}`));
   });
 
+  test("m4-u18d, Q1: the script's file holds its one question exactly as written here, and no other request", () => {
+    expect(featureProblems(one("lib/early.ts", `const code = \`${EARLY_ASK}\`;`))).toEqual([]);
+    expect(featureProblems(one("lib/early.ts", "w.fetch(a,{cache:`no-store`})"))).toEqual([
+      "lib/early.ts: calls fetch outside lib/api.ts",
+      "lib/early.ts: the script's question is not the one written here",
+    ]);
+    expect(
+      featureProblems(one("lib/early.ts", `const code = \`${EARLY_ASK}\`; fetch(other);`)),
+    ).toEqual(["lib/early.ts: calls fetch outside lib/api.ts"]);
+  });
   test("m4-u18b, W2: the one built address is allowed as lib/api.ts writes it, with its pattern, called with a method written out", () => {
     const text = [
       OK,

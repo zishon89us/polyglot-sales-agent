@@ -4,6 +4,7 @@
 // nothing of a tenant's users is in what the server sends (W3).
 
 import type { Metadata } from "next";
+import { Early } from "../../components/early.tsx";
 import { Heading } from "../../components/heading.tsx";
 import { Users } from "../../components/users.tsx";
 import { NO_SCRIPT } from "../../lib/messages.ts";
@@ -14,6 +15,7 @@ export const metadata: Metadata = { title: "Users" };
 export default function Page() {
   return (
     <main>
+      <Early page="users" />
       <Heading>{USERS_WORDS.page}</Heading>
       <noscript>
         <p className="notice notice-refused">{NO_SCRIPT}</p>

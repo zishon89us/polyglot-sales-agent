@@ -7,6 +7,7 @@
 // a page is rendered: on the server one module serves every visitor.
 
 import type { Session } from "./api.ts";
+import { dropEarly } from "./early.ts";
 
 let session: Session | undefined;
 let signedOut = false;
@@ -21,6 +22,8 @@ export const memory = {
   forget(because?: "ended"): void {
     session = undefined;
     signedOut = because === "ended";
+    // m4-u18d, Q7: an answer asked for under that session is nobody's now.
+    dropEarly();
   },
   /** Whether the sign-in page should say the person was signed out; asking takes the answer away. */
   takeSignedOut(): boolean {
