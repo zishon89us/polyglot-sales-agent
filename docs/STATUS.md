@@ -1561,6 +1561,21 @@ M0 Inception met its exit criteria on 2026-11-16; see
   who reads each language's test conversations (row 4). Accepting a
   row does not make its word lists checked by a speaker of the
   language: rows 51 to 54 and 60 say whose they are.
+- **How the server will send a signed-in page's first content is
+  designed** (design note M4 U18c; #451; decisions row 80). The
+  dashboard's server asks the API with the person's cookie before it
+  hands a document's request to the framework, for `/`, `/setup` and
+  (not yet written out) `/users`, and the page shows the answer from
+  the start. The forgery
+  token is kept out of the document, and what the server sent can be
+  read and not used until the browser has asked what it asks today;
+  every failure falls back to the page as it is today. The design
+  review found two things that would not have worked and **a cheaper
+  fix that was not among the choices put to the maintainer:** keep
+  every rule and have the browser ask earlier. **Nothing is built,
+  and nobody has measured either fix.** The next step is a branch
+  that is not merged, which measures both; if the cheaper one holds 3
+  seconds with room to spare, the maintainer is asked.
 - **A signed-in user can see and change their own display name, and
   an owner sees names in the list of users** (design note M4 U11b,
   section 10, 2). The home page says the stored name, or that none is
