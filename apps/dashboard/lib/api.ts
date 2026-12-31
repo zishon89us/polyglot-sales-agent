@@ -538,3 +538,25 @@ export const changeUserRole = (csrfToken: string, id: string, role: Role) =>
 /** 204, whose body is not looked at: the value is `true` and says only that it worked. */
 export const removeUser = (csrfToken: string, id: string) =>
   shaped(callUser("DELETE", id, { csrfToken }), () => true as const, 204);
+
+// SPIKE (#451): what the server read, in the shapes the pages use.
+export interface First {
+  readonly now: number;
+  readonly session: Session | undefined;
+  readonly tenant: Tenant | undefined;
+  readonly channel: Channel | undefined;
+  readonly users: readonly User[] | undefined;
+}
+export function firstOf(raw: unknown): First | undefined {
+  if (typeof raw !== "object" || raw === null) {
+    return undefined;
+  }
+  const given = raw as Record<string, unknown>;
+  return {
+    now: typeof given["now"] === "number" ? given["now"] : 0,
+    session: sessionOf(given["session"]),
+    tenant: given["tenant"] === undefined ? undefined : tenantOf(given["tenant"]),
+    channel: given["channel"] === undefined ? undefined : channelOf(given["channel"]),
+    users: given["users"] === undefined ? undefined : usersOf(given["users"]),
+  };
+}

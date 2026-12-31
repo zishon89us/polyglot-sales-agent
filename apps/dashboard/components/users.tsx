@@ -45,6 +45,7 @@ import {
   type UsersRefusal,
   unchanged,
 } from "../lib/users-messages.ts";
+import { first } from "./first.tsx";
 import { FormNotice, useFormNotice } from "./form-notice.tsx";
 import { When } from "./setup.tsx";
 import { Unknown } from "./unknown.tsx";
@@ -384,7 +385,12 @@ function Owner({
   /** After removing oneself: to the sign-in page, with no word of being signed out (W10). */
   readonly leave: () => void;
 }) {
-  const [list, setList] = useState<List>(ASKING);
+  const [list, setList] = useState<List>(() => {
+    const given = first();
+    return given?.users === undefined
+      ? ASKING
+      : { state: "here", users: given.users, now: given.now };
+  });
   const [asked, setAsked] = useState<Asked | undefined>(undefined);
   const [confirming, setConfirming] = useState(false);
   const [refused, setRefused] = useState<Readonly<Record<string, string>>>({});
@@ -462,7 +468,7 @@ function Owner({
   useEffect(() => {
     mounted.current = true;
     setReady(true);
-    void readList(false);
+    void readList(first()?.users !== undefined);
     return () => {
       mounted.current = false;
       // Gone from the page: an answer still on its way is nobody's.

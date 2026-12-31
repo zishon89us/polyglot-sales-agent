@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type Answer, type Channel, readChannel, readTenant, type Tenant } from "../lib/api.ts";
 import { type Turns, turns } from "../lib/turns.ts";
+import { first } from "./first.tsx";
 
 /** One part of the page: not answered yet, answered, or not answered as hoped. */
 export type Part<T> =
@@ -48,8 +49,11 @@ const ASKING = { state: "asking" } as const;
 function usePart<T>(
   read: () => Promise<{ readonly answer: Answer; readonly value: T | undefined }>,
   over: (answer: Answer) => boolean,
+  given?: T | undefined,
 ): readonly [Part<T>, (quietly?: boolean) => Promise<void>, (value: T) => void] {
-  const [part, setPart] = useState<Part<T>>(ASKING);
+  const [part, setPart] = useState<Part<T>>(
+    given === undefined ? ASKING : { state: "here", value: given },
+  );
   const asked = useRef<Turns | null>(null);
   asked.current ??= turns();
   const ask = useCallback(
@@ -99,15 +103,15 @@ export function useSetup(ended: (answer: Answer) => boolean): SetupParts {
     setGone(true);
     return true;
   }, []);
-  const [tenant, readTenantAgain, putTenant] = usePart(readTenant, over);
-  const [channel, readChannelAgain, putChannel] = usePart(readChannel, over);
+  const [tenant, readTenantAgain, putTenant] = usePart(readTenant, over, first()?.tenant);
+  const [channel, readChannelAgain, putChannel] = usePart(readChannel, over, first()?.channel);
   const askTenant = useCallback(() => readTenantAgain(), [readTenantAgain]);
   const askChannel = useCallback(() => readChannelAgain(), [readChannelAgain]);
   const askTenantQuietly = useCallback(() => readTenantAgain(true), [readTenantAgain]);
   const more = { askTenant, askChannel, putTenant, putChannel, askTenantQuietly, ended: over };
   useEffect(() => {
-    void askTenant();
-    void askChannel();
-  }, [askTenant, askChannel]);
+    void readTenantAgain(first()?.tenant !== undefined);
+    void readChannelAgain(first()?.channel !== undefined);
+  }, [readTenantAgain, readChannelAgain]);
   return gone ? { tenant: ASKING, channel: ASKING, ...more } : { tenant, channel, ...more };
 }

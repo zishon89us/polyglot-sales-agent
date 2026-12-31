@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type Answer, readSession, type Session } from "../lib/api.ts";
 import { memory } from "../lib/memory.ts";
+import { first } from "./first.tsx";
 
 export type Who =
   | { readonly state: "asking" }
@@ -28,7 +29,10 @@ export function useSession(): {
   readonly ended: (answer: Answer) => boolean;
 } {
   const router = useRouter();
-  const [who, setWho] = useState<Who>({ state: "asking" });
+  const [who, setWho] = useState<Who>(() => {
+    const session = first()?.session;
+    return session === undefined ? { state: "asking" } : { state: "in", session };
+  });
 
   const leave = useCallback(
     (because?: "ended") => {
