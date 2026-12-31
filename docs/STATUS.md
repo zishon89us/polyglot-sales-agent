@@ -1564,7 +1564,11 @@ M0 Inception met its exit criteria on 2026-11-16; see
 - **The cheaper fix for #451 is designed** (design note M4 U18d): a
   small constant script in a signed-in page's document asks the API
   as soon as the document is read, and the app takes those answers
-  once. Nothing of a person is in a document. Not built.
+  once. Nothing of a person is in a document. Its design review found
+  that the note claimed to keep rules it changes; it changes four,
+  now named, and three findings changed the design (which answer may
+  be taken, what ends the script's requests, what the users page
+  asks: decisions row 82). Not built.
 - **Both fixes for #451 were measured, and the cheaper one is taken
   first** (design note M4 U18c, section 11; decisions row 81). In CI,
   worst of five: today `/` 2,728 ms, `/setup` 3,396 ms, `/users`

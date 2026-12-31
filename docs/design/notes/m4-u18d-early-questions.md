@@ -1,127 +1,209 @@
 # M4 unit U18d: a signed-in page asks the API as soon as its document is read (design note)
 
-Status: **proposed, not reviewed**, 2027-01-01. Nothing of it is
-built; a rough build was measured and thrown away
-(`m4-u18c-first-content.md`, section 11).
+Status: **proposed, revised after its design review**, 2027-01-01
+(`docs/reviews/2027-01-01-design-m4-u18d-early-questions.md`). The
+review found one High finding: the note said it kept rules that it
+changes (R1 and the nets over R1 and X2). Section 6 now names them,
+and section 8 answers every finding. Three findings changed the
+design itself: which answers may be taken and when (Q6, Q7), what
+ends the script's requests (Q7), and what the users page asks (Q3).
 
 Why: issue #451. No page behind the sign-in meets NFR-P4's 3 seconds
 for the largest paint: what such a page shows of a person comes only
 after the app's code has loaded, run, and asked the API. This note
-moves the asking earlier and changes nothing else. It is the cheaper
-of two fixes, taken first (decisions row 81); the other, the server
-sending the content, is designed in `m4-u18c-first-content.md` and
-kept.
+moves the asking earlier. It is the cheaper of two fixes, taken first
+(decisions row 81); the other, the server sending the content, is
+designed in `m4-u18c-first-content.md` and kept.
 
 ## 1. What is honest to say first
 
-- **The room is not large.** The rough build, in CI, worst of five
-  loads: `/` 2,200 ms, `/setup` 2,628 ms, of 3,000 allowed. On the
-  slower test machine the setup page's content was there only after
-  3,119 ms. A slower runner, or a page that shows more, can take a
-  page past 3 seconds again; then the other design is what is left.
-- **The users page gains less than was measured.** The rough build
-  asked early for the list of users and measured 2,576 ms. That
-  breaks a rule of that page (Q3), so this design asks early only for
-  the session there. Its figure is not known until it is built, and
-  its case goes on recording without holding 3 seconds unless the
-  figure allows it. The requirements do not name the users page among
-  the main screens.
+- **The room is not large.** A rough build, in CI, worst of five
+  loads, largest paint: `/` 2,200 ms, `/setup` 2,628 ms, `/users`
+  2,576 ms, of 3,000 allowed. In CI the largest paint of each page is
+  its own content (a paragraph of the name's form, a row of the
+  settings, a row of the list), so those are the content's times.
+- **On the slower test machine the content is later:** `/` 2,424 to
+  2,576 ms, `/users` 2,728 ms, and the setup page's settings only
+  after about 3,100 ms. There the setup page's largest text is its
+  heading (the fonts differ), so its case passes on the heading's
+  time and says nothing of the settings. A slower runner, or a page
+  that shows more, can take a page past 3 seconds; then the other
+  design is what is left.
+- **The second figure the cases print ("settings there", "list
+  there", "usable") is not the paint.** It is read by the test after
+  it has seen the content in the page, on the slowed processor, and
+  is the latest of five loads: an upper bound. In CI it was about
+  3,000 ms for `/setup` and `/users` with the rough build. NFR-P4 and
+  the cases hold the paint, not that figure.
+- **It helps a document's load only.** The first page after signing
+  in, and every move by a link, is shown by the router with no
+  document read; those are as they are today.
+- **It changes four rules, on purpose** (section 6): where a request
+  to the API may be written (R1) and the net over it; what may be put
+  into a page as a script (X2's net gains a line); where the forgery
+  token may be for a moment (R6); and what an agent's browser asks on
+  the users page (W3, next point).
+- **An agent who types the users page's address now causes one
+  refused request for the list** (Q3). W3 said no route of the users
+  is asked for an agent, "for the person, not a guard". The script
+  cannot know the role when it asks. Asking only for the session
+  there was measured too: 3,300 ms on the test machine, against
+  2,728 ms with the list asked early. So the list is asked, and W3's
+  sentence changes (decisions row 82).
 - **One new place holds the forgery token for a moment:** the
   session's answer, unread, in one property of the page's window,
-  from when the document is read until the app takes it (Q5, Q7).
-  R6 of the sign-in pages' note gains that line.
-- **A page's document holds an inline script for the first time.** It
-  is a constant of the source with the request's nonce; nothing of a
-  request, of the API or of a person is in it (Q1).
-- **Somebody not signed in who loads `/setup` is refused three times
-  where today it is once** (Q3). A refusal changes nothing in the
-  API.
-- **That the framework does not run this script again when its router
-  shows a page is expected, not shown** (Q9). If it does run, the
-  rules below make that harmless.
+  from when the document is read until the app takes it, and never
+  longer than 10 seconds (Q5, Q7).
+- **The app writes an inline script for the first time.** The
+  framework's own inline scripts already carry the nonce. This one is
+  a constant of the source; nothing of a request, of the API or of a
+  person is in it (Q1). Its text and its nonce also appear once more
+  in the document, in the data the framework writes for the browser.
+- **Somebody whose session has ended, or who is not signed in, is
+  refused up to three times on `/setup` and twice on `/users`,**
+  where today it is once. A refusal counts nowhere in the API. A
+  refusal for an ended session tells the browser to drop its cookie;
+  Q7 says why a late one cannot sign out somebody who has just signed
+  in again.
+- **In development the framework will print an error** each time its
+  router shows one of these pages, because it meets a script element
+  while rendering in the browser. It does not run it. The tests run
+  the production build and do not see this.
 
 ## 2. What happens, in order
 
 1. A browser asks for the document of `/`, `/setup` or `/users`.
-2. The document holds one small script, before the app's own. As soon
-   as the browser reads it, it asks the API for what the page will
-   first ask anyway (Q3), and keeps the unread answers.
-3. The app's code loads and runs, as today. The page asks its first
-   questions, as today, through the one function that asks
-   (`call` in `lib/api.ts`).
-4. For a `GET` whose answer the script already asked for, that
-   function takes the script's answer, once, and makes no request.
-   Everything after that point is today's code, unchanged: the same
-   readers, the same states, the same handling of a 401.
-5. Any later question for the same address is a new request.
+2. The document holds one small script, the first thing inside the
+   page's main part. As soon as the browser reads it, it asks the API
+   for what the page will first ask anyway (Q3), keeps the unread
+   answers, and sets a timer that throws them away (Q7).
+3. The app's code loads and runs, as today. The page asks who is
+   signed in, as today, through the one function that asks (`call` in
+   `lib/api.ts`).
+4. That function takes the script's answer for the session, if one is
+   held, and makes no request. If it is a 200, the page's next first
+   questions (the tenant and the channel, or the list of users) may
+   take theirs the same way. Everything after the taking is today's
+   code: the same readers, the same states, the same handling of a
+   401.
+5. Any later question for an address is a request, as today.
 
-If the script did not run, failed, or its answer is too old, step 4
-finds nothing and the page asks as today.
+If the script did not run, the page asks as today.
 
 ## 3. The rules
 
 | # | Rule |
 | --- | --- |
-| Q1 | **The script is a constant.** One server component draws it, given a list of addresses that are literals in the page's own source, of a closed set written in one file. Its text is a fixed piece of code and those addresses. **No value from a request, from the API or from a person is in it,** and it is drawn as a script element's text, not by any of the ways the dashboard forbids for putting a string into a page as markup (X2 stays as it is). A test holds each page's script to its exact text |
-| Q2 | **It carries the request's nonce,** read from the content security policy that the dashboard's server puts on the request for the framework (H1). With no nonce found, no script is drawn and the page is today's. The policy itself does not change |
-| Q3 | **What is asked early, by page.** `/`: `GET /api/v1/session`. `/setup`: that, `GET /api/v1/tenant` and `GET /api/v1/tenant/channel`. `/users`: `GET /api/v1/session` only, because the script cannot know the person's role and no route of the users is asked for an agent (m4-u18b, W3). Every other page: nothing. These are requests the page makes today for anybody signed in; for somebody not signed in, `/setup` now costs three refusals where it cost one |
-| Q4 | **The same request the app would make:** `GET`, `accept: application/json`, never from the browser's cache, to the page's own origin, with the cookie the browser sends. It goes through the dashboard's forwarder like any other |
-| Q5 | **Where the answers are held:** one property of the window, an object with the time the script ran and, by address, the unread answer on its way. Nothing else is put on the window. R6 gains: the session's answer may be held there, unread, until taken |
-| Q6 | **Taken once, by the app's first question for that address.** Taking removes it. Only a `GET` is ever taken; a request that changes something never is |
-| Q7 | **Not kept.** An answer is not taken if the script ran more than 10 seconds before, and everything still held is thrown away when the session ends or is found ended (wherever the pages' memory of who is signed in is emptied) and when the browser shows the page again from its own keep (`pageshow`). So a page shown again asks the API afresh, as R6 says |
-| Q8 | **A failed early question is no answer.** The script catches a failure so that the browser reports no unhandled error; the app then finds nothing usable and asks as today |
-| Q9 | **Only a document's load.** The script is meant to run when a document is read. When the router shows a page, the page asks as today. Should the framework run the script then too, Q6 and Q7 bound what it can do: at most the page's first questions are asked a moment earlier |
-| Q10 | **What is taken is checked for what it is:** the property must be an object of the expected shape and the answer a promise, or it is ignored. Anything else on the page that happened to bear the property's name gives the app nothing |
-| Q11 | **Nothing else changes.** No rule about what is shown when, which answer wins, or what a 401 does is touched: the answer taken is the answer to the page's own first question for this load, a few seconds old at most |
+| Q1 | **The script is a constant.** One server component draws it, given the name of a page from a closed set; one file (`lib/early.ts`) holds the code and each page's addresses as literals. **No value from a request, from the API or from a person is in it.** It is drawn as the one text child of a script element. A test holds each page's script to its exact text, and the text holds none of `<`, `>`, `&` or a single quote |
+| Q2 | **It carries the request's nonce,** read from the content security policy that the dashboard's server puts on the request for the framework (H1), by a pattern that takes only the characters a nonce is made of. With no nonce found, no script is drawn and the page is today's. The policy itself does not change. The component sits first inside each page's main part, with no boundary above it that could hold it back from the document's first piece |
+| Q3 | **What is asked early, by page.** `/`: `GET /api/v1/session`. `/setup`: that, `GET /api/v1/tenant` and `GET /api/v1/tenant/channel`. `/users`: the session and `GET /api/v1/users`. Every other page, the not-found page included: nothing. **For an agent the list's answer is a refusal, made by the API before it looks anything up; the page never takes it and shows what it shows today** (W3 changes: section 6) |
+| Q4 | **The same request the app would make:** `GET`, `accept: application/json`, never from the browser's cache, to the page's own origin, with the cookie the browser sends. It goes through the dashboard's forwarder like any other. All of a script's requests carry one signal by which they can be ended (Q7) |
+| Q5 | **Where the answers are held:** one property of the window, an object with the time the script ran (by the page's own clock, which only goes forward), the unread answers on their way by address, and the means to end the requests. Nothing else is put on the window |
+| Q6 | **Which answer may be taken, and when.** (1) **Once per address per document:** the first time `call` is asked for an address by `GET`, it may take the held answer; that address is marked as asked whether or not there was one, and is never answered from the script again. The answer is removed in the same step in which it is looked up, before anything is waited for, so two questions cannot take one answer. (2) **The session first:** an answer for any other address may be taken only after the session's held answer has been taken and was a 200. (3) **A session question that is answered by a request** (nothing was held, or it was too old) throws away everything held. So the tenant, the channel and the list are never taken beside a session answer other than the one they were asked with. (4) Only a `GET` is ever taken |
+| Q7 | **Not kept.** Everything held is thrown away, **and the script's requests still on their way are ended:** 10 seconds after the script ran, by its own timer; when the pages forget who is signed in (a sign-out, a 401, removing oneself: wherever `memory.forget` is called from an event handler or an effect); when a session taken from the script is not a 200; when the page takes a session from a change's own answer; and when the browser shows the page again from its own keep (`pageshow`), before the page asks again. An answer is also not taken if the script ran more than 10 seconds before. **Ending the requests matters for an ended session:** each refusal tells the browser to drop its cookie, and a refusal arriving after the person has signed in again would drop the new one; a request that was ended delivers nothing |
+| Q8 | **A failed early question is the page's first question, failed.** The script catches the failure so that the browser reports no unhandled error, and marks it. The app, taking it, has no answer, exactly as when its own first request fails today: the generic sentence and "Try again" (R7), which then asks by a request. There is no silent second request |
+| Q9 | **Only a document's load.** The framework does not run a script element it draws when its router shows a page (stated from how React builds such an element; the browser journey holds it by counting requests). If one ran all the same, Q6 (1) gives it nothing to answer: every address the page has asked is already marked |
+| Q10 | **What is taken is checked for what it is:** the property an object of the expected shape, the entry a promise, and what it comes to an answer whose body nobody has read. Anything else is no answer (Q8's case if it was the script's own failure mark; otherwise the app asks by a request) |
+| Q11 | **What changes for the pages' own rules.** The answer taken is the answer to the page's own first question for this load, up to 10 seconds old. The tenant and the channel are asked for before the session has answered, where P2 says "then"; they are still not shown, and not taken, before the session's 200 (Q6, 2). A refusal's wait (`Retry-After`) is counted from an answer that may be some seconds old |
 
 ## 4. What could go wrong, and what stands against it
 
 | # | What | What stands against it |
 | --- | --- | --- |
-| a | **Something a person typed ends up in the script** | Q1: the script has no input. Test: each document's script, byte for byte |
+| a | **Something a person typed ends up in the script** | Q1: the script has no input. Test: each document's script, byte for byte, with the answer's own nonce |
 | b | **The script runs without the policy's leave, or the policy has to be loosened** | Q2. The policy is unchanged; the browser journeys already fail on any report of the policy |
-| c | **Another script reads the held answer** | Only a script of the page's own origin can, and such a script can ask the API itself today. No other origin's script runs (the policy). Unchanged exposure |
-| d | **An old answer is shown as now:** a page kept by the browser, or the app starting late | Q7: 10 seconds, the session's end, `pageshow`. Tests for each |
-| e | **An answer for one person is taken under another:** somebody signs out and another signs in, in the same tab | A sign-in is a move by the router or a new document; Q7 empties what is held when the session ends. Test: sign out, sign in as another, and no call is answered from before |
-| f | **Requests are doubled:** the script asks, and the app asks too | Q6. Test in a browser: for one load of each page, each address is asked exactly once |
-| g | **An agent's browser asks for the users** | Q3. The users journey's existing case holds it |
-| h | **The script breaks a page with scripts off, or a page it is not for** | It is not there (Q3); with scripts off it does not run. Existing cases |
-| i | **The early question fails and the page never loads** | Q8. Test in a browser: the first request of each early address is cut; the page shows as today |
+| c | **Another script reads the held answer** | Only a script of the page's own origin can, and such a script can ask the API itself today; the policy admits no other. Q7 bounds how long it is there |
+| d | **An old answer is shown as now** | Q6 (1) and Q7. Held by unit tests with a set clock, for each way of throwing away; a browser cannot easily be made to hold an untaken answer, and the note says so |
+| e | **One person's tenant is shown to another:** the session's answer is not a 200, the person presses "Try again", and meanwhile the cookie is another's | Q6 (2) and (3): nothing but the session is taken unless the held session was taken and was a 200; a session asked by a request throws the rest away. Unit tests for each order |
+| f | **Requests are doubled, or the script is dead and nobody notices** | Test in a browser, per page: after one load the property is there (the script ran), nothing is held in it, and each address was asked exactly once. If the script did not run the property is absent; if the app did not take, the count is two |
+| g | **A late refusal signs out somebody who has just signed in again** | Q7. Test in a browser: the stand-in for the API holds the tenant's answer; the session is refused; the person is moved to the sign-in page and signs in; the held answer is released; they are still signed in |
+| h | **The script is on a page it is not for** | Q3. Test: the documents of the other pages and of an address with no page do not hold it |
+| i | **The early question fails** | Q8. Test in a browser: the script's request for the tenant is cut; the settings' region says it could not be loaded, as today; "Try again" asks by a request and shows it |
+| j | **A later script element with a value in it passes the nets** | X2's net gains: a script element is written in one named file and nowhere else, and its child is the one named constant (section 6) |
 
 ## 5. Tests
 
 Besides those named in section 4:
 
-- `call`, by unit tests: takes an early answer once; never for a
-  method that changes something; not when older than Q7's time; not
-  when the property is of another shape; falls back when the early
-  question failed; a taken answer goes through the same reading as
-  any other (status, code, fields, the wait).
-- The document's markup: the script is before the page's content,
-  carries a nonce, and is absent from `/sign-in`, `/forgot`,
-  `/reset`, `/invitation` and `/password`.
-- **NFR-P4:** the cases for `/` and `/setup` hold 3 seconds again and
-  their bound of 6 is taken out. The users page's case records, and
-  holds 3 seconds only if the built figure allows it; the pull
-  request says which.
+- The taking, by unit tests: once per address, marked even when
+  nothing was held; never for a method that changes something; not
+  when older than 10 seconds; the session first; a session by request
+  throws the rest away; not when the property or the entry is of
+  another shape, or the answer's body was read; a failure mark is "no
+  answer" with no request; a taken answer goes through the same
+  reading as any other (status, code, fields, the wait).
+- Throwing away, by unit tests: each of Q7's ways removes the
+  property and calls the means to end the requests.
+- The script run as a browser runs it, in a unit test: its requests,
+  their signal, the property's shape, a failure caught and marked,
+  the timer.
+- "No nonce, no script": by a unit test of the pattern, and by the
+  not-found page's document.
+- After a move by the router to `/setup`, each first question is
+  asked once, by the app.
+- **NFR-P4:** the cases for `/`, `/setup` and `/users` hold 3 seconds
+  again and their bound of 6 is taken out.
 - The sign-in, setup and users journeys pass as they are, but where a
-  case counts requests.
+  case counts requests or expects no route of the users for an agent.
 - **Not tested, and said:** a browser other than Chromium; a slower
-  machine than CI's.
+  machine than CI's; what a developer sees in development.
 
-## 6. What changes in earlier notes
+## 6. What changes in earlier notes and nets
 
-- **M4 U7, R6:** one more place (Q5), for a moment.
-- **M4 U7, J20** and the setup and users pages' lists of calls: the
-  same calls; some are made by the document's script.
+- **M4 U7, R1.** Was: the addresses are each written out in
+  `lib/api.ts`, and `fetch` appears in that file only. Becomes: and
+  in `lib/early.ts`, as the text of the document's script, which
+  holds addresses that `lib/api.ts` also asks by `GET` and no other.
+  **The net over R1 (`boundary.test.ts`) changes with it:** the one
+  other file may hold the script's one request, written exactly as
+  the test writes it, and nothing else that asks; in `lib/api.ts` the
+  request stays written exactly as before, once.
+- **X2's net gains a line** (it had none for a script element,
+  because none existed): a script element is written in
+  `components/early.tsx` only, and its child is the script's
+  constant.
+- **M4 U7, R6:** one more place for the session's answer (Q5), unread
+  and for at most 10 seconds.
+- **M4 U7, R7:** unchanged (Q8).
+- **M4 U7, J20,** and the setup and users pages' lists of calls: the
+  same calls; the first of each on a document's load is made by the
+  script.
 - **M4 U18a, P2:** "nothing of the tenant is in the markup the server
   sends" holds. "Then the tenant and the channel are asked for"
-  becomes: asked for when the document is read, and not shown before
-  the session has answered 200, as today.
-- **M4 U6, H1:** unchanged; the nonce gains a second reader.
-- **Threat model:** one line under the entry for the forgery token.
+  becomes Q11's.
+- **M4 U18b, W3:** "for an agent no route of the users is asked"
+  becomes: the page asks none and shows none; the document's script,
+  which cannot know the role, asks for the list once and is refused.
+- **M4 U6, H1 and the words "no inline script":** the policy is
+  unchanged. It allows no inline script without the request's nonce;
+  the app now writes one that has it.
+- **The measurement's section 11 and decisions row 81** said this fix
+  "keeps every rule of the dashboard but one line of R6". That was
+  wrong, and is corrected to the four of section 1.
+- **Threat model:** one line under the entry for the forgery token,
+  and one for the late refusal (section 4, g).
 
 ## 7. What is built
 
-One pull request: the component and its file of addresses, the taking
-in `call`, the emptying, the tests, and the paint cases held again.
+One pull request: the component, `lib/early.ts`, the taking in
+`call`, the throwing away, the nets, the tests, and the three paint
+cases held again.
+
+## 8. The design review's findings, answered
+
+| Id | Severity | Answer |
+| --- | --- | --- |
+| K1 | High | **Accepted.** R1 and both nets are named in section 6 with their new wording; section 1 says four rules change; the measurement's section 11 and decisions row 81 are corrected in this pull request |
+| K2 | Medium | **Accepted; the design is changed.** Q6: once per address per document, marked whether or not anything was held; the session first, and only a 200 opens the others; a session by request throws the rest away. Q9 and section 4's e rest on that |
+| K3 | Medium | **Accepted; the design is changed.** Q4 and Q7: one signal ends the script's requests whenever what is held is thrown away. Section 1 no longer says a refusal changes nothing; section 4's g is its test |
+| K4 | Medium | **Accepted.** Section 4's f is a test that fails when the script is dead; d and e say which tests can fail (unit tests with arranged state); the nonce's test names the answer's own; section 5 names the tests that were missing |
+| K5 | Medium | **Accepted in part.** Section 1 gives both figures and says what the second one is. It is not "the content after 3 seconds": in CI each page's largest paint is its content, and the second figure is the test's own later reading. The measurement's section 11 worded this badly and is corrected |
+| K6 | Medium | **Accepted; decided under the standing instruction** (decisions row 82): the reviewer's (a), ask for the list and accept a refusal for an agent. Asking only for the session was measured on the test machine at 3,300 ms. The reviewer's (b), a script that reads the session's answer, was not taken: the script would no longer be input-free |
+| K7 | Medium | **Accepted.** X2's net gains a line; the note says extended |
+| K8 | Low | **Accepted.** Q9 states it as the framework's behaviour, with the counting test; section 1 says what development prints; the element is marked so that the hidden nonce is not reported as a mismatch |
+| K9 | Low | **Accepted, the other way:** no silent retry. A failed early question is the first question failed, as today (Q8); section 4's i expects "Try again". Q11 says the wait is counted from an older answer |
+| K10 | Low | **Accepted.** Q6 (1) and Q10 |
+| K11 | Low | **Accepted.** Q7: the script's own timer throws everything away after 10 seconds |
+| K12 | Low | **Accepted,** each: the page's forward-only clock (Q5); `pageshow` before the page asks (Q7); `memory.forget` only from handlers and effects (Q7); the pattern (Q2); the place (Q2); one text child (Q1); an old entry counts as asked (Q6, 1) |
+| K13 | Note | **Accepted.** Section 1 and section 6 |
+| K14 | Note | **Accepted.** Section 1 |

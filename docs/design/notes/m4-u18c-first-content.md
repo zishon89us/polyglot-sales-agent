@@ -402,7 +402,11 @@ Two branches that are not merged, each a rough build (pull requests
   today's figure.
 
 Largest paint, worst of five loads, on the slow line and the slowed
-processor. "Then" is when the page's own content was there.
+processor. In CI each page's largest paint is its own content. The
+figure after "then" is read by the test once it has seen the content
+in the page, on the slowed processor, and is the latest of five
+loads: an upper bound on when the content was there, later than the
+paint, and not what NFR-P4 holds.
 
 | Page | Today | Cheaper fix | Server reads |
 | --- | --- | --- | --- |
@@ -436,14 +440,17 @@ of the content; the content's own time is given.
   script asks for the users' list before it can know the person's
   role, so an agent's browser asks for it and is refused, which the
   users page's rule forbids ("no route of the users is asked for an
-  agent"). The fix as designed asks only for the session there, and
-  the users page then gains less than the table shows; its figure is
-  measured when it is built.
+  agent"). Asking only for the session there was measured afterwards
+  on the test machine: 3,300 ms, against 2,728 ms. The fix as
+  designed asks for the list and changes that rule (decisions row
+  82).
 
 **What is done with them.** The cheaper fix is designed and built
-first (design note M4 U18d): it is small, it keeps every rule of the
-dashboard but one line of R6, nothing of a person goes into a
-document, and it closes the miss in CI. This design stays here,
+first (design note M4 U18d): it is small, nothing of a person goes
+into a document, and it closes the miss in CI. (As first written this
+said it "keeps every rule of the dashboard but one line of R6". Its
+design review showed that wrong: it changes four rules, which that
+note's section 6 names.) This design stays here,
 reviewed and unbuilt, for the day the cheaper fix no longer holds,
 which the inbox of U13 and U14 may bring. The two can be had
 together: this one for when a page can be read, that one for when it
