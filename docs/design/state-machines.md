@@ -196,9 +196,14 @@ adds to the table or differs from it:
 | Staff take over | Held by the asker; the reason `staff` is added | Stay | Refused while the holder is signed in; otherwise the asker holds it |
 | Staff release | Refused | Unheld. Stay | An owner: unheld. An agent: refused |
 | Staff hand back | Refused: take it first | As the table says | Refused, for an owner too |
+| Staff close, with one of four fixed reasons (as built in M4 unit U12, `notes/m4-u12-handover-ends.md`; in the database, with no route yet) | `waiting`: refused, take it first. `in-progress`: refused, hand back | `waiting`: → `closed-unanswered` with the reason, and everything a hand-back does. `in-progress`: refused, hand back | Refused, for an owner too |
 | Session ends | As the table says | The same, and the hold ends | The same |
 | The holder is removed; their last live dashboard session is ended (a sign-out, or another user signing in on its browser); they reset their password; they sign in with no session left; or their sessions have all run out and the customer's next message finds the hold | — | Unheld. Stay | — |
 
+- **A `detached` or `followed-up` handover is closed by any user of
+  the tenant,** there being nobody to hold it; the staff member's
+  reason is stored even if it was already 14 days detached and not
+  yet closed as expired. The customer is told nothing at a close.
 - **A takeover of a session that is not handed over** is the trigger
   `staff`: the handover is made in `waiting`, held by the asker. The
   customer is told nothing for the reason `staff`, at the takeover or
@@ -215,7 +220,8 @@ adds to the table or differs from it:
   expired and a new one made. With no active session any takeover is
   refused.
 - **The 24 hours of silence** that M3 detaches a handover after (until
-  unit U12 takes them out) do not detach one that is held, or that is
+  unit U14 takes them out; it was to be U12, until that unit's design
+  review) do not detach one that is held, or that is
   `in-progress`; for an unheld `waiting` one they count from the later
   of its attachment and the end of its last hold.
 - **After a hand-back** the assistant answers nothing that arrived

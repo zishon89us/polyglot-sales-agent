@@ -1,9 +1,10 @@
 // A staff user's hold on a handover (M4 unit U11; design note
 // docs/design/notes/m4-u11-handover-with-staff.md). Here: taking a
 // conversation over, releasing a hold, handing a conversation back to
-// the assistant, the one function that ends a hold on a handover that
-// stays attached, and what M3's 24 hours of silence do when there is a
-// hold.
+// the assistant, closing a handover nobody answered (M4 unit U12; design
+// note docs/design/notes/m4-u12-handover-ends.md), the one function that
+// ends a hold on a handover that stays attached, and what M3's 24 hours
+// of silence do when there is a hold.
 
 import { type CloseReason, SESSION, STAFF_CLOSE_REASONS } from "@polyglot-sales-agent/core";
 import type { Database } from "./connect.ts";
@@ -295,7 +296,12 @@ export type HoldRefusal =
   | { readonly kind: "not-found" }
   /** The asker may not: they do not hold it, or nobody does. */
   | { readonly kind: "not-holder" }
-  /** The handover is attached to no session: there is no hold to end and nothing to hand back. */
+  /**
+   * The handover is in no state for the act. For a release or a
+   * hand-back: attached to no session, so there is no hold to end and
+   * nothing to hand back. For a close: staff have answered it (it is
+   * handed back), or it has already ended.
+   */
   | { readonly kind: "handover-state" }
   /** The asker is not a user of the tenant, or is removed. */
   | { readonly kind: "no-such-user" };
