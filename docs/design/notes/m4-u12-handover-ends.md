@@ -5,11 +5,12 @@ Status: **proposed, revised after its design review**, 2027-01-02
 found one High finding: the note understated what taking out M3's 24
 hours would cost before staff can answer, and did not offer the order
 that avoids the cost. **That order is now taken: the 24 hours stay
-until the unit that first lets staff answer (U14).** Section 9 answers
-every finding. Nothing of it is built.
+until the unit that first lets staff answer (U14).** A narrow review
+found that put right, with no High finding open. Section 9 answers
+every finding of both. Nothing of it is built.
 
-The plan's row: M3's detachment after 24 hours is taken out; a session
-that ends leaves an answered handover `answered` and an unanswered one
+The plan's row, as it was before this note's review: M3's detachment
+after 24 hours is taken out (now U14's); a session that ends leaves an answered handover `answered` and an unanswered one
 listed; staff close one with a reason; one unanswered for 14 days
 after its session ended expires; every ended handover has exactly one
 outcome, by a constraint and a test (US-C6, 7 and 8; US-C14, 16, 18,
@@ -24,7 +25,7 @@ outcome, by a constraint and a test (US-C6, 7 and 8; US-C14, 16, 18,
   U14, so US-C6, 7 (inactivity) is met in the database and by tests,
   not in use. The two timers of this unit do run.
 - **M3's 24 hours are not taken out in this unit,** though the plan's
-  row says so. M3 detaches a handover nobody holds 24 hours after it
+  row said so until this note's review. M3 detaches a handover nobody holds 24 hours after it
   was attached, "since nobody can reply", so that the assistant
   answers again. No screen lets staff answer before unit U14. Taken
   out now, that would mean, for **every** handed-over session
@@ -73,11 +74,11 @@ outcome, by a constraint and a test (US-C6, 7 and 8; US-C14, 16, 18,
 | --- | --- |
 | L1 | **M3's 24 hours stay in this unit, and are U14's to take out.** While they live, a handover they detach has become `detached` like any other: it gets the job of L3, counted from the time M3's rule gives it. What U14 then has to do is listed in section 6 so that it is not found again |
 | L2 | **A handed-over session ends on time.** Whenever a handover becomes attached to a session (made, attached again, or taken over from `detached`: all through the one function that applies a trigger), a job `end-handed-over-session` is queued **whose subject is the handover**, to run when the session's last message is 24 hours old. Queuing replaces any queued job of that type for that handover. The time to run is computed in the database from the stored time and rounded **up** to the millisecond a job's time has, so a job is never due before the moment it is for. When it runs it finds the conversation from the handover's contact, locks the contact and then the conversation, as every act on a named handover does, and asks for the open session at that moment, which is the one place that ends a session (`openSession`). **If the session has ended, its effects have happened there,** the handover's among them. If the session is still open and the handover is still attached to it, the job queues **a new job** for the session's new 24 hours (a deferral of the same job is capped at an hour); a customer who keeps writing costs one run a day. If the handover is no longer attached, or is attached to another session, the job does nothing |
-| L3 | **A detached handover expires on time.** Whenever a handover becomes `detached` (a session's end; and M3's rule while it lives), a job `expire-handover` is queued for it, its subject the handover, to run 14 days after the moment it became detached, which is the moment its session ended and not the moment that was noticed. The tenant and that moment come from the statement that detached it. The time is rounded up as in L2. When it runs, under the same two locks: **still `detached` and 14 days or more since it last became so:** `closed-unanswered`, reason `expired`. **Still `detached` and not yet 14 days** (it ran early, or was attached and detached again): a new job for the right time. **Anything else:** nothing. The closing when a trigger or a takeover finds one 14 days old stays, since a job can be late. **Wherever it is closed as expired, the end time is the moment that was done, and one audit entry with no actor records it** |
+| L3 | **A detached handover expires on time.** Whenever a handover becomes `detached` (a session's end; and M3's rule while it lives), a job `expire-handover` is queued for it, its subject the handover, to run 14 days after the moment it became detached, which is the moment its session ended and not the moment that was noticed (for a detachment by M3's rule, the moment that rule gives: L1). The tenant and that moment come from the statement that detached it. The time is rounded up as in L2. When it runs, under the same two locks: **still `detached` and 14 days or more since it last became so:** `closed-unanswered`, reason `expired`. **Still `detached` and not yet 14 days** (it ran early, or was attached and detached again): a new job for the right time. **Anything else:** nothing. The closing when a trigger or a takeover finds one 14 days old stays, since a job can be late. **Wherever it is closed as expired, the end time is the moment that was done, and one audit entry with no actor records it** |
 | L4 | **Staff close a handover, with a reason.** By its state: **`waiting`:** only its holder may (an owner too must take it first), as for a hand-back (M4 U11, A5), and it is the hand-back of an unanswered handover in everything but the reason: `closed-unanswered`, the session no longer handed over, the hold ended, the customer's messages nobody dealt with marked as dealt with, an assistant reply that still waited discarded, the turn cap counting from now. **`in-progress`:** refused; staff hand back. **`detached`:** any user of the tenant who can sign in, agent or owner; there is nobody to hold it. `closed-unanswered`, ended now, **with the staff member's reason even if it was already 14 days detached and no timer had yet closed it:** what is recorded is what happened. **`followed-up`:** as `detached`. **Already ended, or of another tenant:** refused as the hold's acts refuse (`handover-state`, `not-found`) |
 | L5 | **The reasons staff may give are four:** `answered-elsewhere` (by telephone, in person, on another channel), `no-answer-needed` (the customer said so, or the matter is over), `spam`, `other`. No text is stored with them. The system's own reasons are never accepted from staff: `expired`, `no-response`, `contact-deleted`, `handed-back-unanswered` |
 | L6 | **One outcome, by the database.** A handover has a closing reason exactly when it is `closed-unanswered`, and the reason is one of the eight of L5. With the checks that exist (an end time exactly in the three ended states; answered exactly in the three states staff answered in), every ended handover is exactly one of: `handed-back`; `answered`; `closed-unanswered` with one reason. A `detached` handover has the time it became so. The migration's way back is tested, and it is refused, as every migration here, if a row would break the new check |
-| L7 | **The customer is told nothing at a close,** as at a hand-back. After a close of a `waiting` handover the assistant answers their next message and nothing that arrived before, **and the session's turn cap counts from the close, as from a hand-back** (M4 U11, D6; decisions row 78 d). Without that, closing a handover made at the turn cap would hand the session over again at the customer's next message, for ever. It does mean a customer closed as `spam` is answered by the assistant again; stopping a contact is another rule's work (the rate pause, opt-out), not a close's |
+| L7 | **The customer is told nothing at a close,** as at a hand-back. After a close of a `waiting` handover the assistant answers their next message and nothing that arrived before, **and the session's turn cap counts from the close, as from a hand-back** (M4 U11, D6; decisions row 78 d). Without that, closing a handover made at the turn cap would hand the session over again at the customer's next message, for ever. **That same time is also the only mark by which a turn of the assistant already running learns that staff ended the handover,** and so answers nothing staff were meant to read (M4 U11, D6). It does mean a customer closed as `spam` is answered by the assistant again; stopping a contact is another rule's work (the rate pause, opt-out), not a close's |
 | L8 | **The record.** A close by staff is one audit entry: who, which handover, the reason, the state it was in. An expiry is one audit entry with no actor (L3), by whichever path closed it. No text of a customer is in either |
 | L9 | **Timers for what lacks one.** When a worker starts, **and once an hour while it runs,** every attached handover with no job of L2 waiting or running gets one, and every `detached` one with none of L3 gets one. Tenant by tenant, each handover's row held while its job is looked for and queued, so two workers doing this at once do not both queue (as the daily check of credentials does, M4 U9, K26). So a handover made before this unit, or by a process of an older build during a deployment, or whose job ended dead, still ends, within the hour |
 | L10 | **A timer never decides from its own payload, and none is cancelled.** Each holds identifiers only, reads the state again under the locks when it runs, and does nothing if the state has moved on (architecture, "Timers"). Run twice, late, early, or for a handover that was closed meanwhile, it changes nothing it should not. A close, a hand-back and an attachment cancel no job: the job that finds nothing to do is the whole rule |
@@ -102,7 +103,7 @@ the API as they do the hold's.
 | c | **A close and a customer's message at the same moment** | Both take the contact's lock and then the conversation's (M3 U2; #347). Test with two transactions: whichever is second sees what the first did |
 | d | **An agent closes what another is answering** | L4: `in-progress` is refused; `waiting` needs the hold. Tests for an agent and for an owner who do not hold it |
 | e | **A reason that is personal data, or that imitates the system's** | L5: a fixed list, checked by the code and by the database (L6). Tests: each system reason from staff is refused; a word outside the eight cannot be stored by any path |
-| f | **The assistant answers, after a close, a message staff were meant to read** | L4: as at a hand-back, those messages are marked. The same test as D6's, for a close |
+| f | **The assistant answers, after a close, a message staff were meant to read** | L4 and L7: as at a hand-back, those messages are marked, and a turn already running finds the close's time. Tests: as D6's, for a close; and a turn running across a take and a close stores nothing |
 | g | **A flood of jobs:** a customer writing every minute for a month | L2: one queued job per handover, replaced, and it runs once per 24 hours of the session's life |
 | h | **A lost job** | L9, at each start of a worker and hourly. A job that fails ends dead with an alert to the operator, as any does, and the next hour's pass gives the handover a new one. Test: a dead job, then the pass |
 
@@ -120,10 +121,14 @@ In this unit:
 - **Architecture, "Timers":** the rows "Session end" and "detached
   expiry" as built: queued at attachment and at detachment, the first
   queuing itself again, neither cancelled.
-- **Data model, `handovers`:** the new checks; the closing reasons.
+- **Data model, `handovers`:** the new checks; the closing reasons;
+  and its sentence "M4 unit U12 takes that out", which becomes U14.
+- **State machines, section 2,** "The hold, as built": "until unit
+  U12 takes them out" becomes U14.
 - **API and OpenAPI:** `HandoverClose.reason` is one of four words,
   not text. The route stays unbuilt and marked so.
-- **The plan:** U12's row (the 24 hours moved to U14) and U14's.
+- **The plan:** U12's row and U14's, changed with this note's
+  revision: the 24 hours are U14's.
 - **Traceability:** US-C6 (7, 8), US-C14 (16, 18, 20, 21).
 - **#193:** its part about the closing reason is answered; the rest
   of it (other free-text and personal fields) stays open.
@@ -133,7 +138,15 @@ that it is not found again:** M4 U11's note: A6 ("the 24 hours count
 from the release"), A8, A13, D7, the row of its section 4's table,
 and choice i of its section 9; M3 U11's note; decisions rows 53, 55 b
 and 78 i, which rest on the 24 hours as a bound; the data model's M3
-paragraph; the comments at the head of `packages/db/src/hold.ts`; the
+paragraph and the state machines' "The hold, as built"; the rule's
+own code (the two places in `outbound.ts` that ask whether the silence
+ran out, and what `joinHandover` says of it; `detachHandover` and
+`HANDOVER_SILENCE_HOURS` in `handover.ts` and their export; the
+24-hour arithmetic in `silenceRanOut`); what this unit adds for the
+rule's sake (the queuing of L3 in `detachHandover`; "while M3's rule
+lives" in L1 and L3 and in section 2's table; the "detached expiry"
+row of the architecture's timers; the plan's parenthesis in U12's
+row); the comments at the head of `packages/db/src/hold.ts`; the
 tests of the rule (in `takeover.test.ts`, `handover-staff.test.ts`,
 `hand-back.test.ts` and the worker's `disclosure.test.ts`, one of
 which uses the detachment as its way back to an answering assistant).
@@ -166,13 +179,13 @@ review.**
 
 | # | Taken | The other way |
 | --- | --- | --- |
-| a | **M3's 24 hours stay until staff can send a message (U14),** against the plan's row for this unit | Taken out now, as the plan says: every handed-over session whose customer keeps writing is then answered by nobody until U14 is built, and told so once; decisions rows 53 and 55 b lose the bound they were accepted with |
+| a | **M3's 24 hours stay until staff can send a message (U14),** against the plan's row for this unit as it was | Taken out now, as the plan says: every handed-over session whose customer keeps writing is then answered by nobody until U14 is built, and told so once; decisions rows 53 and 55 b lose the bound they were accepted with |
 | b | Four fixed reasons and no text (L5) | Free text as the API's design had it, with the retention of messages applied to it: staff can say anything, and it has to be treated as personal data everywhere it goes |
 | c | Only the holder closes a `waiting` handover; anybody of the tenant a `detached` one (L4) | Anybody closes anything unanswered: simpler, and an agent can close what a colleague has just taken |
 | d | `in-progress` cannot be closed, only handed back | Closing it too: then an answered handover could end as `closed-unanswered`, which its name denies |
 | e | Nothing is said to the customer at a close (L7) | A sentence telling them the request was closed: another fixed text in every language, and for `spam` the wrong thing to send |
 | f | A handed-over session ends by a timer; other sessions do not | Every session by a timer: one job per session for a rule only handovers need |
-| g | After a close of a waiting handover the turn cap counts from the close, as after a hand-back (L7) | The cap keeps counting: a handover made at the cap and closed is made again at the next message |
+| g | After a close of a waiting handover the turn cap counts from the close, as after a hand-back (L7) | The cap keeps counting: a handover made at the cap and closed is made again at the next message, and a turn already running needs another mark to learn of the close |
 
 ## 9. The design review's findings, answered
 
@@ -195,3 +208,15 @@ review.**
 | P15 | Note | **Said** in section 6's list for U14 |
 | P16 | Note | **Left as designed.** The audit entry carries the word |
 | P17 | Note | **Said** in L1: while M3's rule lives, its detachments count from the time it gives |
+
+### The narrow review of P1's answer
+
+It found P1 put right and no High finding. Its four findings are
+answered here, **checked by the author only.**
+
+| Id | Severity | Answer |
+| --- | --- | --- |
+| R1 | Medium | **Accepted.** Section 6's first list names both sentences; they change with the first pull request |
+| R2 | Low | **Accepted.** Section 6's list for U14 names the rule's code and what this unit adds for its sake |
+| R3 | Low | **Accepted.** L7, choice g and section 5's f |
+| R4 | Low | **Accepted.** "As it was"; decisions row 83 c says "a detached one"; L3 points to L1. H2's test claims no more than "once the customer stops writing" |

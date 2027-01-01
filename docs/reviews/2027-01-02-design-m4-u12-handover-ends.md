@@ -129,3 +129,80 @@ Each finding is answered in the note's own section 9. The one High
 (P1) was accepted by taking the reviewer's other order: M3's 24 hours
 are not taken out in this unit. A narrow review of that answer
 follows.
+
+---
+
+## Part B: the narrow review of the answer to P1
+
+Reviewer: a second independent subagent, on 2027-01-02, reading a copy
+with the revised note; it ran nothing. Its report, unedited:
+
+P1: put right. New findings: 0 High, 1 Medium, 3 Low.
+
+# Narrow review of the answer to P1: m4-u12-handover-ends.md (M4 U12), revised 2027-01-02
+
+Scope: whether P1 is put right, whether the design works with M3's 24 hours still in place, and whether the revision introduced a new High. Read only; nothing run.
+
+## Answers to the four questions
+
+1. **P1 is put right.** With the rule staying, no customer is unanswered for longer than before this unit and none is told less.
+   - L2 ends a handed-over session at `last_message_at` + 24 h, which is the `ended_at` that `openSession` already gives it at the next touch (packages/db/src/sessions.ts:88-90). Only the moment it is noticed moves.
+   - Both callers of the rule are untouched (packages/db/src/outbound.ts:628-631 and 1211-1214), so the detachment, the answering assistant after it, and the new telling at a re-attachment (packages/db/src/handover.ts:269-270) stay as M3 built them.
+   - Section 1, L1, section 2's third row, section 8 a, decisions row 83 a and its answer, plan rows U12 and U14 (docs/plans/m4-handover-dashboard.md:159, 161) and docs/STATUS.md:1564-1573 all say the rule stays. Rows 53 and 55 b keep their bound (docs/decisions-needed.md:112).
+   - The removal is in the plan's U14 row in bold, with a pointer to section 6. U14 cannot miss the removal itself. What is incomplete is the list of what changes with it (R1, R2).
+
+2. **The two timers work beside M3's rule.** No gap found in (i) to (v).
+   - (i) `detachHandover` has no tenant argument (handover.ts:353), but both callers hold `tenantId` and the row has `tenant_id`, so "from the statement that detached it" is a RETURNING clause. `detached_at` is the 24-hour mark, as L1 and P17's answer say. A run time in the past is claimed at once (`run_at <= now`, packages/db/src/jobs.ts:137). In fact it is never past: the rule is noticed within 24 hours of the mark, and the job is due 14 days after it.
+   - (i, emergency path) The handover is detached and attached again in one transaction (outbound.ts:1211-1222). The L3 job queued there later finds it `waiting` and does nothing; the L2 job is queued by the attachment.
+   - (ii) A re-attachment sets `attached_at` and clears `detached_at` (handover.ts:218-228) and goes through `applyHandoverTrigger`, so it gets a new L2 job. A second detachment replaces the old L3 job. If the old one is already running, it reads the state under the locks and queues for the new time. No gap.
+   - (iii) Right. `openSession` touches only handovers with `session_id` equal to the session (sessions.ts:98-107). The L2 job of a handover detached by M3's rule finds it unattached and stops. That session ends when next touched, like any session that is not handed over.
+   - (iv) Consistent with A13 (1) and (2). `silenceRanOut` returns nothing for a hold in force and is `waiting` only (packages/db/src/hold.ts:153-168). A session's end clears the hold in the same statement (sessions.ts:104). L2 only brings that end forward to its own time.
+   - (v) No bad interaction. `cancelJobs` leaves a running row (jobs.ts:103-104). The running job waits for the contact and conversation locks, reads the state after the replacement committed, and its own re-queue replaces the replacement. If it ran first, the attachment replaces what it queued. `completeJob` deletes by id (jobs.ts:178). No unique index on (tenant, type, subject) stands in the way (migration 0002, lines 50-52).
+   - Jobs as they are: `enqueueJob` takes a `Date` (jobs.ts:43). A time rounded up to the millisecond in SQL passes through it without loss. No change to the jobs table is needed.
+
+3. **L7 and choice g are consistent with `handBack` and row 78 d.** `handBack` sets `turns_counted_from` (hold.ts:446-449). The counts of fallbacks are cleared at every attachment (handover.ts:242-248), so a close needs nothing more. I found no case where a close lets the assistant answer what a hand-back of an unanswered handover would not. The "other way" of g is understated (R3).
+
+4. **No new High.**
+
+## Findings
+
+### R1 (Medium) - Section 6, first list: two as-built documents will say U12 takes the rule out, and neither list corrects them
+- **What is wrong.** Two documents name U12 as the unit that removes the rule. Once U12 merges without removing it, both are false. Section 6's "In this unit" list does not correct either sentence, and its U14 list does not name the first.
+- **How I know.**
+  - docs/design/state-machines.md:217-218: "The 24 hours of silence that M3 detaches a handover after (until unit U12 takes them out)".
+  - docs/design/data-model.md:421-423: "M4 unit U12 takes that out, and until then it stays for a `waiting` handover".
+  - Section 6's first list has for the data model only "the new checks; the closing reasons", and for state machines section 2 only the "Staff close" row and the timing.
+- **Why Medium.** It is the kind of contradiction P4 and P5 were about, created by the revision itself.
+- **To put right.** Add both sentences to section 6's first list ("U12" becomes "U14"), in pull request 1 of section 7. Add state-machines.md:217-220 to the U14 list.
+
+### R2 (Low) - Section 6, "Left for U14": the list omits code and what this unit itself adds
+- **What is wrong.** The list names documents, the head comment of `hold.ts` and tests. It omits the following.
+  - The rule's own code: the two call sites and the doc comment of `joinHandover` (outbound.ts:586-589, 628-631, 1209-1214); `detachHandover` and `HANDOVER_SILENCE_HOURS` (handover.ts:19, 346-360); their export (packages/db/src/index.ts:55); the 24-hour arithmetic inside `silenceRanOut` (hold.ts:150-169), of which only the hold-ending branch stays.
+  - What this unit adds for the rule's sake: the L3 queuing in `detachHandover`; the words "and M3's rule while it lives" in L1 and L3; section 2's third row; the "detached expiry" row of architecture "Timers" as this unit rewrites it; the plan's U12 parenthesis.
+- **How I know.** A search for `silenceRanOut`, `detachHandover` and `HANDOVER_SILENCE_HOURS` across the copy gives the files above; section 6, lines 131-142 of the note, names none of them but `hold.ts`.
+- **To put right.** Add them to the list. The plan's U14 row already points at it.
+
+### R3 (Low) - Section 8 g and L7: the other way costs more than the note says
+- **What is wrong.** Choice g's other way is given as "the cap keeps counting: a handover made at the cap and closed is made again at the next message". But `turns_counted_from` is also the only mark by which a turn in flight learns that staff ended the handover.
+- **How I know.** `handedBackSince` tests `s.turns_counted_from >= c.turn_started_at` (handover.ts:303-313), and `joinHandover` reads it when it finds no waiting handover (outbound.ts:614-626). A second read is at outbound.ts:2000.
+- **What follows.** A close that did not set the column would let a turn that began before or during the hold fall through to "none" and answer a batch staff were meant to read. That is section 5 f's own risk. The design as taken (g) is sound; only the alternative is misdescribed.
+- **To put right.** Say in g and L7 that the column is set at a close for both reasons, so the other way needs another mark for a turn in flight. Have section 5 f's test cover a turn running across a take and a close.
+
+### R4 (Low) - Leftover wording from before the plan was changed
+- **"Against the plan's row."** Lines 11-12 of the note ("The plan's row: M3's detachment after 24 hours is taken out"), section 1 ("though the plan's row says so"), section 8 a and decisions row 83 a all say this. The plan's U12 row already says the removal is U14's (docs/plans/m4-handover-dashboard.md:159). Section 6 still lists that plan change as to be made "in this unit". Say "against the plan's row as it was", and quote the row as it now is.
+- **Decisions row 83 c.** It reads "anybody of the tenant closes one whose session has ended" (docs/decisions-needed.md:112). While M3's rule lives, a `detached` handover can have an open session in which the assistant is answering (`detachHandover` runs with the session open). L4 says `detached` and is right; the row should say "a detached one".
+- **L3.** "14 days after the moment it became detached, which is the moment its session ended" is not true of a detachment by M3's rule. L1 covers it; a cross-reference in L3 would do.
+
+## Not checked
+- The tests section 6 names: that they exist as described, and which one uses the detachment as its way back. I saw only that packages/db/test/takeover.test.ts:762 has a block on the 24 hours.
+- M3 U11's note, and M4 U11's note beyond rows A6, A8, A13, D6 and D7.
+- docs/design/architecture.md "Timers" beyond lines 535-536.
+- The worker's handlers, `failJob` and how a failed job is retried; the migration that grants the application role its rights on jobs (taken from the first review).
+- Whether a daily cycle of detachment and re-attachment under M3's rule (a session at the turn cap, say) keeps a handover from ever reaching 14 days. That is M3's behaviour today and unchanged by this unit, but H2's new test should not claim more than "once the customer stops writing".
+- The other findings of the first review (P4, P5, P7, P8, P10 to P12, P14 to P16) and their answers.
+- No test was run and no SQL executed.
+
+### Author's response to Part B
+
+No High finding is open. R1 to R4 are answered in the note's section
+9, checked by the author only.
