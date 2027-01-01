@@ -2,7 +2,7 @@
 // worker runs them (M4 unit U12; design note
 // docs/design/notes/m4-u12-handover-ends.md, L2, L3, L9 and L10). Each
 // job names a handover and nothing else; what it does is decided by the
-// state it reads when it runs (`packages/db/src/handover-ends.ts`).
+// state it reads when it runs (the file `handover-ends.ts` of the database package).
 
 import {
   type Database,
@@ -20,7 +20,7 @@ const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const HANDOVER_TIMERS_EVERY_MS = 60 * 60_000;
 
 function named(job: Job): { tenantId: string; handoverId: string } {
-  const handoverId = (job.payload ?? {})["handoverId"];
+  const handoverId = job.payload?.["handoverId"];
   if (job.tenantId === null || typeof handoverId !== "string" || !ID.test(handoverId)) {
     // Final: running it again would meet the same job.
     throw Object.assign(new Error("timer-not-named"), { code: "timer-not-named", final: true });

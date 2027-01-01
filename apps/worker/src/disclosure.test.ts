@@ -1677,7 +1677,10 @@ describe("the handover record (M3 unit U11; US-C6)", () => {
     await run([{ kind: "provider-error", code: "unavailable" }]);
     expect(bodies()).toEqual([`${TOLD}\n\n${WILL_REPLY}`]);
     expect((await handovers()).map((row) => row.reasons)).toEqual([["requested"]]);
-    expect((await administrator.query("SELECT 1 FROM jobs")).rowCount).toBe(0);
+    // No job but the one every handover has: its session's end (M4 unit U12, L2).
+    expect((await administrator.query("SELECT type FROM jobs")).rows).toEqual([
+      { type: "end-handed-over-session" },
+    ]);
   });
 
   test("G6: a second fallback that the channel reports failed before its send is recorded hands nothing over", async () => {
@@ -2952,7 +2955,10 @@ describe("a tenant that is not answering, and the notice to staff (M3 unit U10, 
       noticed.push(notice);
     });
     expect(noticed).toHaveLength(1);
-    expect((await administrator.query("SELECT 1 FROM jobs")).rowCount).toBe(0);
+    // No job but the one every handover has: its session's end (M4 unit U12, L2).
+    expect((await administrator.query("SELECT type FROM jobs")).rows).toEqual([
+      { type: "end-handed-over-session" },
+    ]);
   });
 });
 
@@ -3997,7 +4003,8 @@ describe("when the model's provider fails (M3 unit U15, first part; US-C15, 1 to
         { state: "waiting", reasons: ["provider-failure"], urgent: false, attached: true },
       ]);
       expect(await marks()).toEqual([{ marked: false, told: false }]);
-      expect(await timers()).toEqual([]);
+      // No timer of the provider's; the one left is the handover's own (M4 unit U12, L2).
+      expect((await timers()).map((timer) => timer.type)).toEqual(["end-handed-over-session"]);
       expect(reported).toEqual([`provider-failed ${code}`, "handed-over provider-failure"]);
     },
   );
@@ -4110,7 +4117,8 @@ describe("when the model's provider fails (M3 unit U15, first part; US-C15, 1 to
     expect(await run([down(), down(), down()])).toBe(3);
     expect(bodies()).toEqual([`${TOLD}\n\n${WILL_REPLY}`]);
     expect((await handovers()).map((row) => row.reasons)).toEqual([["provider-failure"]]);
-    expect(await timers()).toEqual([]);
+    // No timer of the provider's; the one left is the handover's own (M4 unit U12, L2).
+    expect((await timers()).map((timer) => timer.type)).toEqual(["end-handed-over-session"]);
     expect(reported).toEqual(["provider-failed unavailable", "handed-over provider-failure"]);
   });
 
@@ -4137,7 +4145,8 @@ describe("when the model's provider fails (M3 unit U15, first part; US-C15, 1 to
     expect(await run([down()])).toBe(1);
     expect((await handovers()).map((row) => row.reasons)).toEqual([["requested"]]);
     expect(await marks()).toEqual([{ marked: false, told: false }]);
-    expect(await timers()).toEqual([]);
+    // No timer of the provider's; the one left is the handover's own (M4 unit U12, L2).
+    expect((await timers()).map((timer) => timer.type)).toEqual(["end-handed-over-session"]);
     // The operator still sees that the provider failed.
     expect(reported).toEqual(["provider-failed unavailable", "handed-over requested"]);
   });
