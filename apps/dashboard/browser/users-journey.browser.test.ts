@@ -6,7 +6,7 @@
 // removes them. One run, in order.
 
 import { AxeBuilder } from "@axe-core/playwright";
-import type { BrowserContext, Page } from "playwright-core";
+import type { BrowserContext, Page, Request, Response } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { APP_ROLE, CROSS_ROLE } from "../../../packages/db/src/index.ts";
 import { createTestDatabase } from "../../../packages/db/test/harness.ts";
@@ -108,17 +108,24 @@ describe("an owner invites an agent", () => {
 });
 
 describe("what an agent can and cannot do (US-D7, 2)", () => {
-  test("an agent sees no link to the users, and at its address only that the page is an owner's: no route of the users was asked", async () => {
+  test("an agent sees no link to the users, and at its address only that the page is an owner's: the page asks no route of the users, and the document's one early question for the list is refused and never shown", async () => {
     expect(await agent.getByRole("link", { name: "Users" }).count()).toBe(0);
     expect(await agent.getByRole("link", { name: "Set up your business" }).count()).toBe(1);
+    const refusals: number[] = [];
+    const seen = (response: Response) => {
+      if (new URL(response.url()).pathname === "/api/v1/users") {
+        refusals.push(response.status());
+      }
+    };
+    agent.on("response", seen);
+    const before = agentCalls.length;
     await agent.goto(`${real.origin}/users`);
     await expect.poll(() => agent.locator("[data-owners-only]").textContent()).toBe(OWNERS_ONLY);
     expect(await agent.locator("form, ul").count()).toBe(0);
-    // What the agent's browser asked is recorded: the session, asked again by this page, is in it.
-    await expect
-      .poll(() => agentCalls.filter((call) => call === "GET /api/v1/session").length)
-      .toBeGreaterThanOrEqual(2);
-    expect(agentCalls.filter((call) => call.includes("/users"))).toEqual([]);
+    // m4-u18d, Q3: the script cannot know the role. It asks once; the API refuses; the page takes nothing.
+    await expect.poll(() => refusals).toEqual([403]);
+    agent.off("response", seen);
+    expect(agentCalls.slice(before).sort()).toEqual(["GET /api/v1/session", "GET /api/v1/users"]);
   });
 
   test("an agent can read the setup page and change nothing there: no form on the page, and the API refuses a change sent without the page", async () => {
@@ -253,13 +260,34 @@ describe("the checks of a main screen, held on this one too (NFR-U2, U3, P4)", (
     expect(sizes[1]).toBe(360);
   });
 
-  // The users page does not meet NFR-P4 either (#451). Until the list
-  // showed names (m4-u11b) its largest text was a heading, drawn before
-  // the list was read, and the case held 3 seconds without the list
-  // being counted. A row with a name and an address is larger than the
-  // heading; it comes after the list is read: 3,360 ms in CI on
-  // 2026-12-31. This case records the figure and holds twice the limit.
-  test("the users page's largest paint on a slow line and a slow processor is recorded and is under 6 seconds; NFR-P4's 3 seconds are not held here (#451); the time until its list is there is recorded", async () => {
+  test("m4-u18d: one load of the owner's page asks who is signed in and for the list exactly once each, by the document's script, and leaves nothing held", async () => {
+    const asked: string[] = [];
+    const seen = (request: Request) => {
+      const { pathname } = new URL(request.url());
+      if (pathname.startsWith("/api/")) {
+        asked.push(`${request.method()} ${pathname}`);
+      }
+    };
+    owner.on("request", seen);
+    await owner.goto(`${real.origin}/users`);
+    await owner.waitForSelector('[data-region="people"][data-state="here"]');
+    owner.off("request", seen);
+    // Once each. Had the script not run, the property is absent; had the app not taken, twice each.
+    expect(asked.sort()).toEqual(["GET /api/v1/session", "GET /api/v1/users"]);
+    expect(
+      await owner.evaluate(() => {
+        const early = (window as never as { __psaEarly?: { asked: object } }).__psaEarly;
+        return early === undefined
+          ? "no script ran, or ten seconds passed"
+          : Object.keys(early.asked);
+      }),
+    ).toEqual([]);
+  });
+
+  // Held to 3 seconds again since the page asks who is signed in, and for the
+  // list, as soon as its document is read (m4-u18d; #451). The largest paint
+  // is a row of the list.
+  test("NFR-P4: on a slow line and a slow processor the users page's largest paint comes within 3 seconds; the time until its list is there is recorded", async () => {
     const measured = await paintOf(
       real.browser,
       `${real.origin}/users`,
@@ -270,6 +298,6 @@ describe("the checks of a main screen, held on this one too (NFR-U2, U3, P4)", (
       `NFR-P4, worst of five: /users paint ${Math.round(measured.paint)} ms (${measured.element}), list there ${Math.round(measured.usable)} ms`,
     );
     expect(measured.candidates).toBeGreaterThanOrEqual(1);
-    expect(measured.paint).toBeLessThanOrEqual(6_000);
+    expect(measured.paint).toBeLessThanOrEqual(3_000);
   }, 180_000);
 });

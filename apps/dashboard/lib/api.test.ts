@@ -3,7 +3,7 @@
 // token on the two calls that need it and on no other; and what a page is
 // given back for each kind of answer.
 
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as api from "./api.ts";
 import {
   acceptInvitation,
@@ -15,6 +15,7 @@ import {
   signIn,
   signOut,
 } from "./api.ts";
+import { EARLY_PROPERTY, newDocumentForTests } from "./early.ts";
 
 interface Call {
   readonly address: unknown;
@@ -132,6 +133,137 @@ describe("each call, as it is sent", () => {
     for (const call of calls) {
       expect(call.address).toMatch(/^\/api\/v1\/[a-z/-]+$/);
     }
+  });
+});
+
+describe("an answer the document's script already asked for (m4-u18d, Q6 to Q8)", () => {
+  const window = globalThis as unknown as Record<string, unknown>;
+  const stopped: string[] = [];
+  const hold = (answers: Record<string, unknown>, at: number = performance.now()): void => {
+    window[EARLY_PROPERTY] = {
+      at,
+      asked: { ...answers },
+      stops: Object.fromEntries(
+        Object.keys(answers).map((path) => [path, () => stopped.push(path)]),
+      ),
+    };
+  };
+  beforeEach(() => newDocumentForTests());
+  afterEach(() => {
+    newDocumentForTests();
+    stopped.length = 0;
+  });
+  const early = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+    Promise.resolve(new Response(JSON.stringify(body), { status, headers }));
+  const OTHER = { ...SESSION, csrf_token: "token-of-a-later-answer" };
+  const made = () => calls.map((call) => `${call.method} ${call.address}`);
+
+  test("is taken by the first question for its address, with no request made; the second question is a request", async () => {
+    answering(200, OTHER);
+    hold({ "/api/v1/session": early(200, SESSION) });
+    expect((await readSession()).session?.csrfToken).toBe("token-of-the-session");
+    expect(calls).toEqual([]);
+    expect((await readSession()).session?.csrfToken).toBe("token-of-a-later-answer");
+    expect(made()).toEqual(["GET /api/v1/session"]);
+  });
+
+  test("the session first, and only a 200 opens the rest: the tenant and the channel asked beside it are then taken, with no request", async () => {
+    answering(503, { code: "unavailable" });
+    hold({
+      "/api/v1/session": early(200, SESSION),
+      "/api/v1/tenant": early(404, { code: "not-found" }),
+      "/api/v1/tenant/channel": early(404, { code: "not-found" }),
+    });
+    expect((await readSession()).answer.status).toBe(200);
+    expect((await api.readTenant()).answer.status).toBe(404);
+    expect((await api.readChannel()).answer.status).toBe(404);
+    expect(calls).toEqual([]);
+    // And once only.
+    expect((await api.readTenant()).answer.status).toBe(503);
+    expect(made()).toEqual(["GET /api/v1/tenant"]);
+  });
+
+  test.each([
+    ["refused", 401, { code: "unauthenticated" }],
+    ["limited", 429, { code: "rate-limited" }],
+    ["a 200 that is not a session", 200, { not: "a session" }],
+  ])(
+    "a session from the script that is %s opens nothing: what was asked beside it is ended, and asked by a request if the page ever asks",
+    async (_name, status, body) => {
+      answering(200, {});
+      hold({ "/api/v1/session": early(status, body), "/api/v1/tenant": early(200, {}) });
+      const { answer } = await readSession();
+      expect(answer.status).toBe(status === 200 ? 0 : status);
+      expect(calls).toEqual([]);
+      if (status === 200) {
+        // Not in the shape of a session: the page does not know who is signed in and asks for no
+        // part. Its next question for the session is a request, and that throws the rest away.
+        expect(stopped).toEqual([]);
+        await readSession();
+        calls.length = 0;
+      }
+      expect(stopped).toEqual(["/api/v1/tenant"]);
+      await api.readTenant();
+      expect(made()).toEqual(["GET /api/v1/tenant"]);
+    },
+  );
+
+  test("is read as any answer is: a refusal's status, its code and its wait", async () => {
+    answering(200, SESSION);
+    hold({ "/api/v1/session": early(429, { code: "rate-limited" }, { "retry-after": "7" }) });
+    expect(await readSession()).toEqual({
+      answer: { status: 429, code: "rate-limited", fields: [], retryAfter: 7 },
+      session: undefined,
+    });
+    expect(calls).toEqual([]);
+  });
+
+  test("Q8: a question of the script's that failed is the page's first question failed: no answer, and no request", async () => {
+    answering(200, OTHER);
+    hold({ "/api/v1/session": Promise.resolve(null), "/api/v1/tenant": early(200, {}) });
+    expect(await readSession()).toEqual({
+      answer: { status: 0, code: undefined, fields: [], retryAfter: undefined },
+      session: undefined,
+    });
+    expect(calls).toEqual([]);
+    expect(stopped).toEqual(["/api/v1/tenant"]);
+    // "Try again" asks by a request.
+    expect((await readSession()).session?.csrfToken).toBe("token-of-a-later-answer");
+    expect(made()).toEqual(["GET /api/v1/session"]);
+  });
+
+  test("an old one, and a property that is something else, are nothing to take: the app asks", async () => {
+    answering(200, OTHER);
+    hold({ "/api/v1/session": early(200, SESSION) }, performance.now() - 10_001);
+    expect((await readSession()).session?.csrfToken).toBe("token-of-a-later-answer");
+    newDocumentForTests();
+    window[EARLY_PROPERTY] = "x";
+    expect((await readSession()).session?.csrfToken).toBe("token-of-a-later-answer");
+    expect(calls).toHaveLength(2);
+  });
+
+  test("Q6 (4): never for a request that changes something, even once the session's 200 has opened the rest and its address is held; and such a request marks no address as asked", async () => {
+    answering(204, undefined);
+    hold({
+      "/api/v1/session": early(200, SESSION),
+      "/api/v1/auth/sign-out": early(200, SESSION),
+      "/api/v1/session/display-name": early(200, SESSION),
+      "/api/v1/users": early(200, []),
+    });
+    expect((await readSession()).session?.csrfToken).toBe("token-of-the-session");
+    // With a body, and without one: neither is ever answered from the script.
+    await changeOwnName("t-2", "Sara");
+    await api.inviteUser("t-3", { email: "new@example.com", role: "agent" });
+    await signOut("t-1");
+    expect(made()).toEqual([
+      "PUT /api/v1/session/display-name",
+      "POST /api/v1/users",
+      "POST /api/v1/auth/sign-out",
+    ]);
+    // The list's address was not marked by the invitation: its first GET still takes what is held.
+    calls.length = 0;
+    expect((await api.readUsers()).answer.status).toBe(200);
+    expect(calls).toEqual([]);
   });
 });
 

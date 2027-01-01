@@ -8,6 +8,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type Answer, readSession, type Session } from "../lib/api.ts";
+import { dropEarly } from "../lib/early.ts";
 import { memory } from "../lib/memory.ts";
 
 export type Who =
@@ -69,6 +70,8 @@ export function useSession(): {
     // A page shown again from the browser's own keep of it asks again.
     const shownAgain = (event: PageTransitionEvent): void => {
       if (event.persisted) {
+        // m4-u18d, Q7: nothing asked for when the document was first read is used now.
+        dropEarly();
         setWho({ state: "asking" });
         void ask();
       }
@@ -80,6 +83,8 @@ export function useSession(): {
   const put = useCallback((session: Session): void => {
     // An answer still on its way to an older question is older than this one.
     turn.current += 1;
+    // m4-u18d, Q7: who is signed in is now known from a later answer than the document's script asked for.
+    dropEarly();
     memory.keep(session);
     setWho({ state: "in", session });
   }, []);

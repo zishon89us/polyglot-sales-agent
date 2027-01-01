@@ -1,7 +1,8 @@
 // Every call the pages make to the API (design note m4-u7, rule R1). Each
 // address is written out here, but for one that is built from a user's
 // identifier in `callUser` (design note m4-u18b, rule W2); `fetch` is in
-// this file and no other. The calls go to the page's own origin, where the
+// this file and, as the text of the document's script, in `early.ts`
+// (design note m4-u18d). The calls go to the page's own origin, where the
 // dashboard's server forwards them (U6).
 //
 // A call gives back only what a page may act on: the status, the answer's
@@ -10,6 +11,8 @@
 // page (design note m4-u18a, P1 and P1a) the tenant, a save's result and
 // the channel's status, each after a check of its shape written here. A
 // 200 whose body is not the shape expected is no answer: status 0.
+
+import { settledEarly, takeEarly } from "./early.ts";
 
 /** What a page learns from an answer. A status of 0 is no answer at all. */
 export interface Answer {
@@ -40,24 +43,43 @@ const CSRF_HEADER = "x-csrf-token";
 /** m4-u18b, W2: an identifier the pages keep, and put in an address, is of this form and no other. */
 const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+const NO_ANSWER = {
+  answer: { status: 0, code: undefined, fields: [], retryAfter: undefined },
+  body: undefined,
+} as const;
+
 async function call(
   method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
   path: string,
   options: { readonly body?: unknown; readonly csrfToken?: string } = {},
 ): Promise<{ readonly answer: Answer; readonly body: unknown }> {
   try {
-    const response = await fetch(path, {
-      method,
-      headers: {
-        accept: "application/json",
-        ...(options.body === undefined ? {} : { "content-type": "application/json" }),
-        ...(options.csrfToken === undefined ? {} : { [CSRF_HEADER]: options.csrfToken }),
-      },
-      ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
-      // Never from the browser's cache: an answer is about now.
-      cache: "no-store",
-    });
+    // m4-u18d, Q6: what the document's script already asked for is taken, once; only ever a GET.
+    const early =
+      method === "GET" && options.body === undefined ? await takeEarly(path) : undefined;
+    if (early?.kind === "failed") {
+      // Q8: the page's first question, failed: no answer, and no second request.
+      settledEarly(path, 0);
+      return NO_ANSWER;
+    }
+    const response =
+      early?.kind === "answer"
+        ? early.response
+        : await fetch(path, {
+            method,
+            headers: {
+              accept: "application/json",
+              ...(options.body === undefined ? {} : { "content-type": "application/json" }),
+              ...(options.csrfToken === undefined ? {} : { [CSRF_HEADER]: options.csrfToken }),
+            },
+            ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+            // Never from the browser's cache: an answer is about now.
+            cache: "no-store",
+          });
     const body: unknown = await response.json().catch(() => undefined);
+    if (early?.kind === "answer") {
+      settledEarly(path, response.status);
+    }
     const problem =
       typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
     const errors = Array.isArray(problem["errors"]) ? problem["errors"] : [];
@@ -78,10 +100,7 @@ async function call(
       body,
     };
   } catch {
-    return {
-      answer: { status: 0, code: undefined, fields: [], retryAfter: undefined },
-      body: undefined,
-    };
+    return NO_ANSWER;
   }
 }
 

@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { LOG_EVENTS } from "@polyglot-sales-agent/core";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { EARLY_PROPERTY, earlyScript } from "./lib/early.ts";
 import { CRLF, raw, request, type StandIn, standIn } from "./test/harness.ts";
 import { APP, type Running, refusedStart, requireBuild, start } from "./test/process.ts";
 
@@ -72,6 +73,36 @@ describe("what a browser is told on a page (H1, H3 to H10)", () => {
       expect(sent.text).not.toMatch(/<style|\sstyle\s*=/);
     },
   );
+
+  test("m4-u18d: a signed-in page's document holds the script that asks the API early, exactly as written and with the answer's nonce, before the page's own content; no other page holds it", async () => {
+    for (const [target, page] of [
+      ["/", "home"],
+      ["/setup", "setup"],
+      ["/users", "users"],
+    ] as const) {
+      const sent = await get(target, [], production);
+      const nonce = nonceOf(sent.headers);
+      const script = `<script nonce="${nonce}">${earlyScript(page)}</script>`;
+      expect(sent.text.split(script)).toHaveLength(2);
+      // Read before the heading, and so before anything else of the page.
+      expect(sent.text.indexOf(script)).toBeLessThan(sent.text.indexOf("<h1"));
+      // Its text is in the document once more, as data the framework writes for the browser: not a second script.
+      expect(sent.text).toContain(EARLY_PROPERTY);
+      expect(
+        sent.text.split("<script").filter((part) => part.includes("(function(w,p)")),
+      ).toHaveLength(2);
+    }
+    for (const target of [
+      "/sign-in",
+      "/forgot",
+      "/password",
+      "/reset",
+      "/invitation",
+      "/nowhere",
+    ]) {
+      expect((await get(target, [], production)).text).not.toContain(EARLY_PROPERTY);
+    }
+  });
 
   test("two answers carry different nonces", async () => {
     const nonces = new Set<string>();

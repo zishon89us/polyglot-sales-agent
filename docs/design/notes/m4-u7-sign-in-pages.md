@@ -77,12 +77,12 @@ The placeholder page of U6 becomes `/`.
 
 | # | Rule |
 | --- | --- |
-| R1 | A page calls only addresses that start with `/api/v1/` on its own origin, each written out in one file (`lib/api.ts`); none is built from a value. `fetch` appears in that file only. No `Authorization` header exists |
+| R1 | A page calls only addresses that start with `/api/v1/` on its own origin, each written out in one file (`lib/api.ts`); none is built from a value. `fetch` appears in that file only. No `Authorization` header exists. **Since m4-u18d:** and in `lib/early.ts`, as the text of the script a signed-in page's document carries, which asks by `GET` addresses that `lib/api.ts` also asks and no other |
 | R2 | What a page shows for an answer is chosen from a fixed list by the answer's status and `code` (and, for 422, the `field` of its errors) in one function (`lib/messages.ts`). Nothing else of the answer's body is shown. An answer the list does not know, an answer that is not JSON, and a failed request all show "The service could not answer. Try again." |
 | R3 | **There is no "return to" address.** After signing in the person goes to `/`; after signing out, to `/sign-in`. Every move the pages make is to an address written out in the code; none comes from the query, the fragment or the API |
 | R4 | While a form's request is on its way the button says so, is marked `aria-disabled`, and a second submit is not sent |
 | R5 | A password is held in the form's own state and nowhere else: not in storage, not in an address, not in the page's title, not logged. After a failed sign-in or change of password the password fields are emptied and the address stays. On `/reset` and `/invitation` what was typed stays after a refusal, so that it can be put right |
-| R6 | The forgery token, the address and the role of who is signed in are **held in React state, or in a variable of a module that is assigned only inside an event handler or an effect, never while a page is rendered** (on the server such a variable is one for every visitor). They are never in storage. A page loaded afresh asks `GET /session`. On signing out and on any 401 they are emptied before the move. **Since the users screen (m4-u18b, W5) a fourth thing is held the same way:** the user's own identifier, when the session's answer carries one that is a UUID in lower case; it is never shown. **Since the name's form (m4-u11b) a fifth:** the person's display name, or that they have none |
+| R6 | The forgery token, the address and the role of who is signed in are **held in React state, or in a variable of a module that is assigned only inside an event handler or an effect, never while a page is rendered** (on the server such a variable is one for every visitor). They are never in storage. A page loaded afresh asks `GET /session`. On signing out and on any 401 they are emptied before the move. **Since the users screen (m4-u18b, W5) a fourth thing is held the same way:** the user's own identifier, when the session's answer carries one that is a UUID in lower case; it is never shown. **Since the name's form (m4-u11b) a fifth:** the person's display name, or that they have none. **Since m4-u18d one more place, for a moment:** the session's answer, unread, in one property of the window, from when the document's script asked for it until the app takes it, about 10 seconds at most |
 | R7 | Any answer 401 to a call that needs a session empties what R6 holds and sends the person to `/sign-in`, which then says "You were signed out. Sign in again." (from a value in memory, never from the address). **Any other answer to `GET /session` but 200** (429, 503, none) shows the generic sentence and a button to try again: nothing of a person is shown and nobody is sent away |
 | R8 | A 403 `csrf-failed` on signing out or on a change of password means the session is no longer the one this page knew (somebody signed in again in another tab). The page asks `GET /session` once, shows who is signed in now, and says "This page was out of date. Try again." It does not repeat the call itself. What a sign-out that fails says is in section 10. **The change of one's own name (m4-u11b) is a third such call,** and does the same |
 | R9 | Fields carry what a password manager needs: `autocomplete` of `username`, `current-password` or `new-password`, a `name`, a real `<form>` and a submit button. `/password` also has a read-only field with the session's address, as `username`. `/reset` and `/invitation` cannot have one: the page does not know whose link it is, and a password manager may save the new password without a name |
@@ -254,7 +254,7 @@ Every request the browser makes is recorded for the whole run.
 | J7 | `/forgot` for that address and for one nobody has: the one sentence, and **one reset job in the database, for the known address only.** The test waits for the worker's reset line (not J1's invitation) and opens it: a new password; then signing in with it works (the lock is lifted) |
 | J8 | **The source.** Every request of the browser carries a forged `X-Forwarded-For: 203.0.113.9`. First the test asserts the two addresses above from what the API and the dashboard see. Afterwards the table of sign-in counts by source, which keeps a hash, has a row whose source is the hash of the browser's own address and none whose source is the hash of `203.0.113.9` |
 | J9 | Each of the six pages, empty and with a message: axe-core finds nothing; at 360 pixels nothing scrolls sideways |
-| J10 | The speed case of section 6. It signs in once and uses that cookie for all its loads. **Since 2026-12-31 the signed-in page's time is recorded and not held:** with the name's form (m4-u11b) the page's content is larger than its heading, the measure sees when the content arrives, and that is a little after 3 seconds (#451) |
+| J10 | The speed case of section 6. It signs in once and uses that cookie for all its loads. **From 2026-12-31 to 2027-01-01 the signed-in page's time was recorded and not held** (#451); since m4-u18d it is held to 3 seconds again |
 | J11 | The dashboard opened at `http://127.0.0.1` and its port, which is not the origin the API was told: signing in shows the sentence for 403 |
 | J12 | `/reset` and `/invitation` with no fragment, with one of the wrong form, and loaded again after a good one: "not complete", no form, and no request to the API. The link opened afresh from the email still works |
 | J13 | With scripts off: `/sign-in` shows the `<noscript>` sentence; typing in both fields and pressing Enter in each sends no request of any kind, a move to another page included. The same on `/forgot` |
@@ -319,11 +319,11 @@ against the browser's address.
   only for a password the API cannot read at all.
 - **What NFR-P4's three seconds bound** in J10 is the largest paint,
   which on the sign-in page is text the server sends. **On `/` it is
-  not bound since 2026-12-31:** the page's content, which comes after
-  the script and one call, is now larger than its heading, and its
-  time is recorded and held only to 6 seconds (#451). What a signed-in person
-  can use on `/` comes after the script and one call, at about 3.3
-  seconds on the slowed line; nothing asserts that.
+  the page's own content,** which comes after the app's code has run
+  and taken the answer the document's script asked for (m4-u18d).
+  From 2026-12-31 to 2027-01-01 that case was not held, because the
+  content came a little after 3 seconds (#451); it is held again.
+  When a signed-in person can use `/` is recorded and not asserted.
 - **The browser cases run the operator's commands through a script of
   `tools/`** (`journey-setup.sh`), as `dev-setup.sh` does. ADR 0011's
   rule is that no route can run them; a test that sets a tenant up as

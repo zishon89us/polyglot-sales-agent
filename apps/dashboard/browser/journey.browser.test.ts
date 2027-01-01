@@ -1003,7 +1003,7 @@ describe("every page: accessibility, a narrow screen, and speed", () => {
     await narrow.close();
   });
 
-  test("J10: on a slow line and a slow processor the sign-in page's largest paint comes within 3 seconds; the signed-in page's is recorded, and misses (#451); the time until each can be used is recorded", async () => {
+  test("J10: on a slow line and a slow processor the largest paint of the sign-in page and of the signed-in page comes within 3 seconds; the time until each can be used is recorded", async () => {
     // The session J9 signed in with: no sign-in of its own.
     const cookies = signedInCookies;
     expect(cookies).toHaveLength(1);
@@ -1062,20 +1062,11 @@ describe("every page: accessibility, a narrow screen, and speed", () => {
     expect(signInPage.candidates).toBeGreaterThanOrEqual(1);
     expect(home.candidates).toBeGreaterThanOrEqual(1);
     expect(signInPage.paint).toBeLessThanOrEqual(3_000);
-    // **The signed-in page misses NFR-P4, and this records it without
-    // holding it (#451).** Everything it shows of a person comes after
-    // the browser has asked the API who is signed in. Until the name's
-    // form (m4-u11b) that text was smaller than the heading, so the
-    // heading at about 1.2 seconds was the largest paint and the case
-    // passed without the page's content being counted. The form's text
-    // is larger: the measure now sees when the content arrives, a
-    // little after 3 seconds. The bound here holds only that the
-    // largest paint is not later than twice the limit. Nothing holds
-    // which element it is: on a machine whose fonts make the heading
-    // the larger, the figure is the heading's again, and the line
-    // printed above says which element was measured. The fix is
-    // #451's, the server sending the content.
-    expect(home.paint).toBeLessThanOrEqual(6_000);
+    // Held again since the page asks who is signed in as soon as its
+    // document is read (m4-u18d; #451). What the page shows of a person
+    // is its largest paint, and comes when the app's code has run and
+    // taken that answer.
+    expect(home.paint).toBeLessThanOrEqual(3_000);
   }, 180_000);
 });
 

@@ -235,7 +235,7 @@ describe("what the page shows", () => {
     }
   });
 
-  test("W3: for an agent no route of the users is asked; the page says it is an owner's, and has no list and no form", async () => {
+  test("W3: for an agent the page asks no route of the users; the document's script asks for the list once (m4-u18d) and nothing of its answer is shown; the page says it is an owner's, and has no list and no form", async () => {
     const { page, context, calls } = await open({ session: () => session("agent") });
     try {
       await expect
@@ -243,7 +243,9 @@ describe("what the page shows", () => {
         .toBe("Only an owner can see and change the users.");
       expect(await page.locator("form, ul, [data-region]").count()).toBe(0);
       await page.waitForTimeout(200);
-      expect(calls).toEqual(["GET /api/v1/session"]);
+      // The script cannot know the role: it asks for both when the document is read. The page takes
+      // the session's answer and never the list's; the stand-in here answers a list, and none is drawn.
+      expect([...calls].sort()).toEqual(["GET /api/v1/session", "GET /api/v1/users"]);
       // Nothing took focus: the person came here as an agent, not by a change of their own.
       expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("BODY");
     } finally {
