@@ -1811,18 +1811,24 @@ describe("the handover record (M3 unit U11; US-C6)", () => {
   test("the table: one open handover for a contact, a session exactly while waiting, no reason twice, an end exactly when closed", async () => {
     await batch("TAP");
     await run([]);
-    const again = (set: string) =>
+    // A closed handover carries its reason, and a detached one its time (M4 U12, migration
+    // 0030), so that each insert here is refused for the one thing it names.
+    const again = (set: string, state: "open" | "detached" | "closed" = "closed") =>
       administrator.query(
-        `INSERT INTO handovers (tenant_id, contact_id, session_id, state, reasons, attached_at, ended_at)
-         SELECT tenant_id, contact_id, ${set} FROM handovers LIMIT 1`,
+        `INSERT INTO handovers (tenant_id, contact_id, session_id, state, reasons, attached_at,
+                                ended_at, closed_reason, detached_at)
+         SELECT tenant_id, contact_id, ${set},
+                ${state === "closed" ? "'expired'" : "NULL"},
+                ${state === "detached" ? "now()" : "NULL"}
+         FROM handovers LIMIT 1`,
       );
-    await expect(again("session_id, 'waiting', ARRAY['requested'], now(), NULL")).rejects.toThrow(
-      /handovers_one_open_for_a_contact/,
-    );
-    await expect(again("NULL, 'detached', ARRAY['requested'], now(), NULL")).rejects.toThrow(
-      /handovers_one_open_for_a_contact/,
-    );
-    await expect(again("NULL, 'waiting', ARRAY['requested'], now(), NULL")).rejects.toThrow(
+    await expect(
+      again("session_id, 'waiting', ARRAY['requested'], now(), NULL", "open"),
+    ).rejects.toThrow(/handovers_one_open_for_a_contact/);
+    await expect(
+      again("NULL, 'detached', ARRAY['requested'], now(), NULL", "detached"),
+    ).rejects.toThrow(/handovers_one_open_for_a_contact/);
+    await expect(again("NULL, 'waiting', ARRAY['requested'], now(), NULL", "open")).rejects.toThrow(
       /attached_exactly/,
     );
     await expect(

@@ -61,6 +61,8 @@ export {
 export { recordHeartbeat, type WorkerReadiness, workerReadiness } from "./heartbeat.ts";
 export {
   answerHandover,
+  type CloseHandover,
+  closeHandover,
   type HoldRefusal,
   handBack,
   releaseHold,

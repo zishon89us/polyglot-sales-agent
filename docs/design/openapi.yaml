@@ -3209,8 +3209,12 @@ components:
       properties:
         reason:
           type: string
-          minLength: 1
-          maxLength: 200
+          description: One of the four reasons a staff member may give. No text goes with it (design note M4 U12, L5; decisions row 83).
+          enum:
+          - answered-elsewhere
+          - no-answer-needed
+          - spam
+          - other
       additionalProperties: false
       required:
       - reason

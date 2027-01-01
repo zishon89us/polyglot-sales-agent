@@ -1561,6 +1561,17 @@ M0 Inception met its exit criteria on 2026-11-16; see
   who reads each language's test conversations (row 4). Accepting a
   row does not make its word lists checked by a speaker of the
   language: rows 51 to 54 and 60 say whose they are.
+- **A staff member can close a handover nobody answered, and every
+  ended handover has one outcome** (M4 unit U12, first part;
+  migration 0030). `closeHandover`: one that waits in a session, by
+  its holder only and with everything a hand-back does; one whose
+  session has ended, by any user of the tenant; one staff answered is
+  refused. Four reasons and no text. The database refuses a reason
+  outside the eight known ones, and a reason on anything but a
+  handover closed unanswered. **No route calls it:** it is reached by
+  tests only, until the waiting list's unit. After a close of a
+  waiting handover the turn cap counts from the close, as after a
+  hand-back. **Not built:** the two timers (the second part).
 - **How a handover ends is designed** (M4 unit U12; design note
   `m4-u12-handover-ends.md`; decisions row 83). **M3's detachment
   after 24 hours stays until staff can send a message (U14):** the

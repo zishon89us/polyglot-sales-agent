@@ -40,6 +40,28 @@ export const HANDOVER_REASONS = [
 ] as const;
 export type HandoverReason = (typeof HANDOVER_REASONS)[number];
 
+/**
+ * Why a handover nobody answered was closed (state machines, section 2;
+ * design note M4 U12, L5). The first four are the only ones a staff
+ * member may give, and no text goes with them; the others are the
+ * system's own and are never accepted from staff.
+ */
+export const STAFF_CLOSE_REASONS = [
+  "answered-elsewhere",
+  "no-answer-needed",
+  "spam",
+  "other",
+] as const;
+export type StaffCloseReason = (typeof STAFF_CLOSE_REASONS)[number];
+export const SYSTEM_CLOSE_REASONS = [
+  "expired",
+  "no-response",
+  "contact-deleted",
+  "handed-back-unanswered",
+] as const;
+export const CLOSE_REASONS = [...STAFF_CLOSE_REASONS, ...SYSTEM_CLOSE_REASONS] as const;
+export type CloseReason = (typeof CLOSE_REASONS)[number];
+
 /** The states of an outbound message (state machines, section 7). */
 export const MESSAGE_STATUSES = [
   "pending",

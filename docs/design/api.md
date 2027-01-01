@@ -333,7 +333,14 @@ accepts the message, not when the request returns (state machines section
 **Hand back, close, follow-up.** `handBack`, `closeHandover` and
 `sendFollowUp` are the three staff events of the handover machine. Each is
 refused with `handover-state` or `followup-unavailable` in a state where the
-machine's table does not allow it. `sendFollowUp` may answer 202 with
+machine's table does not allow it. **Since M4 unit U12 the reason of `closeHandover` is one of four
+words** (`answered-elsewhere`, `no-answer-needed`, `spam`, `other`),
+not text: a typed reason could name the customer, would be kept for
+ever, and could imitate the system's own reasons (#193; decisions row
+83). A handover staff have answered is handed back, not closed; one
+that waits in a session is closed by its holder only; one whose
+session has ended by any user of the tenant. The route is not built;
+the database's side is. `sendFollowUp` may answer 202 with
 `followup_status` of `held` (quiet hours) or `withheld`, with the reason
 shown on the handover.
 

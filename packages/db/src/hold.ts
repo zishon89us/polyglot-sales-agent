@@ -5,7 +5,7 @@
 // stays attached, and what M3's 24 hours of silence do when there is a
 // hold.
 
-import { SESSION } from "@polyglot-sales-agent/core";
+import { type CloseReason, SESSION, STAFF_CLOSE_REASONS } from "@polyglot-sales-agent/core";
 import type { Database } from "./connect.ts";
 import { poolOf } from "./connect.ts";
 import {
@@ -300,24 +300,30 @@ export type HoldRefusal =
   /** The asker is not a user of the tenant, or is removed. */
   | { readonly kind: "no-such-user" };
 
-interface Held {
+interface Named {
   readonly conversationId: string;
-  readonly sessionId: string;
-  readonly state: "waiting" | "in-progress";
+  readonly state: string;
+  readonly sessionId: string | null;
   readonly holder: string | null;
   readonly role: string;
   readonly at: string;
 }
 
+interface Held extends Named {
+  readonly sessionId: string;
+  readonly state: "waiting" | "in-progress";
+}
+
 /**
  * The start every act on a named handover shares (A1): the asker's own
- * row, then the contact, the conversation and the handover; a session
- * that is over is ended first, which ends its handover's attachment.
+ * row, then the contact, the conversation and the handover, in whatever
+ * state it is; a session that is over is ended first, which ends its
+ * handover's attachment.
  */
-async function attachedFor(
+async function namedFor(
   tx: Tx,
   given: { readonly handoverId: string; readonly userId: string; readonly now?: Date },
-): Promise<Held | HoldRefusal> {
+): Promise<Named | HoldRefusal> {
   const asker = await tx.query<{ role: string }>(
     "SELECT role FROM users WHERE id = $1 AND removed_at IS NULL FOR SHARE",
     [given.userId],
@@ -343,26 +349,84 @@ async function attachedFor(
   const at = await stamp(tx, given.now);
   await openSession(tx, conversationId, at);
   const found = await tx.query<{
-    state: "waiting" | "in-progress";
-    session_id: string;
+    state: string;
+    session_id: string | null;
     held_by_user_id: string | null;
-  }>(
-    `SELECT state, session_id, held_by_user_id FROM handovers
-     WHERE id = $1 AND state IN ('waiting', 'in-progress') FOR UPDATE`,
-    [given.handoverId],
-  );
+  }>("SELECT state, session_id, held_by_user_id FROM handovers WHERE id = $1 FOR UPDATE", [
+    given.handoverId,
+  ]);
   const row = found.rows[0];
   if (row === undefined) {
-    return { kind: "handover-state" };
+    return { kind: "not-found" };
   }
   return {
     conversationId,
-    sessionId: row.session_id,
     state: row.state,
+    sessionId: row.session_id,
     holder: row.held_by_user_id,
     role,
     at,
   };
+}
+
+const attached = (named: Named): named is Held =>
+  named.sessionId !== null && (named.state === "waiting" || named.state === "in-progress");
+
+/** `namedFor`, for an act that needs the handover attached to a session. */
+async function attachedFor(
+  tx: Tx,
+  given: { readonly handoverId: string; readonly userId: string; readonly now?: Date },
+): Promise<Held | HoldRefusal> {
+  const named = await namedFor(tx, given);
+  if ("kind" in named) {
+    return named;
+  }
+  return attached(named) ? named : { kind: "handover-state" };
+}
+
+/**
+ * Ends a handover that is attached to a session, by an act of staff: a
+ * hand-back (A5) or a close (M4 U12, L4). The session is no longer
+ * handed over and the hold ends. The assistant answers the customer's
+ * next message, not what arrived before, and its turn cap counts from
+ * now (D6).
+ */
+async function endAttached(
+  tx: Tx,
+  handoverId: string,
+  held: Held,
+  state: "handed-back" | "closed-unanswered",
+  reason: CloseReason | null,
+): Promise<void> {
+  await tx.query(
+    `UPDATE handovers
+     SET state = $2, closed_reason = $3, session_id = NULL, ended_at = $4::timestamptz,
+         held_by_user_id = NULL, held_at = NULL, hold_ended_at = NULL
+     WHERE id = $1`,
+    [handoverId, state, reason, held.at],
+  );
+  // Every customer message of the session that nobody dealt with is
+  // the staff's to have read: what arrived during the hold, and one that
+  // arrived just before the take and was not yet answered. A turn queued
+  // before this finds nothing to answer.
+  await tx.query(
+    `UPDATE messages SET handled_at = $2::timestamptz
+     WHERE session_id = $1 AND direction = 'inbound' AND handled_at IS NULL`,
+    [held.sessionId, held.at],
+  );
+  // A reply of the assistant that still waits is from before staff had
+  // the conversation (one kept at a limit, say). It is not sent after
+  // them, and nothing it answered is opened again.
+  await tx.query(
+    `UPDATE messages SET status = 'discarded', send_not_before = NULL
+     WHERE session_id = $1 AND class = 'assistant-reply' AND status = 'pending'
+       AND unknown_outcomes = 0`,
+    [held.sessionId],
+  );
+  await tx.query("UPDATE sessions SET turns_counted_from = $2::timestamptz WHERE id = $1", [
+    held.sessionId,
+    held.at,
+  ]);
 }
 
 /**
@@ -413,40 +477,13 @@ export function handBack(
       return { kind: "not-holder" };
     }
     const answered = held.state === "in-progress";
-    await tx.query(
-      `UPDATE handovers
-       SET state = $2, closed_reason = $3, session_id = NULL, ended_at = $4::timestamptz,
-           held_by_user_id = NULL, held_at = NULL, hold_ended_at = NULL
-       WHERE id = $1`,
-      [
-        given.handoverId,
-        answered ? "handed-back" : "closed-unanswered",
-        answered ? null : "handed-back-unanswered",
-        held.at,
-      ],
+    await endAttached(
+      tx,
+      given.handoverId,
+      held,
+      answered ? "handed-back" : "closed-unanswered",
+      answered ? null : "handed-back-unanswered",
     );
-    // Every customer message of the session that nobody dealt with is
-    // the staff's to have read: what arrived during the hold, and one that
-    // arrived just before the take and was not yet answered. A turn queued
-    // before this finds nothing to answer.
-    await tx.query(
-      `UPDATE messages SET handled_at = $2::timestamptz
-       WHERE session_id = $1 AND direction = 'inbound' AND handled_at IS NULL`,
-      [held.sessionId, held.at],
-    );
-    // A reply of the assistant that still waits is from before staff had
-    // the conversation (one kept at a limit, say). It is not sent after
-    // them, and nothing it answered is opened again.
-    await tx.query(
-      `UPDATE messages SET status = 'discarded', send_not_before = NULL
-       WHERE session_id = $1 AND class = 'assistant-reply' AND status = 'pending'
-         AND unknown_outcomes = 0`,
-      [held.sessionId],
-    );
-    await tx.query("UPDATE sessions SET turns_counted_from = $2::timestamptz WHERE id = $1", [
-      held.sessionId,
-      held.at,
-    ]);
     await audit(
       tx,
       tenantId,
@@ -457,6 +494,75 @@ export function handBack(
       held.at,
     );
     return { kind: "handed-back", answered };
+  });
+}
+
+/** What a close by staff came to (design note M4 U12, section 4). */
+export type CloseHandover =
+  | { readonly kind: "closed"; readonly from: "waiting" | "detached" | "followed-up" }
+  /** Not one of the four reasons staff may give; nothing was read. */
+  | { readonly kind: "reason" }
+  | HoldRefusal;
+
+/**
+ * A staff member closes a handover nobody answered, with a reason (M4
+ * U12, L4 to L8). One that waits in a session: by its holder only, and
+ * with everything a hand-back of it does. One whose session has ended:
+ * by any user of the tenant. One staff have answered is handed back, not
+ * closed. The customer is told nothing.
+ */
+export function closeHandover(
+  app: Database,
+  tenantId: string,
+  given: {
+    readonly handoverId: string;
+    readonly userId: string;
+    readonly reason: string;
+    readonly now?: Date;
+  },
+): Promise<CloseHandover> {
+  const reason = STAFF_CLOSE_REASONS.find((one) => one === given.reason);
+  if (reason === undefined) {
+    return Promise.resolve({ kind: "reason" });
+  }
+  return withTenant(poolOf(app), tenantId, async (tx) => {
+    const named = await namedFor(tx, given);
+    if ("kind" in named) {
+      return named;
+    }
+    let from: "waiting" | "detached" | "followed-up";
+    if (attached(named)) {
+      if (named.state !== "waiting") {
+        // Staff have answered it: it is handed back.
+        return { kind: "handover-state" };
+      }
+      if (named.holder !== given.userId) {
+        return { kind: "not-holder" };
+      }
+      await endAttached(tx, given.handoverId, named, "closed-unanswered", reason);
+      from = "waiting";
+    } else if (named.state === "detached" || named.state === "followed-up") {
+      await tx.query(
+        `UPDATE handovers SET state = 'closed-unanswered', closed_reason = $2,
+                ended_at = $3::timestamptz
+         WHERE id = $1`,
+        [given.handoverId, reason, named.at],
+      );
+      from = named.state;
+    } else {
+      // Already ended.
+      return { kind: "handover-state" };
+    }
+    await audit(
+      tx,
+      tenantId,
+      "handover.closed",
+      given.handoverId,
+      given.userId,
+      { reason, from },
+      named.at,
+    );
+    return { kind: "closed", from };
   });
 }
 

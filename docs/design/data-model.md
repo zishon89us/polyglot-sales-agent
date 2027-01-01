@@ -440,6 +440,17 @@ session's end does: a `waiting`
 handover is detached, one that is `in-progress` becomes `answered`,
 and both lose their hold in the same statement.
 
+**Added in M4 unit U12** (migration 0030;
+`notes/m4-u12-handover-ends.md`): three checks. A closing reason
+exactly on a handover that is `closed-unanswered`, and only one of
+eight: the four a staff member may give (`answered-elsewhere`,
+`no-answer-needed`, `spam`, `other`, with no text) and the system's
+four (`expired`, `no-response`, `contact-deleted`,
+`handed-back-unanswered`). A `detached` handover has the time it
+became so. With the checks of 0013 and 0028, every ended handover has
+exactly one outcome. A staff member closes an unanswered handover by
+`closeHandover` in `packages/db/src/hold.ts`; no route calls it yet.
+
 | Column | Notes |
 | --- | --- |
 | `contact_id`, `session_id` (nullable) | Attached to a session only in `waiting` and `in-progress` |
@@ -452,7 +463,7 @@ and both lose their hold in the same statement.
 | `followup_message_id`, `followup_accepted_at` | At most one follow-up |
 | `detached_at`, `overdue_at`, `holding_message_id` | |
 | `escalation_elapsed_seconds`, `escalation_counted_to` | The business-hours clock |
-| `closed_reason`, `ended_at` | For `closed-unanswered` |
+| `closed_reason`, `ended_at` | The reason exactly for `closed-unanswered`, one of eight words (M4 U12); the end time for each of the three ended states |
 
 **A partial unique index on `contact_id` over the four open states enforces
 invariant H1** (one open handover per contact) in the database, so it does
