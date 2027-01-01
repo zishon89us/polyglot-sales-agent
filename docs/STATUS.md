@@ -1561,6 +1561,13 @@ M0 Inception met its exit criteria on 2026-11-16; see
   who reads each language's test conversations (row 4). Accepting a
   row does not make its word lists checked by a speaker of the
   language: rows 51 to 54 and 60 say whose they are.
+- **How a handover ends is designed** (M4 unit U12; design note
+  `m4-u12-handover-ends.md`; decisions row 83). M3's detachment after
+  24 hours goes; a handed-over session ends by a timer, and a
+  detached handover expires by one at 14 days; staff close an
+  unanswered handover with one of four fixed reasons; a constraint
+  gives every ended handover one outcome. The database and the worker
+  only: no route. Not built.
 - **A signed-in page asks the API as soon as its document is read**
   (M4 unit U18d; #451). The documents of `/`, `/setup` and `/users`
   carry one small constant script with the answer's nonce; `call`
