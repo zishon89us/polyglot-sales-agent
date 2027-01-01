@@ -1561,6 +1561,17 @@ M0 Inception met its exit criteria on 2026-11-16; see
   who reads each language's test conversations (row 4). Accepting a
   row does not make its word lists checked by a speaker of the
   language: rows 51 to 54 and 60 say whose they are.
+- **A handover ends when nobody acts** (M4 unit U12, second part;
+  invariant H2). Two timers: a handed-over session is ended when its
+  last message is 24 hours old, and a detached handover is closed as
+  expired 14 days after it became so, with an audit entry that has no
+  actor. A job that runs early queues itself again; none is ever
+  cancelled; a worker gives a handover a timer it lacks at its start
+  and every hour. **M3's 24-hour detachment is still there** and is
+  unit U14's to take out. **Not done:** no test runs one of these
+  jobs through the worker's own loop (the handlers are two lines each
+  over functions tested against a database); `answered` is reached by
+  tests only until staff can send a message.
 - **A staff member can close a handover nobody answered, and every
   ended handover has one outcome** (M4 unit U12, first part;
   migration 0030). `closeHandover`: one that waits in a session, by

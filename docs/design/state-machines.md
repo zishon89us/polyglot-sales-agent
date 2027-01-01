@@ -246,7 +246,9 @@ How each invariant is argued from the table (only H2 is also checked by the
 model):
 
 - **H2.** With nobody acting: `waiting` detaches when its session ends, and a
-  `detached` handover closes after 14 days; `in-progress` ends as `answered`
+  `detached` handover closes after 14 days (as built in M4 unit U12, each
+  by a timer, and tested with a clock: a handover made and left alone is
+  `closed-unanswered`, `expired`, once the customer stops writing); `in-progress` ends as `answered`
   when its session ends; `followed-up` closes after 7 days. A handover can
   cycle between `waiting` and `detached` only when the customer writes again.
 - **H1.** A trigger is absorbed in every open state.
@@ -276,7 +278,11 @@ When a session ends: an attached handover moves as in machine 2; an
 written.
 
 As built in M3 unit U2: a session is ended when its conversation is next
-touched after the 24 hours, by a message or by a turn, not by a timer. At
+touched after the 24 hours, by a message or by a turn, not by a timer.
+**Since M4 unit U12 a session that is handed over is also ended by a
+timer** when its last message is 24 hours old, so that its handover
+moves on though nobody writes again
+(`design/notes/m4-u12-handover-ends.md`, L2). At
 that moment its customer messages that nobody dealt with are marked as
 dealt with and are not answered, and its assistant replies that never
 reached the channel are discarded (`design/notes/m3-u2-sessions.md`, S3,

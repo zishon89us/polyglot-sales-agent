@@ -1,13 +1,14 @@
 # M4 unit U12: how a handover ends (design note)
 
-Status: **proposed, revised after its design review**, 2027-01-02
+Status: **built** on 2027-01-02 as section 7 says. Proposed and revised after its design review, 2027-01-02
 (`docs/reviews/2027-01-02-design-m4-u12-handover-ends.md`). The review
 found one High finding: the note understated what taking out M3's 24
 hours would cost before staff can answer, and did not offer the order
 that avoids the cost. **That order is now taken: the 24 hours stay
 until the unit that first lets staff answer (U14).** A narrow review
 found that put right, with no High finding open. Section 9 answers
-every finding of both. Nothing of it is built.
+every finding of both. It is built, in the two pull requests section
+7 names, and each has its own review in `docs/reviews`.
 
 The plan's row, as it was before this note's review: M3's detachment
 after 24 hours is taken out (now U14's); a session that ends leaves an answered handover `answered` and an unanswered one
@@ -80,7 +81,7 @@ outcome, by a constraint and a test (US-C6, 7 and 8; US-C14, 16, 18,
 | L6 | **One outcome, by the database.** A handover has a closing reason exactly when it is `closed-unanswered`, and the reason is one of the eight of L5. With the checks that exist (an end time exactly in the three ended states; answered exactly in the three states staff answered in), every ended handover is exactly one of: `handed-back`; `answered`; `closed-unanswered` with one reason. A `detached` handover has the time it became so. The migration's way back is tested, and it is refused, as every migration here, if a row would break the new check |
 | L7 | **The customer is told nothing at a close,** as at a hand-back. After a close of a `waiting` handover the assistant answers their next message and nothing that arrived before, **and the session's turn cap counts from the close, as from a hand-back** (M4 U11, D6; decisions row 78 d). Without that, closing a handover made at the turn cap would hand the session over again at the customer's next message, for ever. **That same time is also the only mark by which a turn of the assistant already running learns that staff ended the handover,** and so answers nothing staff were meant to read (M4 U11, D6). It does mean a customer closed as `spam` is answered by the assistant again; stopping a contact is another rule's work (the rate pause, opt-out), not a close's |
 | L8 | **The record.** A close by staff is one audit entry: who, which handover, the reason, the state it was in. An expiry is one audit entry with no actor (L3), by whichever path closed it. No text of a customer is in either |
-| L9 | **Timers for what lacks one.** When a worker starts, **and once an hour while it runs,** every attached handover with no job of L2 waiting or running gets one, and every `detached` one with none of L3 gets one. Tenant by tenant, each handover's row held while its job is looked for and queued, so two workers doing this at once do not both queue (as the daily check of credentials does, M4 U9, K26). So a handover made before this unit, or by a process of an older build during a deployment, or whose job ended dead, still ends, within the hour |
+| L9 | **Timers for what lacks one.** When a worker starts, **and once an hour while it runs,** every attached handover with no job of L2 waiting or running gets one, and every `detached` one with none of L3 gets one. Tenant by tenant, each handover's row held while its job is looked for and queued, so two workers doing this at once do not both queue (as the daily check of credentials does, M4 U9, K26). So a handover made before this unit, or by a process of an older build during a deployment, or whose job ended dead, still ends, within the hour. **As built, after the code review (T3, T6, T7):** a handover whose row somebody else holds is passed over until the next pass, since whoever holds it is acting on it; a tenant or a handover that fails does not stop the others, and the pass then reports once that it was incomplete; one pass runs at a time; the worker does not wait for the first pass before it runs jobs, and waits for a pass that is running before it closes the database |
 | L10 | **A timer never decides from its own payload, and none is cancelled.** Each holds identifiers only, reads the state again under the locks when it runs, and does nothing if the state has moved on (architecture, "Timers"). Run twice, late, early, or for a handover that was closed meanwhile, it changes nothing it should not. A close, a hand-back and an attachment cancel no job: the job that finds nothing to do is the whole rule |
 
 ## 4. What a staff member's close answers
@@ -173,7 +174,7 @@ rate, by that rate's definition; an owner will see that in M5.
 ## 8. Choices taken, for the maintainer
 
 Each is the proposal, taken under the standing instruction of
-2026-12-30 (decisions row 83); none is built, and each can be changed
+2026-12-30 (decisions row 83); each is built as written, and each can be changed
 by its letter. **(a) was the other way round before the design
 review.**
 

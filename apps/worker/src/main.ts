@@ -29,14 +29,18 @@ import {
   CROSS_ROLE,
   closeDatabase,
   databaseReady,
+  END_HANDED_OVER_SESSION_JOB,
+  EXPIRE_HANDOVER_JOB,
   openDatabase,
   queueMissingChecks,
+  queueMissingHandoverTimers,
 } from "@polyglot-sales-agent/db";
 import { PACKS } from "@polyglot-sales-agent/packs-registry";
 import { channelCheckHandler } from "./channel-check.ts";
 import { readConfig } from "./config.ts";
 import { emailHandlers, senderOf } from "./email.ts";
 import { createHandlers } from "./handlers.ts";
+import { handoverTimerHandlers, repeatedly } from "./handover-timers.ts";
 import { loadFixedTexts } from "./texts.ts";
 import { traceRecorder } from "./traces.ts";
 import { REPLY_PROMPT } from "./turn.ts";
@@ -193,12 +197,27 @@ try {
       channels: { [whatsapp.name]: whatsapp },
       keys: config.credentialKeys,
     }),
+    ...handoverTimerHandlers(app),
   };
   // K26: an account whose credentials were stored before the daily check existed, or whose check ended dead, gets its job.
   // If it cannot (a held row, a database that falters), the worker runs all the same: every other job
   // matters more than this, and the next start tries again.
   await queueMissingChecks(cross, app).catch((error: unknown) =>
     log({ level: "warn", event: "loop-error", code: errorCode(error), names: [CHANNEL_CHECK_JOB] }),
+  );
+  // M4 U12, L9: a handover with no timer gets one, now and every hour: one made before the
+  // timers existed, or by a process of an older build, or whose job ended dead. The worker does
+  // not wait for the first pass: jobs run meanwhile.
+  const timersSettled = repeatedly(
+    () => queueMissingHandoverTimers(cross, app),
+    (error) =>
+      log({
+        level: "warn",
+        event: "loop-error",
+        code: errorCode(error),
+        names: [END_HANDED_OVER_SESSION_JOB, EXPIRE_HANDOVER_JOB],
+      }),
+    stop.signal,
   );
   await runWorker({
     cross,
@@ -217,6 +236,8 @@ try {
         n: { durationMs: job.durationMs, attempts: job.attempts },
       }),
   });
+  // A pass still running ends before the database it uses is closed.
+  await timersSettled();
   await Promise.all([closeDatabase(app), closeDatabase(cross)]);
   log({ level: "info", event: "stopped" });
 } catch (error) {

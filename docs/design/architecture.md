@@ -522,8 +522,11 @@ sequenceDiagram
 ### Timers
 
 Every timer in `state-machines.md` is a job with a due time. Changing state
-and creating or cancelling its timers happen in one transaction, so a timer
-cannot outlive the state it belongs to.
+and creating its timers happen in one transaction. A timer is either
+cancelled in that transaction too, or, where the table says "never
+cancelled", left to run: it then reads the state, and does nothing if the
+state has moved on. Either way a timer cannot act on a state it no longer
+belongs to.
 
 | Timer | Job created when | Cancelled when |
 | --- | --- | --- |
@@ -532,8 +535,8 @@ cannot outlive the state it belongs to.
 | Awaiting-retry attempt, 15-minute expiry | The mark is set | The mark is cleared. As built (M3 unit U15, first part) they are not cancelled: each runs, re-reads the state and finds nothing to do |
 | Reminder | A booking is created or moved | The booking is cancelled or moved |
 | Escalation | A handover becomes `waiting` or `detached` | It leaves both, or a follow-up is accepted |
-| Follow-up expiry (7 days), detached expiry (14 days) | The handover enters the state | It leaves the state |
-| Session end | Each message, replacing the previous one. **Not built:** as of M3 unit U2 a session is ended when its conversation is next touched; the unit that first needs an end with no new message builds this timer | A newer message |
+| Follow-up expiry (7 days), detached expiry (14 days) | The handover enters the state. **As built in M4 unit U12, the detached expiry only** (`expire-handover`; `notes/m4-u12-handover-ends.md`, L3): queued when a handover becomes `detached`, by a session's end or, while it lives, by M3's rule of 24 hours; due 14 days after that moment, rounded up to the millisecond | It leaves the state. As built: never cancelled. The job reads the state when it runs; one that runs early queues itself again; a pass of the worker, at each start and then every hour, gives a handover a job it lacks |
+| Session end | Each message, replacing the previous one. **As built:** a session is ended when its conversation is next touched (M3 unit U2), **and since M4 unit U12 a handed-over session also by a timer** (`end-handed-over-session`; `notes/m4-u12-handover-ends.md`, L2): queued when a handover is attached, due when the session's last message is 24 hours old; if the session is then still open the job queues a new one, so a message does not move it | A newer message. As built: never cancelled; the same pass of the worker gives an attached handover a job it lacks |
 | Rate-pause end | The pause starts | It runs |
 | Delivery wait (10 s) | A message is sent while another is queued behind it | A delivered status arrives |
 | Daily: retention, credential checks, template status refresh | Recurring | Never |
