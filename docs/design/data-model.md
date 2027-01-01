@@ -419,8 +419,8 @@ Only `waiting`, `detached` and `closed-unanswered` (reason `expired`)
 are entered: the other states need staff. The columns below for staff,
 the escalation clock and the follow-up are **not built**; M4 adds them
 with the code that fills them. In M3 a handover is also detached 24
-hours after it was attached, since nobody can reply; M4 unit U12 takes
-that out, and until then it stays for a `waiting` handover.
+hours after it was attached, since nobody can reply; M4 unit U14 takes
+that out (it was to be U12, until that unit's design review), and until then it stays for a `waiting` handover.
 `messages.handover_id` and `messages.tells` (`handover` or `emergency`)
 mark the message of ours that told the customer; it is a system reply,
 never held back or discarded for a newer message. `reply_checks.outcome`

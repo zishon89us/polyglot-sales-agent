@@ -7,21 +7,28 @@ import { randomBytes } from "node:crypto";
 import { CLOSE_REASONS } from "@polyglot-sales-agent/core";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { applyHandoverTrigger } from "../src/handover.ts";
 import {
   APP_ROLE,
   answerHandover,
   beginTurn,
   closeHandover,
   type Database,
+  finishTurn,
   handBack,
   joinHandover,
+  loadMigrations,
+  MIGRATE_ROLE,
+  migrateDown,
+  migrateUp,
+  modelUse,
   releaseHold,
   storeInbound,
   type TurnStart,
   takeOver,
   withTenant,
 } from "../src/index.ts";
-import { adopt, createTestDatabase, type TestDatabase } from "./harness.ts";
+import { adopt, createTestDatabase, MIGRATIONS_DIRECTORY, type TestDatabase } from "./harness.ts";
 
 let database: TestDatabase;
 let pool: pg.Pool;
@@ -148,16 +155,6 @@ async function begin(ms: number): Promise<Turn> {
 }
 const NOBODY = "6b2e3d4c-5f60-4b7c-9d8e-0f1a2b3c4d5e";
 const idsOf = (turn: Turn): string[] => turn.messages.map((message) => message.id);
-/** A turn for a customer's message in a session that may be handed over. */
-async function joins(ms: number, tapped = false) {
-  const turn = await begin(ms);
-  return joinHandover(app, tenant, await conversation(), turn, idsOf(turn), {
-    tapped,
-    tell,
-    now: at(ms),
-  });
-}
-
 const handover = (): Promise<string> =>
   one<string>("SELECT id AS value FROM handovers ORDER BY created_at DESC LIMIT 1");
 const release = async (user: string, ms: number, of = tenant) =>
@@ -250,11 +247,100 @@ describe("closing a handover that waits in a session (L4, L7)", () => {
         `SELECT round(extract(epoch FROM turns_counted_from) * 1000 - ${T0})::text AS value FROM sessions`,
       ),
     ).toBe(String(2 * MINUTE));
-    await arrives(3 * MINUTE);
-    expect(await joins(4 * MINUTE)).toBe("none");
+    await arrives(3 * MINUTE, "and now?");
+    // The next turn is the assistant's, and holds the message of after the close and no other.
+    const next = await begin(4 * MINUTE);
+    expect(next.messages.map((message) => message.body)).toEqual(["and now?"]);
+    expect(
+      await joinHandover(app, tenant, await conversation(), next, idsOf(next), {
+        tapped: false,
+        tell,
+        now: at(4 * MINUTE),
+      }),
+    ).toBe("none");
     // Nothing was said to the customer by the close.
     expect(
       await one<number>("SELECT count(*)::int AS value FROM messages WHERE direction = 'outbound'"),
+    ).toBe(0);
+  });
+
+  test("a reply of the assistant that still waited is not sent after the close, and what it answered is not opened again", async () => {
+    await signedIn(first, 0);
+    await arrives(0);
+    // A handover at a limit keeps the reply that waits; a take of it discards nothing.
+    const turn = await begin(MINUTE);
+    await finishTurn(app, tenant, await conversation(), turn, idsOf(turn), "a reply", at(MINUTE), {
+      turnId: NOBODY,
+      language: "ar",
+    });
+    const id = await conversation();
+    const session = await one<string>("SELECT id AS value FROM sessions");
+    await withTenant(pool, tenant, (tx) =>
+      applyHandoverTrigger(tx, {
+        tenantId: tenant,
+        conversationId: id,
+        sessionId: session,
+        reasons: ["limit"],
+        at: at(MINUTE + 1_000).toISOString(),
+        tell,
+        keepReplies: true,
+      }),
+    );
+    await take(first, 2 * MINUTE);
+    const reply = () =>
+      one<string>("SELECT status AS value FROM messages WHERE class = 'assistant-reply'");
+    expect(await reply()).toBe("pending");
+    expect(await close(first, 3 * MINUTE, "other")).toEqual({ kind: "closed", from: "waiting" });
+    expect(await reply()).toBe("discarded");
+  });
+
+  test("L7: the turns of before the close no longer count towards the session's cap, so a handover made at the cap and closed is not made again at the next message", async () => {
+    const modelCalled = (ms: number) =>
+      administrator.query(
+        `INSERT INTO ai_traces (tenant_id, session_id, turn_id, turn_started_at, started_at,
+                                latency_ms, prompt_names, prompt_versions, outcome)
+         SELECT $1, id, gen_random_uuid(), $2, $2, 0, '{reply}', '{1}', 'timeout' FROM sessions`,
+        [tenant, at(ms)],
+      );
+    const turns = async (ms: number): Promise<number> => {
+      const session = await one<string>("SELECT id AS value FROM sessions");
+      return (await modelUse(app, tenant, session, { tokens: false, now: at(ms) })).turns;
+    };
+    await signedIn(first, 0);
+    await arrives(0);
+    await modelCalled(10_000);
+    await modelCalled(20_000);
+    await take(first, MINUTE);
+    expect(await turns(MINUTE)).toBe(2);
+    await close(first, 2 * MINUTE);
+    expect(await turns(2 * MINUTE)).toBe(0);
+    await modelCalled(3 * MINUTE);
+    expect(await turns(4 * MINUTE)).toBe(1);
+  });
+
+  test("a turn of the assistant that was running across the take and the close stores no reply: its batch was the staff's to read", async () => {
+    await signedIn(first, 0);
+    await arrives(0);
+    const turn = await begin(30_000);
+    await take(first, MINUTE);
+    await close(first, 2 * MINUTE);
+    await finishTurn(
+      app,
+      tenant,
+      await conversation(),
+      turn,
+      idsOf(turn),
+      "a late reply",
+      at(3 * MINUTE),
+      {
+        turnId: NOBODY,
+        language: "ar",
+      },
+    );
+    expect(
+      await one<number>(
+        "SELECT count(*)::int AS value FROM messages WHERE class = 'assistant-reply'",
+      ),
     ).toBe(0);
   });
 
@@ -377,7 +463,38 @@ describe("what a close refuses (L4, L5; section 4)", () => {
     },
   );
 
-  test("a handover already ended, by a hand-back, a close or an expiry: refused, and its outcome stays", async () => {
+  test("a handover that ended answered, by a hand-back or by its session's end, and one that expired: refused as any ended one, not an error, and its outcome stays", async () => {
+    await taken();
+    await staffAnswer(2 * MINUTE);
+    await back(first, 3 * MINUTE);
+    expect(await close(first, 4 * MINUTE)).toEqual({ kind: "handover-state" });
+    expect(await record()).toMatchObject({ state: "handed-back", reason: null });
+
+    await administrator.query(
+      "TRUNCATE messages, conversations, contacts, jobs, audit_log CASCADE",
+    );
+    await taken();
+    await staffAnswer(2 * MINUTE);
+    await signedIn(first, 26 * HOUR);
+    // The session is found over at the close, and its answered handover ended with it.
+    expect(await close(first, 26 * HOUR)).toEqual({ kind: "handover-state" });
+    expect(await record()).toMatchObject({ state: "answered", reason: null });
+
+    await administrator.query(
+      "TRUNCATE messages, conversations, contacts, jobs, audit_log CASCADE",
+    );
+    await detached();
+    // Expired, as a trigger that finds it 14 days old records it.
+    await administrator.query(
+      "UPDATE handovers SET state = 'closed-unanswered', closed_reason = 'expired', ended_at = $1",
+      [at(20 * 24 * HOUR)],
+    );
+    await signedIn(first, 21 * 24 * HOUR);
+    expect(await close(first, 21 * 24 * HOUR, "spam")).toEqual({ kind: "handover-state" });
+    expect(await record()).toMatchObject({ reason: "expired" });
+  });
+
+  test("a handover already ended, unanswered, by a hand-back or a close: refused, and its outcome stays", async () => {
     await taken();
     await back(first, 2 * MINUTE);
     expect(await close(first, 3 * MINUTE)).toEqual({ kind: "handover-state" });
@@ -424,34 +541,83 @@ describe("what a close refuses (L4, L5; section 4)", () => {
 });
 
 describe("two acts at once (section 5, c and d)", () => {
-  test("a close by the holder at once with a customer's message, a release by an owner, and a hand-back: the handover ends once, with one outcome, many times over", async () => {
+  test("a close, a release by an owner and a hand-back at once: the handover ends once, with one outcome, many times over", async () => {
     for (let run = 0; run < 8; run += 1) {
       await administrator.query(
         "TRUNCATE messages, conversations, contacts, jobs, user_sessions, audit_log CASCADE",
       );
       await taken();
+      const id = await handover();
+      const given = (userId: string) => ({ handoverId: id, userId, now: at(2 * MINUTE) });
       const [closed, released, handed] = await Promise.all([
-        close(first, 2 * MINUTE, "other"),
-        release(second, 2 * MINUTE),
-        back(first, 2 * MINUTE),
-        arrives(2 * MINUTE),
+        closeHandover(app, tenant, { ...given(first), reason: "other" }),
+        releaseHold(app, tenant, given(second)),
+        handBack(app, tenant, given(first)),
       ]);
       const kinds = [closed.kind, released.kind, handed.kind];
       // Exactly one of the close and the hand-back ended it, unless the release came first.
       const ended = kinds.filter((kind) => kind === "closed" || kind === "handed-back");
-      const state = (await record())?.state;
+      const now = await record();
       if (ended.length === 1) {
-        expect(state).toBe("closed-unanswered");
-        expect((await record())?.reason).toBe(
-          closed.kind === "closed" ? "other" : "handed-back-unanswered",
-        );
+        expect(now?.state).toBe("closed-unanswered");
+        expect(now?.reason).toBe(closed.kind === "closed" ? "other" : "handed-back-unanswered");
       } else {
         // The owner's release won: nobody holds it, and both acts of the holder were refused.
         expect(kinds).toEqual(["not-holder", "released", "not-holder"]);
-        expect(state).toBe("waiting");
+        expect(now?.state).toBe("waiting");
       }
       expect(await one<number>("SELECT count(*)::int AS value FROM handovers")).toBe(1);
     }
+  });
+
+  test("a close waits for whoever holds the conversation, and then sees what they did: a message stored first is the staff's to have read; one stored after the close is the assistant's", async () => {
+    await taken();
+    const id = await handover();
+    const conversationId = await conversation();
+    // Another transaction holds the conversation, as a webhook storing a message does.
+    const holder = await pool.connect();
+    let done = false;
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT set_config('app.tenant_id', $1, true)", [tenant]);
+      await holder.query("SELECT 1 FROM conversations WHERE id = $1 FOR NO KEY UPDATE", [
+        conversationId,
+      ]);
+      const closing = closeHandover(app, tenant, {
+        handoverId: id,
+        userId: first,
+        reason: "other",
+        now: at(3 * MINUTE),
+      }).then((result) => {
+        done = true;
+        return result;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      // It waits: nothing of the handover has changed.
+      expect(done).toBe(false);
+      expect((await record())?.state).toBe("waiting");
+      await holder.query("COMMIT");
+      expect(await closing).toEqual({ kind: "closed", from: "waiting" });
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      holder.release();
+    }
+
+    // The two orders, each run to its end.
+    await administrator.query(
+      "TRUNCATE messages, conversations, contacts, jobs, user_sessions, audit_log CASCADE",
+    );
+    await taken();
+    await arrives(2 * MINUTE, "before the close");
+    await close(first, 3 * MINUTE);
+    expect(
+      await one<number>(
+        "SELECT count(*)::int AS value FROM messages WHERE direction = 'inbound' AND handled_at IS NULL",
+      ),
+    ).toBe(0);
+    await arrives(4 * MINUTE, "after the close");
+    const next = await begin(5 * MINUTE);
+    expect(next.messages.map((message) => message.body)).toEqual(["after the close"]);
   });
 });
 
@@ -544,4 +710,76 @@ describe("one outcome, by the database (L6; US-C14, 21)", () => {
     await detached();
     await expect(set("detached_at = NULL")).rejects.toThrow(/handovers_detached_has_its_time/);
   });
+});
+
+describe("migration 0030 on a database that has handovers (L6)", () => {
+  test("rows that existing code wrote pass the step up; a row with an unknown reason, and a detached one with no time, each refuse it; the step down keeps every row", async () => {
+    const scratch = await createTestDatabase({ migrate: true });
+    try {
+      const all = loadMigrations(MIGRATIONS_DIRECTORY);
+      const here = all.findIndex((migration) => migration.name === "handover_outcome");
+      expect(here).toBeGreaterThan(0);
+      const upTo = all.slice(0, here + 1);
+      const migrator = await scratch.client(MIGRATE_ROLE);
+      for (let step = all.length; step > here; step -= 1) {
+        await migrateDown(migrator, all.slice(0, step));
+      }
+      const admin = await scratch.administrator();
+      const made = await admin.query<{ id: string }>(
+        `INSERT INTO tenants (name, pack, time_zone, default_language)
+         VALUES ('t', 'faq-only', 'Asia/Riyadh', 'ar') RETURNING id`,
+      );
+      const tenantId = made.rows[0]?.id;
+      const contact = async (phone: string) =>
+        (
+          await admin.query<{ id: string }>(
+            "INSERT INTO contacts (tenant_id, phone) VALUES ($1, $2) RETURNING id",
+            [tenantId, phone],
+          )
+        ).rows[0]?.id;
+      const handoverOf = async (phone: string, rest: string) =>
+        admin.query(
+          `INSERT INTO handovers (tenant_id, contact_id, session_id, state, reasons, attached_at,
+                                  detached_at, ended_at, closed_reason)
+           VALUES ($1, $2, NULL, ${rest})`,
+          [tenantId, await contact(phone)],
+        );
+      // As the code before 0030 wrote them.
+      await handoverOf(
+        "+15550141",
+        "'closed-unanswered', '{requested}', now(), NULL, now(), 'expired'",
+      );
+      await handoverOf(
+        "+15550142",
+        "'closed-unanswered', '{staff}', now(), NULL, now(), 'handed-back-unanswered'",
+      );
+      await handoverOf("+15550143", "'detached', '{requested}', now(), now(), NULL, NULL");
+      const count = async () =>
+        (await admin.query<{ n: number }>("SELECT count(*)::int AS n FROM handovers")).rows[0]?.n;
+      expect(await migrateUp(migrator, upTo)).toContain("handover_outcome");
+      expect(await count()).toBe(3);
+      expect(await migrateDown(migrator, upTo)).toBe("handover_outcome");
+      expect(await count()).toBe(3);
+
+      // What the old check allowed and the new ones do not.
+      await handoverOf(
+        "+15550144",
+        "'closed-unanswered', '{requested}', now(), NULL, now(), 'resolved'",
+      );
+      await expect(migrateUp(migrator, upTo)).rejects.toThrow(/handovers_closed_reason_known/);
+      await admin.query("DELETE FROM handovers WHERE closed_reason = 'resolved'");
+      await handoverOf("+15550145", "'detached', '{requested}', now(), NULL, NULL, NULL");
+      await expect(migrateUp(migrator, upTo)).rejects.toThrow(/handovers_detached_has_its_time/);
+      await admin.query("DELETE FROM handovers WHERE state = 'detached' AND detached_at IS NULL");
+      await handoverOf("+15550146", "'detached', '{requested}', now(), now(), NULL, 'spam'");
+      await expect(migrateUp(migrator, upTo)).rejects.toThrow(
+        /handovers_reason_exactly_when_closed_unanswered/,
+      );
+      await admin.query("DELETE FROM handovers WHERE closed_reason = 'spam'");
+      expect(await migrateUp(migrator, upTo)).toContain("handover_outcome");
+      expect(await count()).toBe(3);
+    } finally {
+      await scratch.drop();
+    }
+  }, 60_000);
 });
