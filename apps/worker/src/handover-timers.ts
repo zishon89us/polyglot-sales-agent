@@ -43,29 +43,47 @@ export function handoverTimerHandlers(app: Database): Readonly<Record<string, Jo
 }
 
 /**
- * Runs `pass` now and then every `everyMs` until the signal aborts. A
- * pass that fails is told to `failed` and tried again at the next time:
- * the worker runs all the same. Resolves when the first pass has ended.
+ * Runs `pass` now and then every `everyMs` until the signal aborts, one
+ * pass at a time: a time that comes while a pass still runs is let go.
+ * A pass that fails is told to `failed` and tried again at the next
+ * time, and a `failed` that itself throws is ignored: the worker runs
+ * all the same. Does not wait for the first pass. Returns a function
+ * that resolves when no pass is running, for a worker that is stopping
+ * to wait on before it closes the database.
  */
-export async function repeatedly(
+export function repeatedly(
   pass: () => Promise<unknown>,
   failed: (error: unknown) => void,
   signal: AbortSignal,
   everyMs: number = HANDOVER_TIMERS_EVERY_MS,
-): Promise<void> {
-  const once = async (): Promise<void> => {
-    try {
-      await pass();
-    } catch (error) {
-      failed(error);
+): () => Promise<void> {
+  let running: Promise<void> | undefined;
+  const once = (): void => {
+    if (running !== undefined || signal.aborted) {
+      return;
     }
+    running = (async () => {
+      try {
+        await pass();
+      } catch (error) {
+        try {
+          failed(error);
+        } catch {
+          // Nothing more to tell it to.
+        }
+      } finally {
+        running = undefined;
+      }
+    })();
   };
-  await once();
+  const settled = (): Promise<void> => running ?? Promise.resolve();
+  once();
   if (signal.aborted) {
-    return;
+    return settled;
   }
-  const timer = setInterval(() => void once(), everyMs);
+  const timer = setInterval(once, everyMs);
   // A worker that is stopping is not kept alive by this.
   timer.unref();
   signal.addEventListener("abort", () => clearInterval(timer), { once: true });
+  return settled;
 }

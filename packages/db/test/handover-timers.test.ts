@@ -7,6 +7,8 @@ import { randomBytes } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { applyHandoverTrigger, detachHandover } from "../src/handover.ts";
+import { HANDOVER_TIMERS_INCOMPLETE } from "../src/handover-ends.ts";
+import { expireHandover, queueExpiry, queueSessionEnd } from "../src/handover-timers.ts";
 import {
   APP_ROLE,
   answerHandover,
@@ -359,6 +361,93 @@ describe("a handed-over session ends on time (L2)", () => {
   });
 });
 
+describe("what the two queueing functions guard (L2, L3)", () => {
+  test("L2: a takeover of a detached handover attaches it again, and queues the job for its new session's end", async () => {
+    await asked();
+    expect(await ends(DAY)).toBe("ended");
+    await signedIn(first, 2 * DAY);
+    await arrives(2 * DAY);
+    expect(await take(first, 2 * DAY + MINUTE)).toMatchObject({ kind: "taken" });
+    expect(await record()).toMatchObject({ attached: true, holder: first });
+    const queued = (await timers()).filter((job) => job.type === END && job.state === "queued");
+    expect(queued).toHaveLength(1);
+    near(queued[0]?.due, 3 * DAY);
+  });
+
+  test("L2: a session's end is never queued before the moment it is for, though a job's time has milliseconds and the stored time more", async () => {
+    await asked();
+    await administrator.query(
+      "UPDATE sessions SET last_message_at = last_message_at + interval '123 microseconds'",
+    );
+    await administrator.query("DELETE FROM jobs");
+    expect(await ends(HOUR)).toBe("again");
+    expect(
+      await one<boolean>(
+        `SELECT j.run_at >= s.last_message_at + interval '24 hours' AS value
+         FROM jobs j JOIN handovers h ON h.id = j.subject_id JOIN sessions s ON s.id = h.session_id
+         WHERE j.type = '${END}'`,
+      ),
+    ).toBe(true);
+  });
+
+  test("no job for what has no time: an expiry for a handover that is not detached, a session's end for one whose session is over, and an expiry closes nothing and writes no entry for a handover that is not detached", async () => {
+    await asked();
+    const id = await handover();
+    await administrator.query("DELETE FROM jobs");
+    const inTenant = <Value>(work: (tx: Parameters<typeof queueExpiry>[0]) => Promise<Value>) =>
+      withTenant(pool, tenant, work);
+    expect(await inTenant((tx) => queueExpiry(tx, tenant, id))).toBe(false);
+    expect(await inTenant((tx) => expireHandover(tx, tenant, id, at(DAY).toISOString()))).toBe(
+      false,
+    );
+    expect(await audits()).toEqual([]);
+    expect((await record())?.state).toBe("waiting");
+    // One that was detached and has ended keeps the time it was detached at, and gets no job.
+    expect(await ends(DAY)).toBe("ended");
+    expect(await expires(16 * DAY)).toBe("expired");
+    await administrator.query("DELETE FROM jobs");
+    expect(await inTenant((tx) => queueExpiry(tx, tenant, id))).toBe(false);
+    expect(await timers()).toEqual([]);
+    // A session marked as over by hand: no state the code makes, and no job for it.
+    await arrives(17 * DAY);
+    await triggers(17 * DAY + MINUTE);
+    await administrator.query("DELETE FROM jobs");
+    await administrator.query(
+      "UPDATE sessions SET ended_at = last_message_at WHERE ended_at IS NULL",
+    );
+    expect(await inTenant(async (tx) => queueSessionEnd(tx, tenant, await handover()))).toBe(false);
+    expect(await timers()).toEqual([]);
+  });
+
+  test("section 5, b: a timer's job waits for whoever holds the conversation, and then reads what they left: a message stored meanwhile keeps the session open", async () => {
+    await asked();
+    const id = await handover();
+    const holder = await pool.connect();
+    let done = false;
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT set_config('app.tenant_id', $1, true)", [tenant]);
+      await holder.query("SELECT 1 FROM conversations WHERE id = $1 FOR NO KEY UPDATE", [
+        await conversation(),
+      ]);
+      const ending = endHandedOverSession(app, tenant, id, at(DAY)).then((result) => {
+        done = true;
+        return result;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(done).toBe(false);
+      // What a webhook does under that lock: the customer wrote again.
+      await holder.query("UPDATE sessions SET last_message_at = $1", [at(DAY - MINUTE)]);
+      await holder.query("COMMIT");
+      expect(await ending).toBe("again");
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      holder.release();
+    }
+    expect(await record()).toMatchObject({ state: "waiting", attached: true });
+  });
+});
+
 describe("a detached handover expires on time (L3)", () => {
   async function detached(): Promise<void> {
     await asked();
@@ -418,6 +507,11 @@ describe("a detached handover expires on time (L3)", () => {
     await arrives(3 * DAY);
     expect((await triggers(3 * DAY + MINUTE)).made).toBe("attached");
     expect(await record()).toMatchObject({ state: "waiting", attached: true });
+    // L2: attached again, it has a job for its new session's end.
+    const again = (await timers()).filter((job) => job.type === END && job.state === "queued");
+    expect(again).toHaveLength(1);
+    expect(again[0]?.subject).toBe(await handover());
+    near(again[0]?.due, 4 * DAY);
     // The first detachment's job, at its time.
     expect(await expires(15 * DAY)).toBe("nothing");
     expect(await record()).toMatchObject({ state: "waiting", attached: true });
@@ -563,6 +657,107 @@ describe("a handover with no timer gets one (L9)", () => {
     await administrator.query("UPDATE jobs SET state = 'dead', locked_until = NULL");
     expect(await queueMissingHandoverTimers(cross, app)).toBe(1);
     expect((await timers()).filter((job) => job.state === "queued")).toHaveLength(1);
+  });
+
+  /** A waiting handover of the other tenant, made by hand: no user of it is needed. */
+  async function theirs(): Promise<void> {
+    const account = (
+      await rows<{ id: string }>(
+        `INSERT INTO channel_accounts (tenant_id, channel, receiving_number_id)
+         VALUES ($1, 'mock', '100000000000099')
+         ON CONFLICT DO NOTHING RETURNING id`,
+        [other],
+      )
+    )[0]?.id;
+    const theirAccount =
+      account ??
+      (
+        await rows<{ id: string }>("SELECT id FROM channel_accounts WHERE tenant_id = $1", [other])
+      )[0]?.id;
+    await administrator.query(
+      `WITH c AS (INSERT INTO contacts (tenant_id, phone) VALUES ($1, '+15550135') RETURNING id),
+            v AS (INSERT INTO conversations (tenant_id, contact_id, channel_account_id)
+                  SELECT $1, id, $2 FROM c RETURNING id, contact_id),
+            s AS (INSERT INTO sessions (tenant_id, conversation_id, started_at, last_message_at)
+                  SELECT $1, id, $3, $3 FROM v RETURNING id)
+       INSERT INTO handovers (tenant_id, contact_id, session_id, state, reasons, attached_at)
+       SELECT $1, v.contact_id, s.id, 'waiting', '{requested}', $3 FROM v, s`,
+      [other, theirAccount, at(0)],
+    );
+  }
+
+  test("every tenant's handovers, each job in its own handover's tenant", async () => {
+    await asked();
+    await theirs();
+    await administrator.query("DELETE FROM jobs");
+    expect(await queueMissingHandoverTimers(cross, app)).toBe(2);
+    expect(
+      await rows(
+        `SELECT j.tenant_id = h.tenant_id AS own, j.payload ->> 'handoverId' = h.id::text AS named
+         FROM handovers h JOIN jobs j ON j.subject_id = h.id AND j.type = '${END}'`,
+      ),
+    ).toEqual([
+      { own: true, named: true },
+      { own: true, named: true },
+    ]);
+    expect(
+      (await rows<{ tenant: string }>("SELECT tenant_id AS tenant FROM jobs"))
+        .map((job) => job.tenant)
+        .sort(),
+    ).toEqual([tenant, other].sort());
+  });
+
+  test("a handover somebody is acting on is passed over and holds up nobody: the others get their jobs, and it gets its own at the next pass", async () => {
+    await asked();
+    await another(0);
+    const second = await one<string>(
+      "SELECT id AS value FROM conversations ORDER BY created_at DESC LIMIT 1",
+    );
+    expect((await triggers(MINUTE, second)).made).toBe("created");
+    await administrator.query("DELETE FROM jobs");
+    // The one the pass would come to first.
+    const held = await one<string>("SELECT id AS value FROM handovers ORDER BY id LIMIT 1");
+    const holder = await pool.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT set_config('app.tenant_id', $1, true)", [tenant]);
+      await holder.query("SELECT 1 FROM handovers WHERE id = $1 FOR UPDATE", [held]);
+      expect(await queueMissingHandoverTimers(cross, app)).toBe(1);
+      expect((await timers()).map((job) => job.subject)).not.toContain(held);
+      await holder.query("COMMIT");
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      holder.release();
+    }
+    expect(await queueMissingHandoverTimers(cross, app)).toBe(1);
+    expect((await timers()).map((job) => job.subject)).toContain(held);
+  });
+
+  test("a tenant whose part fails does not stop the others: they get their jobs, and the pass then says it was incomplete", async () => {
+    await asked();
+    await theirs();
+    await administrator.query("DELETE FROM jobs");
+    // The other tenant's listing fails: a policy of this test refuses its rows with an error.
+    await administrator.query(
+      `CREATE FUNCTION fail_for_test(uuid) RETURNS boolean LANGUAGE plpgsql AS
+       $$ BEGIN IF $1 = '${other}'::uuid THEN RAISE EXCEPTION 'made to fail'; END IF; RETURN true; END $$`,
+    );
+    await administrator.query(
+      `CREATE POLICY fail_for_test ON handovers AS RESTRICTIVE FOR SELECT
+       USING (fail_for_test(current_setting('app.tenant_id')::uuid))`,
+    );
+    try {
+      // Whichever of the two tenants comes first.
+      await expect(queueMissingHandoverTimers(cross, app)).rejects.toMatchObject({
+        code: HANDOVER_TIMERS_INCOMPLETE,
+        failed: 1,
+        queued: 1,
+      });
+      expect(await timers()).toHaveLength(1);
+    } finally {
+      await administrator.query("DROP POLICY fail_for_test ON handovers");
+      await administrator.query("DROP FUNCTION fail_for_test(uuid)");
+    }
   });
 
   test("two passes at once do not both queue", async () => {

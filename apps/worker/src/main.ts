@@ -29,6 +29,7 @@ import {
   CROSS_ROLE,
   closeDatabase,
   databaseReady,
+  END_HANDED_OVER_SESSION_JOB,
   EXPIRE_HANDOVER_JOB,
   openDatabase,
   queueMissingChecks,
@@ -205,15 +206,16 @@ try {
     log({ level: "warn", event: "loop-error", code: errorCode(error), names: [CHANNEL_CHECK_JOB] }),
   );
   // M4 U12, L9: a handover with no timer gets one, now and every hour: one made before the
-  // timers existed, or by a process of an older build, or whose job ended dead.
-  await repeatedly(
+  // timers existed, or by a process of an older build, or whose job ended dead. The worker does
+  // not wait for the first pass: jobs run meanwhile.
+  const timersSettled = repeatedly(
     () => queueMissingHandoverTimers(cross, app),
     (error) =>
       log({
         level: "warn",
         event: "loop-error",
         code: errorCode(error),
-        names: [EXPIRE_HANDOVER_JOB],
+        names: [END_HANDED_OVER_SESSION_JOB, EXPIRE_HANDOVER_JOB],
       }),
     stop.signal,
   );
@@ -234,6 +236,8 @@ try {
         n: { durationMs: job.durationMs, attempts: job.attempts },
       }),
   });
+  // A pass still running ends before the database it uses is closed.
+  await timersSettled();
   await Promise.all([closeDatabase(app), closeDatabase(cross)]);
   log({ level: "info", event: "stopped" });
 } catch (error) {

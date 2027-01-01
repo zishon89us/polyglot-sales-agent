@@ -100,7 +100,7 @@ export function expireDetachedHandover(
     }
     const at = await stamp(tx, now);
     const found = await tx.query<{ due: boolean }>(
-      `SELECT detached_at + $2::integer * interval '1 day' <= $3::timestamptz AS due
+      `SELECT detached_at + $2::integer * interval '24 hours' <= $3::timestamptz AS due
        FROM handovers WHERE id = $1 AND state = 'detached' FOR UPDATE`,
       [handoverId, HANDOVER_DETACHED_DAYS, at],
     );
@@ -117,6 +117,9 @@ export function expireDetachedHandover(
   });
 }
 
+/** What a pass of L9 throws when part of it failed: the rest was done all the same. */
+export const HANDOVER_TIMERS_INCOMPLETE = "handover-timers-incomplete";
+
 /**
  * L9: gives its timer to each handover that lacks one: an attached
  * handover with no job of L2 waiting or running, a detached one with
@@ -124,56 +127,82 @@ export function expireDetachedHandover(
  * tenant's handovers are read, and their jobs queued, by the application
  * role in that tenant's scope. Each handover's row is held while its job
  * is looked for and queued, so two workers doing this at once do not both
- * queue. Returns how many were queued.
+ * queue. A handover whose row somebody else holds is passed over: whoever
+ * holds it is acting on it, and the next pass looks again. A tenant or a
+ * handover that fails does not stop the others; when all have been
+ * tried, the pass throws an error with the code
+ * `handover-timers-incomplete` and the first failure as its cause.
+ * Returns how many were queued.
  */
 export async function queueMissingHandoverTimers(cross: Database, app: Database): Promise<number> {
   const tenants = await poolOf(cross).query<{ id: string }>("SELECT id FROM tenants ORDER BY id");
   let queued = 0;
+  const failures: unknown[] = [];
   for (const { id: tenantId } of tenants.rows) {
-    const open = await withTenant(poolOf(app), tenantId, async (tx) =>
-      (
-        await tx.query<{ id: string }>(
-          `SELECT h.id FROM handovers h
-           WHERE h.state IN ('waiting', 'in-progress', 'detached')
-             AND NOT EXISTS (
-               SELECT 1 FROM jobs j
-               WHERE j.tenant_id = h.tenant_id AND j.subject_id = h.id
-                 AND j.state IN ('queued', 'running')
-                 AND j.type = CASE h.state WHEN 'detached' THEN $1 ELSE $2 END)
-           ORDER BY h.id`,
-          [EXPIRE_HANDOVER_JOB, END_HANDED_OVER_SESSION_JOB],
-        )
-      ).rows.map((row) => row.id),
-    );
-    for (const handoverId of open) {
-      // One transaction for each, so that a handover being acted on holds up only itself.
-      queued += await withTenant(poolOf(app), tenantId, async (tx) => {
-        const row = (
-          await tx.query<{ state: string }>(
-            "SELECT state FROM handovers WHERE id = $1 FOR NO KEY UPDATE",
-            [handoverId],
+    let open: string[] = [];
+    try {
+      open = await withTenant(poolOf(app), tenantId, async (tx) =>
+        (
+          await tx.query<{ id: string }>(
+            `SELECT h.id FROM handovers h
+             WHERE h.state IN ('waiting', 'in-progress', 'detached')
+               AND NOT EXISTS (
+                 SELECT 1 FROM jobs j
+                 WHERE j.tenant_id = h.tenant_id AND j.subject_id = h.id
+                   AND j.state IN ('queued', 'running')
+                   AND j.type = CASE h.state WHEN 'detached' THEN $1 ELSE $2 END)
+             ORDER BY h.id`,
+            [EXPIRE_HANDOVER_JOB, END_HANDED_OVER_SESSION_JOB],
           )
-        ).rows[0];
-        if (row === undefined) {
-          return 0;
-        }
-        const type = row.state === "detached" ? EXPIRE_HANDOVER_JOB : END_HANDED_OVER_SESSION_JOB;
-        const has = await tx.query(
-          `SELECT 1 FROM jobs
-           WHERE tenant_id = $1 AND type = $2 AND subject_id = $3
-             AND state IN ('queued', 'running') LIMIT 1`,
-          [tenantId, type, handoverId],
-        );
-        if (has.rows.length > 0) {
-          return 0;
-        }
-        const done =
-          row.state === "detached"
-            ? await queueExpiry(tx, tenantId, handoverId)
-            : await queueSessionEnd(tx, tenantId, handoverId);
-        return done ? 1 : 0;
-      });
+        ).rows.map((row) => row.id),
+      );
+    } catch (error) {
+      failures.push(error);
+    }
+    for (const handoverId of open) {
+      try {
+        queued += await queueMissingTimer(app, tenantId, handoverId);
+      } catch (error) {
+        failures.push(error);
+      }
     }
   }
+  if (failures.length > 0) {
+    throw Object.assign(new Error(HANDOVER_TIMERS_INCOMPLETE, { cause: failures[0] }), {
+      code: HANDOVER_TIMERS_INCOMPLETE,
+      failed: failures.length,
+      queued,
+    });
+  }
   return queued;
+}
+
+/** One handover's part of the pass, in a transaction of its own. */
+function queueMissingTimer(app: Database, tenantId: string, handoverId: string): Promise<number> {
+  return withTenant(poolOf(app), tenantId, async (tx) => {
+    const row = (
+      await tx.query<{ state: string }>(
+        "SELECT state FROM handovers WHERE id = $1 FOR NO KEY UPDATE SKIP LOCKED",
+        [handoverId],
+      )
+    ).rows[0];
+    if (row === undefined) {
+      return 0;
+    }
+    const type = row.state === "detached" ? EXPIRE_HANDOVER_JOB : END_HANDED_OVER_SESSION_JOB;
+    const has = await tx.query(
+      `SELECT 1 FROM jobs
+       WHERE tenant_id = $1 AND type = $2 AND subject_id = $3
+         AND state IN ('queued', 'running') LIMIT 1`,
+      [tenantId, type, handoverId],
+    );
+    if (has.rows.length > 0) {
+      return 0;
+    }
+    const done =
+      row.state === "detached"
+        ? await queueExpiry(tx, tenantId, handoverId)
+        : await queueSessionEnd(tx, tenantId, handoverId);
+    return done ? 1 : 0;
+  });
 }

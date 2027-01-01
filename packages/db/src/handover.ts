@@ -175,7 +175,7 @@ export async function applyHandoverTrigger(
   const found = await tx.query<Open>(
     `SELECT h.id, h.state, h.session_id, h.reasons, h.urgent,
             h.state = 'detached'
-              AND h.detached_at + $2::integer * interval '1 day' <= $3::timestamptz AS expired
+              AND h.detached_at + $2::integer * interval '24 hours' <= $3::timestamptz AS expired
      FROM handovers h
      JOIN conversations c ON c.contact_id = h.contact_id AND c.id = $1
      WHERE h.state IN ('waiting', 'in-progress', 'detached', 'followed-up')
