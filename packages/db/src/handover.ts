@@ -6,12 +6,17 @@
 // a contact.
 
 import type { HandoverReason, HoursPeriod } from "@polyglot-sales-agent/core";
+import {
+  expireHandover,
+  HANDOVER_DETACHED_DAYS,
+  queueExpiry,
+  queueSessionEnd,
+} from "./handover-timers.ts";
 import { enqueueJob } from "./jobs.ts";
 import { SEND_MESSAGES_JOB } from "./outbound.ts";
 import type { Tx } from "./tenant.ts";
 
-/** After this long with nobody acting, a detached handover is closed when a trigger next finds it. */
-export const HANDOVER_DETACHED_DAYS = 14;
+export { HANDOVER_DETACHED_DAYS };
 /**
  * In M3 nobody can reply, so a handover is detached this long after it was
  * attached, whether or not the customer went on writing. M4 takes this out.
@@ -179,13 +184,9 @@ export async function applyHandoverTrigger(
   );
   let open = found.rows[0];
   if (open?.expired === true) {
-    // H-d: nobody acted for fourteen days. Closed, and a new one is made.
-    await tx.query(
-      `UPDATE handovers SET state = 'closed-unanswered', closed_reason = 'expired',
-                            ended_at = $2::timestamptz
-       WHERE id = $1`,
-      [open.id, trigger.at],
-    );
+    // H-d: nobody acted for fourteen days, and its timer has not run yet.
+    // Closed here as the timer would, and a new one is made.
+    await expireHandover(tx, trigger.tenantId, open.id, trigger.at);
     open = undefined;
   }
   let made: HandoverResult["made"];
@@ -240,6 +241,8 @@ export async function applyHandoverTrigger(
     });
   }
   if (made !== "added") {
+    // M4 U12, L2: the session now ends on time, whether or not anybody writes again.
+    await queueSessionEnd(tx, trigger.tenantId, id);
     // The session is now handed over. Its counts of fallbacks and of
     // unreadable batches in a row start again, and a reply of the assistant that was still waiting is
     // not sent after "a person will reply".
@@ -351,10 +354,15 @@ export async function waitingHandover(
  * back or its session ends.
  */
 export async function detachHandover(tx: Tx, sessionId: string, detachedAt: string): Promise<void> {
-  await tx.query(
+  const detached = await tx.query<{ id: string; tenant_id: string }>(
     `UPDATE handovers SET state = 'detached', session_id = NULL, detached_at = $2::timestamptz,
                           held_by_user_id = NULL, held_at = NULL, hold_ended_at = NULL
-     WHERE session_id = $1 AND state = 'waiting'`,
+     WHERE session_id = $1 AND state = 'waiting'
+     RETURNING id, tenant_id`,
     [sessionId, detachedAt],
   );
+  // M4 U12, L1 and L3: while M3's rule lives, what it detaches expires like any other.
+  for (const row of detached.rows) {
+    await queueExpiry(tx, row.tenant_id, row.id);
+  }
 }

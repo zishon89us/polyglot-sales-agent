@@ -58,6 +58,12 @@ export {
   type HandoverTellFor,
   NOTIFY_STAFF_EMERGENCY_JOB,
 } from "./handover.ts";
+export {
+  endHandedOverSession,
+  expireDetachedHandover,
+  queueMissingHandoverTimers,
+} from "./handover-ends.ts";
+export { END_HANDED_OVER_SESSION_JOB, EXPIRE_HANDOVER_JOB } from "./handover-timers.ts";
 export { recordHeartbeat, type WorkerReadiness, workerReadiness } from "./heartbeat.ts";
 export {
   answerHandover,

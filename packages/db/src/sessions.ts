@@ -11,6 +11,7 @@
 // of one webhook are a microsecond apart.
 
 import { SESSION_INACTIVITY_MS } from "@polyglot-sales-agent/core";
+import { queueExpiry } from "./handover-timers.ts";
 import type { Tx } from "./tenant.ts";
 
 const DAY = `${SESSION_INACTIVITY_MS} * interval '1 millisecond'`;
@@ -94,7 +95,7 @@ export async function openSession(
   // One that nobody answered is detached and stays open; one that staff
   // answered is over, as `answered`. A hold ends with the attachment,
   // in the same statement (design note M4 U11, A13).
-  await tx.query(
+  const ended = await tx.query<{ id: string; tenant_id: string; state: string }>(
     `UPDATE handovers h
      SET state = CASE h.state WHEN 'waiting' THEN 'detached' ELSE 'answered' END,
          session_id = NULL,
@@ -102,9 +103,16 @@ export async function openSession(
          ended_at = CASE h.state WHEN 'waiting' THEN NULL ELSE s.ended_at END,
          held_by_user_id = NULL, held_at = NULL, hold_ended_at = NULL
      FROM sessions s
-     WHERE s.id = $1 AND h.session_id = s.id AND h.state IN ('waiting', 'in-progress')`,
+     WHERE s.id = $1 AND h.session_id = s.id AND h.state IN ('waiting', 'in-progress')
+     RETURNING h.id, h.tenant_id, h.state`,
     [session.id],
   );
+  // M4 U12, L3: one that nobody answered now has 14 days, counted from the session's own end.
+  for (const row of ended.rows) {
+    if (row.state === "detached") {
+      await queueExpiry(tx, row.tenant_id, row.id);
+    }
+  }
   // Its customer messages nobody dealt with are over 24 hours old: the
   // assistant does not answer them (design note, W2; decisions row 40).
   await tx.query(

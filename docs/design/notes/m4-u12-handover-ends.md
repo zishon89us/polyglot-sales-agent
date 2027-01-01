@@ -1,6 +1,6 @@
 # M4 unit U12: how a handover ends (design note)
 
-Status: **proposed, revised after its design review**, 2027-01-02
+Status: **built** on 2027-01-02 as section 7 says. Proposed and revised after its design review, 2027-01-02
 (`docs/reviews/2027-01-02-design-m4-u12-handover-ends.md`). The review
 found one High finding: the note understated what taking out M3's 24
 hours would cost before staff can answer, and did not offer the order
