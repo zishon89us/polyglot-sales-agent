@@ -1561,6 +1561,14 @@ M0 Inception met its exit criteria on 2026-11-16; see
   who reads each language's test conversations (row 4). Accepting a
   row does not make its word lists checked by a speaker of the
   language: rows 51 to 54 and 60 say whose they are.
+- **The cheaper fix for #451 is designed** (design note M4 U18d): a
+  small constant script in a signed-in page's document asks the API
+  as soon as the document is read, and the app takes those answers
+  once. Nothing of a person is in a document. Its design review found
+  that the note claimed to keep rules it changes; it changes five,
+  now named, and three findings changed the design (which answer may
+  be taken, what ends the script's requests, what the users page
+  asks: decisions row 82). Not built.
 - **Both fixes for #451 were measured, and the cheaper one is taken
   first** (design note M4 U18c, section 11; decisions row 81). In CI,
   worst of five: today `/` 2,728 ms, `/setup` 3,396 ms, `/users`
@@ -1581,8 +1589,9 @@ M0 Inception met its exit criteria on 2026-11-16; see
   read and not used until the browser has asked what it asks today;
   every failure falls back to the page as it is today. The design
   review found two things that would not have worked and **a cheaper
-  fix that was not among the choices put to the maintainer:** keep
-  every rule and have the browser ask earlier. **Nothing is built,
+  fix that was not among the choices put to the maintainer:** have
+  the browser ask earlier (first said here to keep every rule; it
+  changes five). **Nothing is built,
   and nobody has measured either fix.** The next step is a branch
   that is not merged, which measures both; if the cheaper one holds 3
   seconds with room to spare, the maintainer is asked.
